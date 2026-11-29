@@ -15,11 +15,8 @@ export function parseCliArgs(values = process.argv.slice(2)): { positionals: str
   return { positionals, flags, options };
 }
 
-export function cliBoolean(args: ReturnType<typeof parseCliArgs>, ...names: string[]): boolean {
-  for (const name of names) {
-    if (args.flags.has(name)) return true;
-    const value = args.options.get(name)?.trim().toLowerCase();
-    if (value !== undefined) return ["1", "true", "yes", "on"].includes(value);
-  }
-  return false;
+export function cliBoolean(args: ReturnType<typeof parseCliArgs>, name: string): boolean {
+  if (args.flags.has(name)) return true;
+  const value = args.options.get(name)?.trim().toLowerCase();
+  return value !== undefined && ["1", "true", "yes", "on"].includes(value);
 }

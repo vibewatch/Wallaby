@@ -5,28 +5,23 @@ import { db } from "@/lib/db";
 import { createEntryWithResult, parseTags, reloadEntry } from "@/lib/entries";
 import { renderExport, type TextExportFormat } from "@/lib/exports";
 import { enqueueNormalizedImport, processImportJob, type ImportWorkerResult } from "@/lib/import-queue";
-import { parseImport, type ImportSource } from "@/lib/importers";
+import { importSources, parseImport, type ImportSource } from "@/lib/importers";
 
 type UserIdentity = Pick<User, "id" | "username" | "email">;
 
-export async function findCliUser(identifier: string, useUserId = false): Promise<UserIdentity> {
+/** Operators may name an account by username, email address, or ID. */
+export async function findCliUser(identifier: string): Promise<UserIdentity> {
   const value = identifier.trim();
   if (!value) throw new Error("A username, email address, or user ID is required");
-  const user = useUserId
-    ? await db.user.findUnique({ where: { id: value }, select: { id: true, username: true, email: true } })
-    : await db.user.findFirst({ where: { OR: [{ username: value }, { email: value.toLowerCase() }] }, select: { id: true, username: true, email: true } });
+  const user = await db.user.findFirst({ where: { OR: [{ username: value }, { email: value.toLowerCase() }, { id: value }] }, select: { id: true, username: true, email: true } });
   if (!user) throw new Error(`No Wallaby user matches “${value}”`);
   return user;
 }
 
 export function cliImporterSource(value: string): ImportSource {
-  const normalized = value.trim().toLowerCase().replaceAll("_", "-");
-  if (["v1", "v2", "wallabag"].includes(normalized)) return "wallabag";
-  if (["firefox", "chrome", "browser"].includes(normalized)) return "browser";
-  if (["pocket", "pocket-csv", "pocket-html"].includes(normalized)) return "pocket";
-  if (["delicious", "pinboard"].includes(normalized)) return "pinboard";
-  if (["instapaper", "readability", "shaarli", "omnivore", "elcurator", "auto"].includes(normalized)) return normalized as ImportSource;
-  throw new Error(`Unsupported importer “${value}”`);
+  const normalized = value.trim().toLowerCase();
+  if ((importSources as readonly string[]).includes(normalized)) return normalized as ImportSource;
+  throw new Error(`Unsupported importer “${value}”. Choose one of: ${importSources.join(", ")}`);
 }
 
 export async function importLibrary(input: {
@@ -35,13 +30,14 @@ export async function importLibrary(input: {
   filename: string;
   contents: string;
   markAsRead?: boolean;
-  disableContentUpdate?: boolean;
+  /** Keep only the content in the file, without fetching any article. */
+  noFetch?: boolean;
   queueOnly?: boolean;
 }): Promise<ImportWorkerResult> {
   const entries = parseImport(input.source, input.filename, input.contents).map((entry) => ({
     ...entry,
     archived: input.markAsRead || entry.archived,
-    content: input.disableContentUpdate ? entry.content ?? "<p></p>" : entry.content,
+    content: input.noFetch ? entry.content ?? "<p></p>" : entry.content,
   }));
   const job = await enqueueNormalizedImport(input.userId, input.source, entries);
   if (input.queueOnly) return { id: job.id, status: job.status, total: job.total, imported: 0, skipped: 0, failed: 0 };

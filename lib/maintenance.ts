@@ -2,7 +2,7 @@ import { db } from "@/lib/db";
 
 /**
  * Deletes rows that can no longer be used: expired sign-in, two-factor, reset,
- * OAuth, and Pocket credentials, stale throttle counters, and the per-item
+ * and API credentials, stale throttle counters, and the per-item
  * payloads of imports that finished long ago. Job summaries are kept, so the
  * import history stays visible. Every rule only removes records that the app
  * already rejects, so pruning never changes behaviour; it only bounds growth.
@@ -27,11 +27,8 @@ export async function pruneExpiredRecords({ now = new Date(), dryRun = false, im
     twoFactorChallenges: { count: () => db.twoFactorChallenge.count({ where: expiresAt }), remove: () => db.twoFactorChallenge.deleteMany({ where: expiresAt }) },
     twoFactorSetups: { count: () => db.twoFactorSetup.count({ where: expiresAt }), remove: () => db.twoFactorSetup.deleteMany({ where: expiresAt }) },
     trustedDevices: { count: () => db.trustedDevice.count({ where: expiresAt }), remove: () => db.trustedDevice.deleteMany({ where: expiresAt }) },
+    apiTokens: { count: () => db.apiToken.count({ where: expiresAt }), remove: () => db.apiToken.deleteMany({ where: expiresAt }) },
     passwordResetTokens: { count: () => db.passwordResetToken.count({ where: expiresAt }), remove: () => db.passwordResetToken.deleteMany({ where: expiresAt }) },
-    oauthAuthorizationCodes: { count: () => db.oAuthAuthorizationCode.count({ where: expiresAt }), remove: () => db.oAuthAuthorizationCode.deleteMany({ where: expiresAt }) },
-    oauthAccessTokens: { count: () => db.oAuthAccessToken.count({ where: expiresAt }), remove: () => db.oAuthAccessToken.deleteMany({ where: expiresAt }) },
-    oauthRefreshTokens: { count: () => db.oAuthRefreshToken.count({ where: expiresAt }), remove: () => db.oAuthRefreshToken.deleteMany({ where: expiresAt }) },
-    pocketAuthorizations: { count: () => db.pocketAuthorization.count({ where: expiresAt }), remove: () => db.pocketAuthorization.deleteMany({ where: expiresAt }) },
     authThrottles: { count: () => db.authThrottle.count({ where: throttles }), remove: () => db.authThrottle.deleteMany({ where: throttles }) },
     importItems: { count: () => db.importJobItem.count({ where: importItems }), remove: () => db.importJobItem.deleteMany({ where: importItems }) },
   };

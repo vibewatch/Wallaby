@@ -7,7 +7,6 @@ import { db } from "@/lib/db";
 import { createEntryWithResult, finalizeEntryCreation, hashUrl } from "@/lib/entries";
 import { InvalidEntryUrlError, parseEntryUrl } from "@/lib/entry-url";
 import { parseImport, type ImportSource, type NormalizedImportEntry } from "@/lib/importers";
-import { decryptPocketToken, PocketClient, readPocketJobOptions } from "@/lib/pocket";
 
 const itemConcurrency = 3;
 const maximumJobAttempts = 5;
@@ -45,18 +44,6 @@ export async function enqueueNormalizedImport(userId: string, source: string, en
       status: "pending",
       total: entries.length,
       items: { createMany: { data: entries.map((entry, position) => ({ position, payload: encodeImportEntry(entry) })) } },
-    },
-  });
-}
-
-export async function enqueuePocketImport(userId: string, encryptedAccessToken: string, consumerKey: string, markAsRead: boolean): Promise<ImportJob> {
-  return db.importJob.create({
-    data: {
-      userId,
-      source: "pocket-api",
-      status: "pending",
-      remoteCredential: encryptedAccessToken,
-      options: { consumerKey, markAsRead, offset: 0, remoteComplete: false },
     },
   });
 }
@@ -156,7 +143,6 @@ async function claimImportJob(jobId: string | undefined, workerId: string, now: 
 async function processClaimedImportJob(job: ImportJob, now: Date): Promise<ImportWorkerResult | null> {
   const heartbeat = startImportHeartbeat(job, now);
   try {
-    if (job.source === "pocket-api") await hydratePocketImport(job);
     await db.importJobItem.updateMany({
       where: { jobId: job.id, status: { in: ["pending", "processing"] }, attempts: { gte: maximumItemAttempts }, job: jobClaimWhere(job) },
       data: { status: "failed", error: "Import item retry limit reached", lockedAt: null, workerId: null },
@@ -251,33 +237,6 @@ function startImportHeartbeat(job: ImportJob, now: Date) {
       await inFlight;
     },
   };
-}
-
-async function hydratePocketImport(job: ImportJob): Promise<void> {
-  const options = readPocketJobOptions(job.options);
-  if (options.remoteComplete) return;
-  if (!job.remoteCredential) throw new Error("Pocket access token is unavailable");
-  const client = new PocketClient({ consumerKey: options.consumerKey, accessToken: decryptPocketToken(job.remoteCredential) });
-  let position = job.total;
-  let offset = options.offset;
-  for await (const page of client.retrievePages(offset, options.markAsRead)) {
-    if (position + page.entries.length > 5_000) throw new Error("Pocket API imports are limited to 5,000 entries per job");
-    const pageItems = page.entries.map((entry, index) => ({ jobId: job.id, position: position + index, payload: encodeImportEntry(entry) }));
-    const complete = page.done;
-    await db.$transaction(async (transaction) => {
-      await updateClaimedJob(job, {
-        total: { increment: pageItems.length },
-        options: { ...options, offset: page.nextOffset, remoteComplete: complete },
-        remoteCredential: complete ? null : job.remoteCredential,
-        heartbeatAt: new Date(),
-        lockedAt: new Date(),
-      }, transaction);
-      if (pageItems.length) await transaction.importJobItem.createMany({ data: pageItems });
-    });
-    position += pageItems.length;
-    offset = page.nextOffset;
-    if (complete) break;
-  }
 }
 
 async function processImportItem(job: ImportJob, item: ImportJobItem, now: Date): Promise<void> {
@@ -413,7 +372,6 @@ async function reconcileImportJob(
     lockedAt: null,
     heartbeatAt: null,
     workerId: null,
-    remoteCredential: null,
   }, client);
   return summarizeJob(updated);
 }

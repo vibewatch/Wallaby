@@ -44,7 +44,6 @@
     "export:library": "tsx scripts/export-library.ts",
     "entries:reload": "tsx scripts/reload-entries.ts",
     "entries:dedupe": "tsx scripts/clean-duplicates.ts",
-    "oauth:create-client": "tsx scripts/create-oauth-client.ts",
     "tag:all": "tsx scripts/tag-all.ts",
     "verify": "npm run lint && npm run typecheck && npm run test && npm run test:site-configs && npm run extension:build && npm run extension:lint && npm run build",
     "release": "npm run verify && npm run test:e2e && npm audit --omit=dev --audit-level=moderate && npm run db:validate && npm run test:container && npm run test:postgresql",

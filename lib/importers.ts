@@ -2,17 +2,9 @@ import { JSDOM } from "jsdom";
 
 import { escapeHtml, parseTags, stripHtml } from "@/lib/text";
 
-export type ImportSource =
-  | "auto"
-  | "wallabag"
-  | "pocket"
-  | "instapaper"
-  | "readability"
-  | "shaarli"
-  | "browser"
-  | "pinboard"
-  | "omnivore"
-  | "elcurator";
+/** Every import format, by the name the import page and the CLI both use. */
+export const importSources = ["auto", "wallabag", "pocket", "instapaper", "readability", "shaarli", "browser", "pinboard", "omnivore", "elcurator"] as const;
+export type ImportSource = (typeof importSources)[number];
 
 export type NormalizedImportEntry = {
   url: string;

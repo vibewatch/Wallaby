@@ -89,6 +89,8 @@ import secrets
 import sys
 
 current, incoming, destination = map(Path, sys.argv[1:4])
+# Settings for removed features: still accepted from older secrets, never written back.
+retired = {"POCKET_TOKEN_KEY"}
 values = {}
 for path in (current, incoming):
     if not path.exists():
@@ -100,16 +102,18 @@ for path in (current, incoming):
         if not separator or not re.fullmatch(r"[A-Z_][A-Z0-9_]*", key):
             raise SystemExit("Application environment contains an invalid line")
         allowed = {
-            "AUTH_SECRET", "SITE_CREDENTIALS_KEY", "TWO_FACTOR_KEY", "POCKET_TOKEN_KEY",
+            "AUTH_SECRET", "SITE_CREDENTIALS_KEY", "TWO_FACTOR_KEY",
             "WALLABY_BOT_PROFILES", "TWO_FACTOR_SMTP_HOST", "TWO_FACTOR_SMTP_PORT",
             "TWO_FACTOR_SMTP_SECURITY", "TWO_FACTOR_SMTP_USER", "TWO_FACTOR_SMTP_PASSWORD",
             "TWO_FACTOR_EMAIL_FROM",
         }
+        if key in retired:
+            continue
         if path == incoming and key not in allowed:
             raise SystemExit(f"VM_APP_ENV must not override managed variable {key}")
         values[key] = value
 values.setdefault("AUTH_SECRET", secrets.token_urlsafe(48))
-for key in ("SITE_CREDENTIALS_KEY", "TWO_FACTOR_KEY", "POCKET_TOKEN_KEY"):
+for key in ("SITE_CREDENTIALS_KEY", "TWO_FACTOR_KEY"):
     values.setdefault(key, base64.b64encode(secrets.token_bytes(32)).decode())
 values.update({
     "AUTH_URL": "https://wallaby.genisisiq.com",

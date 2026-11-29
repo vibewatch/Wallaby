@@ -1,6 +1,5 @@
 import { Braces, Download, KeyRound, LockKeyhole, Play, Route, Rss, Save, SlidersHorizontal, Sparkles, Tags, Trash2, Upload } from "lucide-react";
 import type { Metadata } from "next";
-import Link from "next/link";
 
 import { AccountSettings } from "@/components/account-settings";
 import { CreateTokenForm } from "@/components/create-token-form";
@@ -127,9 +126,8 @@ export default async function SettingsPage() {
         </div>
       </section>
       <section className="settings-section">
-        <div className="settings-label"><Braces size={18} /><div><h2>API access</h2><p>Bearer tokens for clients using the wallabag-shaped API.</p></div></div>
+        <div className="settings-label"><Braces size={18} /><div><h2>API access</h2><p>Personal tokens for the browser companion and your own scripts.</p></div></div>
         <div className="settings-content">
-          <p className="rule-help">Need OAuth2 authorization-code or refresh-token credentials? <Link href="/entries/developer">Manage developer clients</Link>.</p>
           <p className="rule-help">Using Chrome or Firefox? <a href="https://github.com/vibewatch/Wallaby/tree/main/extensions" target="_blank" rel="noreferrer">Install the Wallaby browser companion</a> and create a dedicated token below to connect it.</p>
           <CreateTokenForm />
           <div className="token-list">

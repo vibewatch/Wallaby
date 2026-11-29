@@ -58,7 +58,6 @@ describe("production configuration", () => {
       DATABASE_URL: "file:./storage/wallaby.db",
       SITE_CREDENTIALS_KEY: key,
       TWO_FACTOR_KEY: key,
-      POCKET_TOKEN_KEY: key,
       NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: key,
     }).warnings).toHaveLength(1);
   });

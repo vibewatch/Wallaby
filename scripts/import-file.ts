@@ -9,16 +9,16 @@ const args = parseCliArgs();
 const [identifier, filepath] = args.positionals;
 
 try {
-  if (!identifier || !filepath) throw new Error("Usage: npm run import:file -- <username-or-id> <filepath> [--importer=v2] [--mark-as-read] [--use-user-id] [--disable-content-update] [--queue-only]");
-  const user = await findCliUser(identifier, cliBoolean(args, "use-user-id", "useUserId"));
+  if (!identifier || !filepath) throw new Error("Usage: npm run import:file -- <user> <filepath> [--importer=wallabag] [--mark-as-read] [--no-fetch] [--queue-only]");
+  const user = await findCliUser(identifier);
   const result = await importLibrary({
     userId: user.id,
     source: cliImporterSource(args.options.get("importer") ?? "auto"),
     filename: basename(filepath),
     contents: await readFile(filepath, "utf8"),
-    markAsRead: cliBoolean(args, "mark-as-read", "markAsRead"),
-    disableContentUpdate: cliBoolean(args, "disable-content-update", "disableContentUpdate"),
-    queueOnly: cliBoolean(args, "queue-only", "queueOnly"),
+    markAsRead: cliBoolean(args, "mark-as-read"),
+    noFetch: cliBoolean(args, "no-fetch"),
+    queueOnly: cliBoolean(args, "queue-only"),
   });
   console.info(JSON.stringify({ user: user.username, ...result }));
 } catch (error) {

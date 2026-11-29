@@ -9,7 +9,6 @@ import sharp from "sharp";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { NormalizedImportEntry } from "./importers";
-import { encryptPocketToken } from "./pocket";
 
 const execute = promisify(execFile);
 // SQLite-backed queue scenarios run several real claims each; leave headroom when the full suite saturates the CPU.
@@ -77,7 +76,7 @@ describe("operator command operations", () => {
       filename: "cli.json",
       contents: JSON.stringify([{ url, title: "CLI flags" }]),
       markAsRead: true,
-      disableContentUpdate: true,
+      noFetch: true,
     });
 
     expect(result).toMatchObject({ status: "completed", imported: 1 });
@@ -86,10 +85,10 @@ describe("operator command operations", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it("maps upstream importer names and synchronously processes a marked-read file", async () => {
-    expect(cli.cliImporterSource("v2")).toBe("wallabag");
-    expect(cli.cliImporterSource("pocket_csv")).toBe("pocket");
-    expect(cli.cliImporterSource("firefox")).toBe("browser");
+  it("accepts the import page's source names and synchronously processes a marked-read file", async () => {
+    expect(cli.cliImporterSource("wallabag")).toBe("wallabag");
+    expect(cli.cliImporterSource(" Pocket ")).toBe("pocket");
+    expect(() => cli.cliImporterSource("v2")).toThrow(/Choose one of: auto, wallabag/);
     const url = `https://example.com/cli-import-${Date.now()}`;
     const result = await cli.importLibrary({
       userId,
@@ -97,24 +96,24 @@ describe("operator command operations", () => {
       filename: "cli.json",
       contents: JSON.stringify([{ url, title: "CLI import" }]),
       markAsRead: true,
-      disableContentUpdate: true,
+      noFetch: true,
     });
     expect(result).toMatchObject({ status: "completed", imported: 1 });
     expect(await dbModule.db.entry.findUnique({ where: { userId_urlHash: { userId, urlHash: createUrlHash(url) } }, select: { archived: true } }))
       .toEqual({ archived: true });
   });
 
-  it("imports Pocket HTML through the CLI alias without losing state, dates, or tags", async () => {
+  it("imports a Pocket HTML export from the CLI without losing state, dates, or tags", async () => {
     const baseUrl = `https://example.com/pocket-cli-${randomUUID()}`;
     const result = await cli.importLibrary({
       userId,
-      source: cli.cliImporterSource("pocket-html"),
+      source: cli.cliImporterSource("pocket"),
       filename: "pocket.html",
       contents: `<!DOCTYPE html><html><head><title>Pocket Export</title></head><body>
         <h1>Unread</h1><ul><li><a href="${baseUrl}/unread" time_added="1700000000" tags="research">Unread from Pocket</a></li></ul>
         <h1>Read Archive</h1><ul><li><a href="${baseUrl}/archived" time_added="1700000010" tags="reference">Archived from Pocket</a></li></ul>
       </body></html>`,
-      disableContentUpdate: true,
+      noFetch: true,
     });
 
     expect(result).toMatchObject({ status: "completed", total: 2, imported: 2, skipped: 0, failed: 0 });
@@ -626,57 +625,6 @@ describe("durable import queue", () => {
     expect(recovered.previewPicture).toBe(imageUrl);
     expect(await readdir(resolve(directory, "media", userId, item.entryId!))).toEqual([]);
     expect(fetch).toHaveBeenCalledTimes(1);
-  });
-
-  it.each(["page", "error"])("does not let a stale Pocket %s overwrite the replacement claim", async (outcome) => {
-    vi.stubEnv("POCKET_TOKEN_KEY", Buffer.alloc(32, 7).toString("base64"));
-    const originalResponse = deferred<Response>();
-    const replacementResponse = deferred<Response>();
-    const fetch = vi.fn()
-      .mockImplementationOnce(() => originalResponse.promise)
-      .mockImplementationOnce(() => replacementResponse.promise);
-    vi.stubGlobal("fetch", fetch);
-    const job = await queue.enqueuePocketImport(userId, encryptPocketToken("test-access-token"), "test-consumer", false);
-    const original = queue.processImportJob(job.id, { workerId: "pocket-worker", now: new Date("2030-05-03T00:00:00Z") });
-    let replacement: ReturnType<typeof queue.processImportJob> | undefined;
-
-    try {
-      await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1), { timeout: 10_000 });
-      replacement = queue.processImportJob(job.id, { workerId: "pocket-worker", now: new Date("2030-05-03T00:06:00Z") });
-      await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2), { timeout: 10_000 });
-      const claim = await dbModule.db.importJob.findUniqueOrThrow({ where: { id: job.id } });
-      if (outcome === "error") originalResponse.reject(new Error("Old Pocket request failed"));
-      else originalResponse.resolve(Response.json({ list: { 1: { given_url: "https://93.184.216.34/stale-pocket", given_title: "Stale result" } } }));
-      await original;
-
-      expect(await dbModule.db.importJob.findUniqueOrThrow({ where: { id: job.id } }))
-        .toMatchObject({ status: "processing", workerId: claim.workerId, lockedAt: claim.lockedAt, total: 0, options: claim.options, remoteCredential: claim.remoteCredential });
-      expect(await dbModule.db.importJobItem.count({ where: { jobId: job.id } })).toBe(0);
-
-      replacementResponse.resolve(Response.json({ list: {} }));
-      expect(await replacement).toMatchObject({ status: "completed", total: 0, failed: 0 });
-      expect(await dbModule.db.importJob.findUniqueOrThrow({ where: { id: job.id } })).toMatchObject({ remoteCredential: null });
-    } finally {
-      originalResponse.resolve(Response.json({ list: {} }));
-      replacementResponse.resolve(Response.json({ list: {} }));
-      await Promise.allSettled([original, ...(replacement ? [replacement] : [])]);
-    }
-  });
-
-  it("processes newly hydrated Pocket items on the last available job attempt", async () => {
-    vi.stubEnv("POCKET_TOKEN_KEY", Buffer.alloc(32, 8).toString("base64"));
-    const url = `https://93.184.216.34/final-pocket-${randomUUID()}`;
-    vi.stubGlobal("fetch", async (input: string | URL | Request) => {
-      if (String(input).startsWith("https://getpocket.com/")) {
-        await new Promise((resolve) => setTimeout(resolve, 30));
-        return Response.json({ list: { 1: { given_url: url, given_title: "Hydrated at the last attempt" } } });
-      }
-      return new Response("<article><p>Freshly hydrated article.</p></article>", { headers: { "content-type": "text/html" } });
-    });
-    const job = await queue.enqueuePocketImport(userId, encryptPocketToken("test-access-token"), "test-consumer", false);
-    await dbModule.db.importJob.update({ where: { id: job.id }, data: { attempts: 4 } });
-
-    expect(await queue.processImportJob(job.id)).toMatchObject({ status: "completed", total: 1, imported: 1, failed: 0 });
   });
 });
 

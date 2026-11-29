@@ -37,13 +37,8 @@ model User {
   taggingRules     TaggingRule[]
   ignoreOriginRules IgnoreOriginRule[]
   apiTokens        ApiToken[]
-  oauthClients     OAuthClient[] @relation("OAuthClientOwner")
-  oauthAccessTokens OAuthAccessToken[] @relation("OAuthAccessTokenUser")
-  oauthRefreshTokens OAuthRefreshToken[] @relation("OAuthRefreshTokenUser")
-  oauthAuthorizationCodes OAuthAuthorizationCode[] @relation("OAuthAuthorizationCodeUser")
   imports          ImportJob[]
   entryImages      EntryImage[]
-  pocketAuthorization PocketAuthorization?
   twoFactorSetup   TwoFactorSetup?
   twoFactorChallenges TwoFactorChallenge[]
   trustedDevices   TrustedDevice[]
@@ -185,7 +180,6 @@ model UserPreference {
   lineHeight        Float   @default(1.75)
   maxWidth          Int     @default(760)
   customCss         String?
-  pocketConsumerKey String?
   user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
@@ -273,76 +267,9 @@ model ApiToken {
   @@index([userId])
 }
 
-model OAuthClient {
-  id                String   @id @default(cuid())
-  userId            String
-  publicId          String   @unique
-  name              String
-  secretHash        String
-  redirectUris      Json
-  allowedGrantTypes Json
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
-  user               User    @relation("OAuthClientOwner", fields: [userId], references: [id], onDelete: Cascade)
-  accessTokens       OAuthAccessToken[]
-  refreshTokens      OAuthRefreshToken[]
-  authorizationCodes OAuthAuthorizationCode[]
 
-  @@index([userId, createdAt])
-}
 
-model OAuthAccessToken {
-  id         String    @id @default(cuid())
-  clientId   String
-  userId     String
-  tokenHash  String    @unique
-  scope      String?
-  expiresAt  DateTime
-  lastUsedAt DateTime?
-  createdAt  DateTime  @default(now())
-  client     OAuthClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  user       User      @relation("OAuthAccessTokenUser", fields: [userId], references: [id], onDelete: Cascade)
 
-  @@index([clientId])
-  @@index([userId])
-  @@index([expiresAt])
-}
-
-model OAuthRefreshToken {
-  id        String   @id @default(cuid())
-  clientId  String
-  userId    String
-  tokenHash String   @unique
-  scope     String?
-  expiresAt DateTime
-  createdAt DateTime @default(now())
-  client    OAuthClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  user      User     @relation("OAuthRefreshTokenUser", fields: [userId], references: [id], onDelete: Cascade)
-
-  @@index([clientId])
-  @@index([userId])
-  @@index([expiresAt])
-}
-
-model OAuthAuthorizationCode {
-  id                  String    @id @default(cuid())
-  clientId            String
-  userId              String
-  codeHash             String    @unique
-  redirectUri          String
-  scope                String?
-  codeChallenge        String?
-  codeChallengeMethod  String?
-  expiresAt            DateTime
-  usedAt               DateTime?
-  createdAt            DateTime  @default(now())
-  client               OAuthClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  user                 User      @relation("OAuthAuthorizationCodeUser", fields: [userId], references: [id], onDelete: Cascade)
-
-  @@index([clientId])
-  @@index([userId])
-  @@index([expiresAt])
-}
 
 model ImportJob {
   id               String   @id @default(cuid())
@@ -361,8 +288,6 @@ model ImportJob {
   workerId         String?
   startedAt        DateTime?
   completedAt      DateTime?
-  remoteCredential String?
-  options          Json?
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
   user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -392,16 +317,6 @@ model ImportJobItem {
   @@index([jobId, status, availableAt])
 }
 
-model PocketAuthorization {
-  id                    String   @id @default(cuid())
-  userId                String   @unique
-  encryptedRequestToken String
-  markAsRead            Boolean  @default(false)
-  expiresAt             DateTime
-  createdAt             DateTime @default(now())
-  updatedAt             DateTime @updatedAt
-  user                  User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-}
 
 model TwoFactorSetup {
   id                 String   @id @default(cuid())

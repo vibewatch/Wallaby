@@ -2,26 +2,15 @@
 import { Download, FileJson, FileText, Upload } from "lucide-react";
 import type { Metadata } from "next";
 
-import { beginPocketAuthorization, processQueuedImport, runImport } from "@/lib/actions";
+import { processQueuedImport, runImport } from "@/lib/actions";
 import { requireUser } from "@/lib/auth-user";
 import { db } from "@/lib/db";
 
 export const metadata: Metadata = { title: "Import & export" };
 
-export default async function ImportPage({ searchParams }: { searchParams: Promise<{ pocket?: string }> }) {
+export default async function ImportPage() {
   const user = await requireUser();
-  const [jobs, preference, query] = await Promise.all([
-    db.importJob.findMany({ where: { userId: user.id }, orderBy: { createdAt: "desc" }, take: 12 }),
-    db.userPreference.findUnique({ where: { userId: user.id }, select: { pocketConsumerKey: true } }),
-    searchParams,
-  ]);
-  const pocketNotice = query.pocket === "queued"
-    ? "Pocket authorized. The API import is queued safely."
-    : query.pocket === "expired"
-      ? "The Pocket authorization expired. Connect again."
-      : query.pocket === "failed"
-        ? "Pocket authorization failed. Check the consumer key and try again."
-        : null;
+  const jobs = await db.importJob.findMany({ where: { userId: user.id }, orderBy: { createdAt: "desc" }, take: 12 });
   return (
     <div className="settings-page portability-page">
       <header className="settings-header"><p className="eyebrow">Your data stays portable</p><h1>Import & export</h1><p>Bring an existing library with you, or take a complete copy elsewhere.</p></header>
@@ -33,16 +22,6 @@ export default async function ImportPage({ searchParams }: { searchParams: Promi
           <button className="primary-button">Import entries</button>
         </form>
         <p className="import-note">Up to 5,000 entries or 20 MB per job. URL-only records are fetched through the extraction engine; content already embedded in the import file is sanitized without another network request.</p>
-      </section>
-      <section className="portability-card">
-        <div className="portability-title"><Upload size={20} /><div><h2>Import from Pocket API</h2><p>Connect a retrieve-only Pocket application. OAuth tokens are encrypted and discarded when the durable job is hydrated.</p></div></div>
-        {pocketNotice ? <p className={`form-notice ${query.pocket === "queued" ? "success" : "error"}`}>{pocketNotice}</p> : null}
-        <form action={beginPocketAuthorization} className="import-form pocket-import-form">
-          <label><span>Pocket consumer key</span><input name="consumerKey" defaultValue={preference?.pocketConsumerKey ?? ""} minLength={8} maxLength={200} autoComplete="off" required /></label>
-          <label className="check-row"><input name="markAsRead" type="checkbox" value="1" /><span>Mark imported items as read</span></label>
-          <button className="primary-button">Connect to Pocket</button>
-        </form>
-        <p className="import-note">Create a web application with retrieve permission in Pocket, then paste its consumer key here.</p>
       </section>
       <section className="portability-card">
         <div className="portability-title"><Download size={20} /><div><h2>Export your library</h2><p>Downloads include metadata, status, tags, notes, and content where the format supports it.</p></div></div>

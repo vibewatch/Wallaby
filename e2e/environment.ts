@@ -13,7 +13,6 @@ export const e2eEnvironment: Record<string, string> = {
   AUTH_SECRET: "wallaby-e2e-auth-secret-with-at-least-32-characters",
   SITE_CREDENTIALS_KEY: Buffer.alloc(32, 1).toString("base64"),
   TWO_FACTOR_KEY: Buffer.alloc(32, 2).toString("base64"),
-  POCKET_TOKEN_KEY: Buffer.alloc(32, 3).toString("base64"),
   AUTH_TRUST_HOST: "true",
   AUTH_URL: e2eBaseUrl,
   WALLABY_MEDIA_DIR: resolve(e2eRuntimeRoot, "media"),

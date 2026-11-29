@@ -104,7 +104,7 @@ export async function resetPassword(token: string, password: string, now = new D
       data: { passwordHash, sessionVersion: { increment: 1 } },
       select: { username: true, email: true },
     });
-    for (const revocation of signInRevocations(transaction, record.userId)) await revocation;
+    for (const revocation of signInRevocations(transaction, record.userId, { recovery: true })) await revocation;
     return updated;
   });
   if (!user) return "invalid";

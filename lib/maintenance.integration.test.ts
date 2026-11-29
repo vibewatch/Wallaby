@@ -49,8 +49,7 @@ describe("pruneExpiredRecords", () => {
     await both((expiresAt, suffix) => db.trustedDevice.create({ data: { userId, tokenHash: `device-${suffix}`, expiresAt } }));
     await both((expiresAt, suffix) => db.passwordResetToken.create({ data: { userId, tokenHash: `reset-${suffix}`, expiresAt } }));
     await both((expires, suffix) => db.session.create({ data: { userId, sessionToken: `session-${suffix}`, expires } }));
-    const client = await db.oAuthClient.create({ data: { userId, publicId: randomUUID(), name: "Prune client", secretHash: "x", redirectUris: [], allowedGrantTypes: [] } });
-    await both((expiresAt, suffix) => db.oAuthAccessToken.create({ data: { clientId: client.id, userId, tokenHash: `access-${suffix}`, expiresAt } }));
+    await both((expiresAt, suffix) => db.apiToken.create({ data: { userId, name: `token-${suffix}`, tokenHash: `api-${suffix}`, expiresAt } }));
 
     const day = 24 * 60 * 60 * 1_000;
     await db.authThrottle.create({ data: { key: "stale", windowStartedAt: new Date(now.getTime() - 2 * day), updatedAt: new Date(now.getTime() - 2 * day) } });
@@ -66,7 +65,7 @@ describe("pruneExpiredRecords", () => {
     const oldPending = await job(null, "pending");
 
     const preview = await maintenance.pruneExpiredRecords({ now, dryRun: true });
-    expect(preview).toMatchObject({ signInGrants: 1, twoFactorChallenges: 1, trustedDevices: 1, passwordResetTokens: 1, sessions: 1, oauthAccessTokens: 1, authThrottles: 1, importItems: 2 });
+    expect(preview).toMatchObject({ signInGrants: 1, twoFactorChallenges: 1, trustedDevices: 1, passwordResetTokens: 1, sessions: 1, apiTokens: 1, authThrottles: 1, importItems: 2 });
     expect(await db.signInGrant.count()).toBe(2);
 
     expect(await maintenance.pruneExpiredRecords({ now })).toEqual(preview);

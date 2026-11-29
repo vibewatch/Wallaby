@@ -28,11 +28,13 @@ export async function verifyPasswordCredentials(identifier: string, password: st
 }
 
 /**
- * Everything that keeps an account signed in or holds delegated access,
- * ended together whenever its password is changed or reset. Developer clients
- * themselves are kept; only the tokens issued through them are revoked.
+ * Everything that keeps an account signed in, ended together whenever its
+ * password is changed or reset. A recovery (an emailed or administrator reset)
+ * assumes the account may be compromised and also revokes personal API
+ * tokens; a change made with the current password keeps them, so connected
+ * apps such as the browser extension stay connected.
  */
-export function signInRevocations(client: Prisma.TransactionClient, userId: string) {
+export function signInRevocations(client: Prisma.TransactionClient, userId: string, { recovery }: { recovery: boolean }) {
   const where = { userId };
   return [
     client.session.deleteMany({ where }),
@@ -40,8 +42,6 @@ export function signInRevocations(client: Prisma.TransactionClient, userId: stri
     client.twoFactorChallenge.deleteMany({ where }),
     client.signInGrant.deleteMany({ where }),
     client.passwordResetToken.deleteMany({ where }),
-    client.oAuthAccessToken.deleteMany({ where }),
-    client.oAuthRefreshToken.deleteMany({ where }),
-    client.oAuthAuthorizationCode.deleteMany({ where }),
+    ...(recovery ? [client.apiToken.deleteMany({ where })] : []),
   ];
 }

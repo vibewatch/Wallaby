@@ -271,7 +271,7 @@ test("core surfaces stay accessible, named, and free of browser diagnostics", as
   page.on("console", (message) => { if (message.type() === "error") browserDiagnostics.push(`console: ${message.text()}`); });
   page.on("pageerror", (error) => browserDiagnostics.push(`pageerror: ${error.message}`));
   await signIn(page);
-  for (const path of ["/entries?view=all", "/entries/help", "/entries/import", "/entries/settings", "/entries/developer", "/entries/admin"]) {
+  for (const path of ["/entries?view=all", "/entries/help", "/entries/import", "/entries/settings", "/entries/admin"]) {
     await page.goto(path);
     await expect(page.locator("main")).toBeVisible();
     await expect(page).not.toHaveTitle("");
@@ -842,76 +842,6 @@ test("a wallabag JSON library round trips through import and export", async ({ p
   expect(imported!.annotations).toMatchObject([{ text: "Imported note", quote: "Portable article content." }]);
   const deletion = await page.request.delete(`/api/entries/${imported!.id}`);
   expect(deletion.status()).toBe(204);
-});
-
-test("an OAuth client completes authorization-code, API, refresh, and revocation flows", async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name !== "desktop-chrome", "Developer OAuth lifecycle needs one browser profile");
-  await signIn(page);
-  const unique = Date.now();
-  const clientName = `Browser OAuth ${unique}`;
-  const redirectUri = `${e2eBaseUrl}/oauth-callback-${unique}`;
-  await page.goto("/entries/developer");
-  await page.getByLabel("Application name").fill(clientName);
-  await page.getByLabel("Exact redirect URLs, one per line").fill(redirectUri);
-  await page.getByRole("button", { name: "Create OAuth client" }).click();
-  const secretPanel = page.locator(".oauth-client-secret");
-  await expect(secretPanel).toContainText("Only its hash is stored");
-  const secrets = await secretPanel.locator("code").allTextContents();
-  const [clientId, clientSecret] = secrets;
-  expect(clientId).toMatch(/^wby_client_/);
-  expect(clientSecret.length).toBeGreaterThan(32);
-  const clientRow = page.locator(".oauth-client-list article", { hasText: clientName });
-  await expect(clientRow).toContainText("authorization_code, refresh_token");
-
-  const authorization = new URL(`${e2eBaseUrl}/oauth/v2/auth`);
-  authorization.searchParams.set("response_type", "code");
-  authorization.searchParams.set("client_id", clientId);
-  authorization.searchParams.set("redirect_uri", redirectUri);
-  authorization.searchParams.set("state", `state-${unique}`);
-  authorization.searchParams.set("scope", "read write");
-  await page.goto(authorization.toString());
-  await expect(page.getByRole("heading", { name: `Allow ${clientName}?` })).toBeVisible();
-  await expect(page.locator(".oauth-redirect")).toContainText(redirectUri);
-  await page.getByRole("button", { name: "Authorize application" }).click();
-  await expect(page).toHaveURL(new RegExp(`oauth-callback-${unique}\\?`));
-  const callback = new URL(page.url());
-  expect(callback.searchParams.get("state")).toBe(`state-${unique}`);
-  const code = callback.searchParams.get("code");
-  expect(code).toMatch(/^wby_code_/);
-
-  const exchange = await page.request.post("/oauth/v2/token", { form: {
-    grant_type: "authorization_code",
-    client_id: clientId,
-    client_secret: clientSecret,
-    code: code!,
-    redirect_uri: redirectUri,
-  } });
-  expect(exchange.status()).toBe(200);
-  expect(exchange.headers()["cache-control"]).toBe("no-store");
-  const tokens = await exchange.json() as { access_token: string; refresh_token: string; token_type: string };
-  expect(tokens).toMatchObject({ token_type: "bearer" });
-  const api = await page.request.get("/api/config", { headers: { authorization: `Bearer ${tokens.access_token}` } });
-  expect(api.status()).toBe(200);
-
-  const refresh = await page.request.post("/oauth/v2/token", { form: {
-    grant_type: "refresh_token",
-    client_id: clientId,
-    client_secret: clientSecret,
-    refresh_token: tokens.refresh_token,
-  } });
-  expect(refresh.status()).toBe(200);
-  const replay = await page.request.post("/oauth/v2/token", { form: {
-    grant_type: "refresh_token",
-    client_id: clientId,
-    client_secret: clientSecret,
-    refresh_token: tokens.refresh_token,
-  } });
-  expect(replay.status()).toBe(400);
-  expect(await replay.json()).toMatchObject({ error: "invalid_grant" });
-
-  await page.goto("/entries/developer");
-  await page.locator(".oauth-client-list article", { hasText: clientName }).getByRole("button", { name: `Delete OAuth client ${clientName}` }).click();
-  await expect(page.locator(".oauth-client-list article", { hasText: clientName })).toHaveCount(0);
 });
 
 test("wallabag JSON aliases, filters, XML, search, and errors honor the compatibility contract", async ({ page }, testInfo) => {

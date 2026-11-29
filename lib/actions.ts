@@ -21,9 +21,7 @@ import { afterArchiveChoices, entryHref, findListNeighbours, libraryHref, parseA
 import { InvalidEntryUrlError } from "@/lib/entry-url";
 import { validateIgnoreOriginRule } from "@/lib/ignore-origin";
 import { enqueueImportFile, processImportJob } from "@/lib/import-queue";
-import type { ImportSource } from "@/lib/importers";
-import { encryptPocketToken, isPocketEncryptionConfigured, PocketClient } from "@/lib/pocket";
-import { completeOAuthAuthorization, createOAuthClient, oauthGrantTypes } from "@/lib/oauth";
+import { importSources } from "@/lib/importers";
 import { parseLibraryLayout, sanitizeReaderCss } from "@/lib/preferences";
 import { applyTaggingRulesToAll, parseTaggingRuleImport, validateTaggingRule } from "@/lib/rules";
 import { isCredentialEncryptionConfigured } from "@/lib/secret-box";
@@ -577,48 +575,6 @@ export async function revokeApiToken(tokenId: string) {
   revalidatePath("/entries/settings");
 }
 
-export type OAuthClientState = { clientId?: string; clientSecret?: string; error?: string };
-
-export async function createDeveloperClient(_state: OAuthClientState, formData: FormData): Promise<OAuthClientState> {
-  const user = await requireUser();
-  const parsed = z.object({
-    name: z.string().trim().min(1).max(100),
-    redirectUris: z.string().trim().min(1).max(20_000),
-  }).safeParse(Object.fromEntries(formData));
-  if (!parsed.success) return { error: "Give the client a name and at least one redirect URL." };
-  const grants = formData.getAll("grantTypes").map(String).filter((value) => oauthGrantTypes.includes(value as typeof oauthGrantTypes[number]));
-  try {
-    const created = await createOAuthClient({ userId: user.id, name: parsed.data.name, redirectUris: parsed.data.redirectUris.split(/[\r\n]+/), allowedGrantTypes: grants });
-    revalidatePath("/entries/developer");
-    return { clientId: created.clientId, clientSecret: created.clientSecret };
-  } catch (error) {
-    return { error: error instanceof Error ? error.message : "The OAuth client could not be created." };
-  }
-}
-
-export async function revokeDeveloperClient(clientId: string) {
-  const user = await requireUser();
-  await db.oAuthClient.deleteMany({ where: { id: clientId, userId: user.id } });
-  revalidatePath("/entries/developer");
-}
-
-export async function authorizeDeveloperClient(formData: FormData) {
-  const user = await requireUser();
-  const responseType = z.enum(["code", "token"]).parse(formData.get("response_type"));
-  const codeChallengeMethodValue = String(formData.get("code_challenge_method") ?? "");
-  const destination = await completeOAuthAuthorization(user.id, {
-    clientId: z.string().min(1).max(200).parse(formData.get("client_id")),
-    redirectUri: z.string().min(1).max(2_000).parse(formData.get("redirect_uri")),
-    responseType,
-    state: optionalFormString(formData, "state"),
-    scope: optionalFormString(formData, "scope"),
-    codeChallenge: optionalFormString(formData, "code_challenge"),
-    codeChallengeMethod: codeChallengeMethodValue === "S256" || codeChallengeMethodValue === "plain" ? codeChallengeMethodValue : undefined,
-    approved: formData.get("decision") === "approve",
-  });
-  redirect(destination);
-}
-
 export async function saveSiteCredential(formData: FormData) {
   const user = await requireUser();
   if (!isCredentialEncryptionConfigured()) throw new Error("Site credential encryption is not configured");
@@ -639,7 +595,7 @@ export async function deleteSiteCredential(credentialId: string) {
 
 export async function runImport(formData: FormData) {
   const user = await requireUser();
-  const source = z.enum(["auto", "wallabag", "pocket", "instapaper", "readability", "shaarli", "browser", "pinboard", "omnivore", "elcurator"]).parse(formData.get("source")) as ImportSource;
+  const source = z.enum(importSources).parse(formData.get("source"));
   const file = formData.get("file");
   if (!(file instanceof File) || file.size === 0) throw new Error("Choose a non-empty import file");
   if (file.size > 20 * 1024 * 1024) throw new Error("Import files are limited to 20 MB");
@@ -655,45 +611,6 @@ export async function processQueuedImport(jobId: string) {
   await processImportJob(job.id);
   revalidatePath("/entries");
   revalidatePath("/entries/import");
-}
-
-export async function beginPocketAuthorization(formData: FormData) {
-  const user = await requireUser();
-  const parsed = z.object({
-    consumerKey: z.string().trim().min(8).max(200),
-    markAsRead: z.string().optional(),
-  }).parse(Object.fromEntries(formData));
-  if (!isPocketEncryptionConfigured()) throw new Error("Pocket token encryption is not configured on this instance");
-  const callbackUrl = new URL("/entries/import/pocket/callback", await requestOrigin()).toString();
-  const requestToken = await new PocketClient({ consumerKey: parsed.consumerKey }).requestToken(callbackUrl);
-  await db.$transaction([
-    db.userPreference.upsert({
-      where: { userId: user.id },
-      create: { userId: user.id, pocketConsumerKey: parsed.consumerKey },
-      update: { pocketConsumerKey: parsed.consumerKey },
-    }),
-    db.pocketAuthorization.upsert({
-      where: { userId: user.id },
-      create: { userId: user.id, encryptedRequestToken: encryptPocketToken(requestToken), markAsRead: parsed.markAsRead === "1", expiresAt: new Date(Date.now() + 15 * 60 * 1_000) },
-      update: { encryptedRequestToken: encryptPocketToken(requestToken), markAsRead: parsed.markAsRead === "1", expiresAt: new Date(Date.now() + 15 * 60 * 1_000), createdAt: new Date() },
-    }),
-  ]);
-  const authorizationUrl = new URL("https://getpocket.com/auth/authorize");
-  authorizationUrl.searchParams.set("request_token", requestToken);
-  authorizationUrl.searchParams.set("redirect_uri", callbackUrl);
-  redirect(authorizationUrl.toString());
-}
-
-async function requestOrigin(): Promise<string> {
-  const configured = process.env.AUTH_URL?.trim();
-  if (configured) return new URL(configured).origin;
-  const incoming = await headers();
-  const origin = incoming.get("origin");
-  if (origin) return new URL(origin).origin;
-  const host = incoming.get("x-forwarded-host") || incoming.get("host");
-  if (!host) throw new Error("The public Wallaby URL could not be determined");
-  const protocol = incoming.get("x-forwarded-proto")?.split(",")[0].trim() || "https";
-  return new URL(`${protocol}://${host}`).origin;
 }
 
 export async function saveTaggingRule(formData: FormData) {
@@ -808,7 +725,7 @@ export async function changePassword(_state: AccountActionState, formData: FormD
   if (await compare(parsed.data.newPassword, account.passwordHash)) return { error: "Choose a password different from the current one." };
   await db.$transaction([
     db.user.update({ where: { id: user.id }, data: { passwordHash: await hash(parsed.data.newPassword, 12), sessionVersion: { increment: 1 } } }),
-    ...signInRevocations(db, user.id),
+    ...signInRevocations(db, user.id, { recovery: false }),
   ]);
   await signOut({ redirectTo: "/auth/signin" });
   return {};
@@ -975,7 +892,7 @@ export async function resetManagedUserPassword(userId: string, formData: FormDat
   const password = z.string().min(8).max(200).parse(formData.get("password"));
   await db.$transaction([
     db.user.update({ where: { id: userId }, data: { passwordHash: await hash(password, 12), sessionVersion: { increment: 1 } } }),
-    ...signInRevocations(db, userId),
+    ...signInRevocations(db, userId, { recovery: true }),
   ]);
   revalidatePath("/entries/admin");
 }
@@ -1075,9 +992,4 @@ function safeSignInRedirect(value: string | undefined): string {
     if (url.origin !== "http://wallaby.local" || !url.pathname.startsWith("/")) return "/entries";
     return `${url.pathname}${url.search}${url.hash}`;
   } catch { return "/entries"; }
-}
-
-function optionalFormString(formData: FormData, key: string): string | undefined {
-  const value = formData.get(key);
-  return typeof value === "string" && value ? value : undefined;
 }

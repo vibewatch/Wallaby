@@ -35,7 +35,7 @@ export function validateProductionEnvironment(env: Environment = process.env): {
     else if (!databasePath.startsWith("/")) warnings.push("DATABASE_URL uses a relative SQLite path; mount and back up that working directory explicitly");
   } else issues.push("DATABASE_URL must use a PostgreSQL URL or SQLite file: protocol");
 
-  for (const name of ["SITE_CREDENTIALS_KEY", "TWO_FACTOR_KEY", "POCKET_TOKEN_KEY"] as const) {
+  for (const name of ["SITE_CREDENTIALS_KEY", "TWO_FACTOR_KEY"] as const) {
     const configured = value(env, name);
     if (configured && !isBase64Key(configured, [32])) issues.push(`${name} must be a base64-encoded 32-byte key`);
   }
