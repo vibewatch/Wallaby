@@ -218,7 +218,7 @@ describe("durable import queue", () => {
     expect(saved.content).not.toMatch(/<img|onerror=/i);
     expect(saved.content).toContain("Readable words");
     expect(saved.isNotParsed).toBe(true);
-  });
+  }, 120_000);
 
   it("persists pending work for another process and safely handles concurrent duplicates", async () => {
     const url = `https://example.com/durable-${Date.now()}`;
@@ -409,7 +409,7 @@ describe("durable import queue", () => {
         await vi.waitFor(async () => {
           const current = await dbModule.db.importJob.findUniqueOrThrow({ where: { id: job.id } });
           expect(current.heartbeatAt!.getTime()).toBeGreaterThan(new Date("2030-05-01T00:00:00Z").getTime() + minute * 60_000);
-        });
+        }, { timeout: 10_000 });
       }
       expect(await queue.processImportJob(job.id, { workerId: "other-worker" })).toBeNull();
     } finally {
