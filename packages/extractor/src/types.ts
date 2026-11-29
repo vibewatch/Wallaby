@@ -112,7 +112,9 @@ export type MultiValueDirective =
   | "find_string"
   | "replace_string"
   | "login_extra_fields"
-  | "post_strip_attr";
+  | "post_strip_attr"
+  | "dissolve"
+  | "skip_id_or_class";
 
 export class SiteConfig {
   title: string[] = [];
@@ -145,6 +147,14 @@ export class SiteConfig {
   skip_json_ld = false;
   post_strip_attr: string[] = [];
   wrap_in: Record<string, string> = {};
+  /** Elements to replace with their own children, keeping the content (Full-Text RSS directive). */
+  dissolve: string[] = [];
+  /** An id or class whose elements pruning leaves in place (Full-Text RSS directive). */
+  skip_id_or_class: string[] = [];
+  /** `move_into(target): source` moves source elements to the end of the target (Full-Text RSS directive). */
+  move_into: { target: string; source: string }[] = [];
+  /** Turn text separated by `<br><br>` into paragraphs before extraction (Full-Text RSS directive). */
+  convert_double_br_tags: boolean | null = null;
 
   useTidy(): boolean {
     return this.tidy ?? true;

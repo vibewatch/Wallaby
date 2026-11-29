@@ -28,12 +28,12 @@ The engine exposes these entry points:
 | Exact host config | Supported | `ConfigBuilder` | Load config directories/packages from disk |
 | One-level wildcard config | Supported | `.example.com` lookup | Mirror every invalid-host/cache nuance |
 | Global config merge | Supported | Arrays, scalar fallback, headers, replacements | Full `if_page_contains` merge behavior for next-page rules |
-| Site-config parser | Supported | Repeated XPath, booleans, strings, header, replacement, conditional directives, and `wrap_in(blockquote\|p\|div)` matching upstream tags | Differential output fixtures for the smaller set of directives upstream graby intentionally ignores |
-| Site-config corpus | Supported | 2,037 unmodified CC0 configs from `j0k3r/graby-site-config` at `017c2ed`, loaded once per server process | Add an automated upstream refresh and semantic-diff workflow |
+| Site-config parser | Supported | Every directive graby reads, with the same parsing, plus the Full-Text RSS directives `dissolve`, `move_into(target)`, `convert_double_br_tags`, and `skip_id_or_class` that graby ignores; see [Directive coverage](#directive-coverage) | — |
+| Site-config corpus | Supported | All 2,059 CC0 configs from `j0k3r/graby-site-config` at `7bdaa90`, byte for byte, loaded once per server process; `npm run site-configs:refresh` mirrors any upstream commit and reports added, updated, and removed files | — |
 | Fingerprint-based configs | Supported | Default Blogger (both orders), WordPress, Medium (`data-rh`), Substack, and ippen.media fingerprints plus configurable regex-to-host map | Port the complete upstream fingerprint fixture matrix |
 | OpenGraph metadata | Supported | Title, non-`data:` image (og:image → url → secure_url), locale, published-over-modified date | Fixture parity for duplicate/invalid properties |
 | JSON-LD metadata | Supported | Graph flattening, headline/name, authors, dates, images, article body; ignores `Organization\|WebSite\|Person\|VideoGame` and their names as title candidates | Match upstream graby's title conflict behavior on every fixture |
-| Site XPath title/body/author/date | Supported | JSDOM XPath evaluation with explicit string/node handling, including scalar JSON-LD body rules; non-node selectors are skipped safely and matched entity nodes removed from the DOM | Port upstream graby's full malformed-XPath and DOM mutation fixtures |
+| Site XPath title/body/author/date | Supported | JSDOM XPath evaluation with explicit string/node handling, including scalar JSON-LD body rules; zero-argument `name()` and `local-name()`, which jsdom cannot evaluate, are rewritten to the equivalent `local-name(.)`; non-node selectors are skipped safely and matched entity nodes removed from the DOM | Port upstream graby's full malformed-XPath and DOM mutation fixtures |
 | hNews / Instapaper / Schema.org autodetection | Supported | `hentry` entry-title/entry-content/published/vcard-author, `instapaper_title`/`instapaper_body`, `itemprop=articleBody`, `rel=author`, `meta[name=author]`, `time[pubdate]` fallbacks | Port upstream microformat fixtures |
 | Language detection | Supported | `html[lang]`/`DC.language` over `og:locale`, then `Content-Language` response header | — |
 | Readability fallback | Supported | Mozilla Readability, used only for still-missing title/body | Compare scoring and pruning against `j0k3r/php-readability`; tune divergent fixtures |
@@ -57,6 +57,34 @@ The engine exposes these entry points:
 | Summary/excerpt | Supported | Clean, bounded excerpt | Entity-aware truncation parity |
 | Logging | Supported | Injectable debug/info/warn/error interface; host/status/MIME/auth lifecycle events; no-op default; tests prove credentials and cookies are never emitted | — |
 
+## Directive coverage
+
+graby-site-config uses 45 directive names. Wallaby implements every directive graby reads, parsed the same way, and four Full-Text RSS directives graby ignores:
+
+| Directive | Configs | What it does |
+|---|---|---|
+| `convert_double_br_tags: yes` | 27 | Turns text laid out with `<br><br>` into paragraphs before parsing |
+| `dissolve: //xpath` | 10 | Replaces matched elements with their children, keeping the content |
+| `move_into(target): //xpath` | 4 | Moves matched elements to the end of the target (`body` means the document body), so content outside the body rule is kept |
+| `skip_id_or_class: name` | 2 | Leaves elements with that id or class, their contents, and their ancestors in place when the body is pruned |
+
+Two graby behaviors behind the core directives were also matched. A body selected by a site's `body` rule is pruned unless the config says `prune: no` (902 configs set `prune`, 889 of them to `no`): php-readability's prepArticle steps are reproduced in order with Mozilla Readability's cleaners, removing scripts, forms, navigation, buttons, and link-heavy or contentless blocks while keeping asides and footers. Saved, imported, and captured HTML is never pruned. When a body rule matches several elements, a match nested inside one already taken is skipped instead of repeating its text.
+
+These directives are used by configs but change nothing in Wallaby, as in graby:
+
+| Directive | Configs | Why it does not apply |
+|---|---|---|
+| `tidy` | 456 | HTML Tidy repair before parsing; jsdom's HTML5 parser already performs spec-defined error recovery |
+| `parser` | 8 | Chooses graby's PHP HTML parser |
+| `test_url`, `test_contains` | 2,844 / 209 | Test metadata; `npm run site-configs:live` checks them against the live pages |
+| `insert_detected_image: no` | 32 | Wallaby never inserts the detected image into the article |
+| `strip_comments: no` | 7 | Saved HTML is sanitized, so comments never reach the reader |
+| `footnotes` | 9 | A presentation preference; link handling is an instance-wide option |
+| `autodetect_next_page` | 8 | Heuristic paging; next pages follow `next_page_link` rules |
+| `single_page_link_in_feed` | 1 | Applies only to Full-Text RSS feeds |
+
+Four further names are upstream misspellings (`titl`, `test_rul`, `test_content`, `test`), and three `https` lines are stray URLs rather than directives.
+
 ## Security boundaries
 
 The fetcher does not trust a URL merely because parsing succeeds. It accepts only HTTP(S), rejects URL credentials and local hostnames, resolves every redirect target, and rejects non-public IP ranges. The same range check runs again inside the connection's DNS lookup, so a name that resolves differently on the second query cannot reach a private address. Responses are streamed into a fixed byte budget. Extracted HTML passes through a narrow allowlist before it is persisted or rendered.
@@ -79,6 +107,7 @@ The test suite covers:
 - fingerprint config selection plus bounded single-page and multipage retrieval.
 - static and dynamic authenticated form fields, XPath/regex token discovery, login cookies, and protected article retrieval through an injected transport.
 - the default ZIP/audio/video actions, full-MIME precedence, custom labels, escaped link output, and configured MIME exclusions.
-- reconciliation of all 2,037 configs: 905 title rules, 1,994 body rules, 8,815 strip rules, and 49 authenticated-site definitions.
+- reconciliation of all 2,059 configs: 914 title rules, 2,012 body rules, 8,880 strip rules, and 48 authenticated-site definitions; every one of their 8,527 XPath expressions evaluates except three that are invalid XPath 1.0 upstream (recorded with reasons in `packages/extractor-site-config/known-issues.json`).
+- every directive any config uses is implemented or documented as not applicable; a corpus refresh that introduces an unknown directive fails the test suite.
 
 Full equivalence with the upstream reference implementations requires porting their fixtures and running a differential corpus that compares semantic fields and sanitized DOM output. Until those contract rows and fixtures are complete, the engine is production-useful but does not claim byte-for-byte output equivalence with any other engine.

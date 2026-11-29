@@ -1,5 +1,7 @@
-import { JSDOM } from "jsdom";
+import { JSDOM, VirtualConsole } from "jsdom";
 import safeRegex from "safe-regex2";
+
+import { normalizeXPath } from "./xpath";
 
 type Expression = { kind: "string"; value: string } | { kind: "call"; name: string; arguments: Expression[] };
 
@@ -36,8 +38,9 @@ async function evaluate(expression: Expression, context: { loginUri: string; req
 
 function xpath(query: string, html: string): string {
   try {
-    const dom = new JSDOM(html);
-    const result = dom.window.document.evaluate(query, dom.window.document, null, dom.window.XPathResult.ANY_TYPE, null);
+    // Login pages are fetched HTML too; keep jsdom stylesheet errors out of the server log.
+    const dom = new JSDOM(html, { virtualConsole: new VirtualConsole() });
+    const result = dom.window.document.evaluate(normalizeXPath(query), dom.window.document, null, dom.window.XPathResult.ANY_TYPE, null);
     if (result.resultType === dom.window.XPathResult.STRING_TYPE) return result.stringValue;
     if (result.resultType === dom.window.XPathResult.NUMBER_TYPE) return String(result.numberValue);
     if (result.resultType === dom.window.XPathResult.BOOLEAN_TYPE) return String(result.booleanValue);

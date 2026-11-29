@@ -1,10 +1,18 @@
 import { Readability } from "@mozilla/readability";
-import { JSDOM } from "jsdom";
+import { JSDOM, VirtualConsole } from "jsdom";
 import sanitizeHtml from "sanitize-html";
 
 import type { ExtractedContent } from "./types";
 import { SiteConfig } from "./types";
 import { absoluteUrl } from "./url";
+import { normalizeXPath } from "./xpath";
+
+/**
+ * Fetched pages routinely carry CSS jsdom cannot parse, and jsdom reports each
+ * failure with the whole stylesheet. A console with no listeners keeps those
+ * internals out of the server log; extraction never depends on them.
+ */
+const quietConsole = new VirtualConsole();
 
 type Metadata = {
   title: string | null;
@@ -28,7 +36,7 @@ const defaultLazyAttributes = ["data-src", "data-lazy-src", "data-original", "da
 export class ContentExtractor {
   hasXPathMatch(html: string, url: URL, pattern: string | null): boolean {
     if (!pattern) return false;
-    const document = new JSDOM(html, { url: url.toString(), contentType: "text/html" }).window.document;
+    const document = new JSDOM(html, { url: url.toString(), contentType: "text/html", virtualConsole: quietConsole }).window.document;
     return evaluateNodes(document, pattern).length > 0;
   }
 
@@ -51,7 +59,10 @@ export class ContentExtractor {
       });
     }
 
-    const dom = new JSDOM(source, { url: url.toString(), contentType: "text/html" });
+    // Text laid out with <br><br> instead of paragraphs; the parser closes and reopens the paragraphs this yields.
+    if (siteConfig.convert_double_br_tags) source = source.replace(/<br\b[^>]*>(?:\s|&nbsp;)*<br\b[^>]*>/gi, "</p><p>");
+
+    const dom = new JSDOM(source, { url: url.toString(), contentType: "text/html", virtualConsole: quietConsole });
     const { document } = dom.window;
     this.applyLazyImages(document, siteConfig);
     const metadata = extractMetadata(document, siteConfig);
@@ -81,6 +92,19 @@ export class ContentExtractor {
       for (const image of document.querySelectorAll("img")) if (image.getAttribute("src")?.includes(clean)) image.remove();
     }
     for (const element of document.querySelectorAll(".entry-unrelated, .instapaper_ignore, [style*='display:none'], [style*='visibility:hidden']")) element.remove();
+    for (const pattern of siteConfig.dissolve) {
+      for (const node of evaluateNodes(document, pattern)) {
+        if (node instanceof dom.window.Element) node.replaceWith(...node.childNodes);
+      }
+    }
+    for (const { target, source: pattern } of siteConfig.move_into) {
+      // `body` names the document body, as in `move_into(body): …`; anything else is an XPath expression.
+      const destination = target === "body" ? document.body : firstNode(document, target);
+      if (!(destination instanceof dom.window.Element)) continue;
+      for (const node of evaluateNodes(document, pattern)) {
+        if (node instanceof dom.window.Element && !node.contains(destination)) destination.appendChild(node);
+      }
+    }
     // strip empty <a> elements (no child elements and no text)
     for (const anchor of [...document.querySelectorAll("a")]) {
       if (anchor.children.length === 0 && !cleanText(anchor.textContent)) anchor.remove();
@@ -90,7 +114,7 @@ export class ContentExtractor {
     let authors = firstStrings(document, siteConfig.author);
     if (!authors.length) authors = metadata.authors;
     let date = firstStringRemove(document, siteConfig.date) ?? metadata.date;
-    let body = firstBody(document, siteConfig.body) ?? metadata.body;
+    let body = firstBody(document, siteConfig.body, siteConfig.usePrune(), siteConfig.skip_id_or_class) ?? metadata.body;
 
     const hasTitleRules = siteConfig.title.length > 0;
     const hasBodyRules = siteConfig.body.length > 0;
@@ -166,7 +190,7 @@ export class ContentExtractor {
 
     const preparedBody = body ?? "";
     const cleaned = preparedBody ? cleanupHtml(preparedBody, url, options, finalTitle, siteConfig.post_strip_attr) : "";
-    const summary = excerpt(new JSDOM(cleaned).window.document.body.textContent ?? "");
+    const summary = excerpt(new JSDOM(cleaned, { virtualConsole: quietConsole }).window.document.body.textContent ?? "");
 
     return {
       title: finalTitle,
@@ -186,6 +210,8 @@ export class ContentExtractor {
   cleanupHtml(html: string, url: URL, options: ContentExtractorOptions = defaultOptions): string {
     const config = new SiteConfig();
     config.body = ["//body"];
+    // Saved HTML was already chosen by a reader or an earlier extraction; keep all of it.
+    config.prune = false;
     const extracted = this.process(html, url, config, options);
     return extracted.html || cleanupHtml(html, url, options);
   }
@@ -323,7 +349,7 @@ function extractImage(value: unknown): string | null {
 
 function evaluate(document: Document, pattern: string, context: Node = document): XPathResult | null {
   try {
-    return document.evaluate(pattern, context, null, document.defaultView?.XPathResult.ANY_TYPE ?? 0, null);
+    return document.evaluate(normalizeXPath(pattern), context, null, document.defaultView?.XPathResult.ANY_TYPE ?? 0, null);
   } catch {
     return null;
   }
@@ -398,7 +424,13 @@ function firstStrings(document: Document, patterns: string[]): string[] {
   return [];
 }
 
-function firstBody(document: Document, patterns: string[]): string | null {
+/**
+ * The first body rule that matches wins, as in graby. Each matched element is
+ * pruned unless the config says `prune: no`, and a match nested inside one
+ * already taken is skipped so its text is not repeated.
+ */
+function firstBody(document: Document, patterns: string[], prune: boolean, skip: string[] = []): string | null {
+  const Element = document.defaultView!.Element;
   for (const pattern of patterns) {
     const result = evaluate(document, pattern);
     if (result?.resultType === 2) {
@@ -408,14 +440,94 @@ function firstBody(document: Document, patterns: string[]): string | null {
     }
     const nodes = evaluateResultNodes(result);
     if (!nodes.length) continue;
-    if (nodes.length === 1 && nodes[0] instanceof document.defaultView!.Element) {
-      return (nodes[0] as Element).outerHTML;
+    if (nodes.length === 1 && nodes[0] instanceof Element) {
+      if (prune) pruneBody(document, nodes[0], skip);
+      return nodes[0].outerHTML;
+    }
+    const taken: Node[] = [];
+    for (const node of nodes) {
+      if (!node.parentNode || taken.some((outer) => outer.contains(node))) continue;
+      if (prune && node instanceof Element) pruneBody(document, node, skip);
+      taken.push(node);
     }
     const wrapper = document.createElement("div");
-    for (const node of nodes) wrapper.append(node.cloneNode(true));
+    for (const node of taken) wrapper.append(node.cloneNode(true));
     return wrapper.innerHTML;
   }
   return null;
+}
+
+type ReadabilityCleaner = {
+  _clean(element: Element, tag: string): void;
+  _cleanStyles(element: Element): void;
+  _cleanHeaders(element: Element): void;
+  _cleanConditionally(element: Element, tag: string): void;
+  _markDataTables(element: Element): void;
+  _removeNodes(nodes: ArrayLike<Node>, keep?: (node: Node, index: number, list: ArrayLike<Node>) => boolean): void;
+  _getClassWeight(element: Element): number;
+};
+
+/**
+ * php-readability's class and id weighting (j0k3r/php-readability, Apache-2.0),
+ * which decides what graby's pruning keeps. Mozilla's own patterns differ: its
+ * negative list includes "hidden", for instance, which would discard Drupal's
+ * ubiquitous `field-label-hidden` content fields.
+ */
+const weightPatterns = {
+  negative: /bottom|stat|info|discuss|e[-]?mail|comment|reply|log.{2}(n|ed)|sign|single|combx|com-|contact|_nav|link|media|promo|\bad-|related|scroll|shoutbox|sidebar|sponsor|shopping|teaser|recommend/i,
+  positive: /read|full|article|body|\bcontent|contain|entry|main|markdown|media|page|attach|pagination|post|text|blog|story/i,
+  unlikely: /-ad-|ai2html|banner|breadcrumbs|combx|comment|community|cover-wrap|disqus|extra|footer|gdpr|header|legends|menu|related|remark|replies|rss|shoutbox|sidebar|skyscraper|social|sponsor|supplemental|ad-break|agegate|pagination|pager|popup|yom-remote/i,
+  maybe: /article\b|contain|\bcontent|column|general|detail|shadow|lightbox|blog|body|entry|main|page|footnote|element/i,
+};
+
+function attributeWeight(element: Element, attribute: "class" | "id"): number {
+  const value = element.getAttribute(attribute)?.trim();
+  if (!value) return 0;
+  // "header" also names section headings, so it does not count against h1–h6.
+  const unlikely = /^h[1-6]$/i.test(element.tagName) ? value.replace(/header/gi, "") : value;
+  return (weightPatterns.negative.test(value) ? -25 : 0) + (weightPatterns.positive.test(value) ? 25 : 0)
+    + (weightPatterns.unlikely.test(unlikely) ? -5 : 0) + (weightPatterns.maybe.test(value) ? 5 : 0);
+}
+
+/**
+ * graby prunes a site-config body with php-readability's prepArticle; configs
+ * whose content suffers opt out with `prune: no`. These are the same steps in
+ * the same order, using Mozilla Readability's cleaners (internal to the pinned
+ * 0.6.0 release). Mozilla's own prepArticle is not used because it also drops
+ * asides, footers, and share blocks, which graby keeps.
+ *
+ * `skip_id_or_class` exempts elements from pruning: an exempt element, what it
+ * contains, and the ancestors that hold it are never removed.
+ */
+function pruneBody(document: Document, element: Element, skip: string[] = []): void {
+  const cleaner = new Readability(document) as unknown as ReadabilityCleaner;
+  cleaner._getClassWeight = (node) => attributeWeight(node, "class") + attributeWeight(node, "id");
+  const exempt = skip.length ? [...element.querySelectorAll("[id], [class]")].filter((candidate) =>
+    skip.some((value) => candidate.id === value || candidate.classList.contains(value))) : [];
+  if (exempt.length) {
+    const remove = cleaner._removeNodes.bind(cleaner);
+    cleaner._removeNodes = (nodes, keep) => remove(nodes, (node, index, list) =>
+      !exempt.some((protectedNode) => protectedNode === node || node.contains(protectedNode) || protectedNode.contains(node))
+      && (!keep || keep.call(cleaner, node, index, list)));
+  }
+  for (const tag of ["style", "script"]) cleaner._clean(element, tag);
+  cleaner._cleanStyles(element);
+  // Collapse runs of line breaks into one, as php-readability's killBreaks does.
+  for (const br of [...element.querySelectorAll("br")]) {
+    let next = br.nextSibling;
+    while (next && next.nodeType === 3 && !next.textContent?.trim()) next = next.nextSibling;
+    if (next instanceof document.defaultView!.Element && next.tagName === "BR") br.remove();
+  }
+  // _clean keeps video embeds inside object and iframe elements, as php-readability's clean does.
+  for (const tag of ["input", "button", "nav", "object", "iframe", "canvas", "h1"]) cleaner._clean(element, tag);
+  const h2s = element.getElementsByTagName("h2");
+  if (h2s.length === 1 && cleanText(h2s[0].textContent).length < 100) cleaner._clean(element, "h2");
+  cleaner._cleanHeaders(element);
+  cleaner._markDataTables(element);
+  for (const tag of ["form", "table", "ul", "div"]) cleaner._cleanConditionally(element, tag);
+  for (const paragraph of [...element.getElementsByTagName("p")]) {
+    if (!paragraph.querySelector("img, embed, object, video, audio, iframe") && !paragraph.textContent?.replace(/\s+/g, "")) paragraph.remove();
+  }
 }
 
 function classQuery(className: string): string {
@@ -500,7 +612,7 @@ function removeLeadingTitleHeading(root: Element, title: string | null): void {
 }
 
 function cleanupHtml(html: string, base: URL, options: ContentExtractorOptions, title: string | null = null, postStripAttributes: string[] = []): string {
-  const dom = new JSDOM(`<main id="wallaby-content">${html}</main>`, { url: base.toString() });
+  const dom = new JSDOM(`<main id="wallaby-content">${html}</main>`, { url: base.toString(), virtualConsole: quietConsole });
   let root: Element = dom.window.document.querySelector("#wallaby-content")!;
   for (const pattern of postStripAttributes) removeAttributeNodes(dom.window.document, pattern);
   for (const element of root.querySelectorAll<HTMLElement>("[style], [srcdoc]")) {

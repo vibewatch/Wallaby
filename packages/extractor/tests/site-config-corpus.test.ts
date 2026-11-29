@@ -1,21 +1,18 @@
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { JSDOM } from "jsdom";
 import { beforeAll, describe, expect, it } from "vitest";
 
-import { parseSiteConfig, ContentExtractor, SiteConfig } from "../src";
+import { normalizeXPath, parseSiteConfig, ContentExtractor, SiteConfig } from "../src";
 import { loadSiteConfigDirectory } from "../src/node";
 
-// Validates the ENTIRE shipped 2,037-config corpus, not just its counts:
+// Validates the ENTIRE shipped corpus, not just its counts:
 //  - every config parses without throwing
 //  - structural invariants hold (find/replace pairing, header keys, wrap tags)
-//  - the vast majority of XPath expressions are actually evaluable in JSDOM,
-//    which is the same engine the extractor uses at runtime.
-//
-// A handful of upstream configs contain malformed or unsupported XPath. The
-// extractor swallows those safely (evaluate() is wrapped in try/catch), so this
-// test pins the KNOWN-BAD count: it fails if the corpus regresses (more broken
-// expressions slip in) OR improves (so the allowance can be tightened).
+//  - every directive any config uses is implemented or deliberately not applicable
+//  - every XPath expression evaluates in JSDOM, the engine the extractor uses at
+//    runtime, except the upstream expressions recorded as invalid XPath 1.0.
 
 const XPATH_FIELDS = [
   "title",
@@ -27,11 +24,37 @@ const XPATH_FIELDS = [
   "single_page_link",
   "next_page_link",
   "post_strip_attr",
+  "dissolve",
 ] as const;
 
-// The four upstream expressions JSDOM's XPath engine cannot evaluate today.
-// Tracked explicitly so a corpus refresh that changes this set is caught here.
-const KNOWN_UNEVALUABLE = 4;
+const packageRoot = join(process.cwd(), "packages", "extractor-site-config");
+const knownIssues = JSON.parse(readFileSync(join(packageRoot, "known-issues.json"), "utf8")) as {
+  invalidXPath: Record<string, string>;
+  misspelledDirectives: Record<string, string>;
+};
+
+/** Every directive the engine reads, as written in configs (`name` or `name(argument)`). */
+const IMPLEMENTED = new Set([
+  "title", "body", "author", "date", "strip", "strip_attr", "strip_id_or_class", "strip_image_src", "post_strip_attr",
+  "native_ad_clue", "http_header", "tidy", "prune", "autodetect_on_failure", "parser", "src_lazy_load_attr",
+  "single_page_link", "next_page_link", "if_page_contains", "find_string", "replace_string", "wrap_in", "skip_json_ld",
+  "requires_login", "login_uri", "login_username_field", "login_password_field", "login_extra_fields", "not_logged_in_xpath",
+  "dissolve", "move_into", "convert_double_br_tags", "skip_id_or_class", "test_url",
+]);
+
+/**
+ * Directives configs use that change nothing in Wallaby, each for a stated reason. graby, the engine these
+ * rules are maintained against, ignores all of them; most come from the Full-Text RSS format it forked.
+ */
+const NOT_APPLICABLE: Record<string, string> = {
+  test_contains: "test metadata for checking a config, not an extraction rule",
+  insert_detected_image: "every use is `no`, and Wallaby never inserts the detected image into the article",
+  strip_comments: "every use is `no`; comments never reach the reader because saved HTML is sanitized",
+  footnotes: "a Full-Text RSS presentation preference; Wallaby's link handling is an instance-wide option",
+  autodetect_next_page: "Full-Text RSS heuristic paging; Wallaby follows next_page_link rules, as graby does",
+  single_page_link_in_feed: "applies only to Full-Text RSS feed processing",
+  https: "not a directive: a bare URL line, parsed as `https: //…` and ignored",
+};
 
 let corpus: Record<string, string>;
 let configs: Map<string, SiteConfig>;
@@ -43,7 +66,8 @@ beforeAll(() => {
 
 describe("site-config corpus validity", () => {
   it("ships the full corpus with required anchors present", () => {
-    expect(Object.keys(corpus)).toHaveLength(2_037);
+    const recorded = /^- Files: ([\d,]+) /m.exec(readFileSync(join(packageRoot, "SOURCE.md"), "utf8"))?.[1];
+    expect(Object.keys(corpus)).toHaveLength(Number(recorded?.replaceAll(",", "")));
     for (const required of ["global.txt", ".wikipedia.org.txt", ".wordpress.com.txt", "medium.com.txt"]) {
       expect(corpus).toHaveProperty(required);
     }
@@ -72,31 +96,44 @@ describe("site-config corpus validity", () => {
     }
   });
 
-  it("XPath expressions are evaluable except a small pinned allowance", () => {
+  it("uses only directives the engine implements or deliberately treats as not applicable", () => {
+    const unknown = new Map<string, string[]>();
+    for (const [name, source] of Object.entries(corpus)) {
+      for (const line of source.split(/\r?\n/)) {
+        const directive = /^\s*([A-Za-z_][\w]*)\s*(?:\([^)]*\))?\s*:/.exec(line)?.[1];
+        if (!directive || line.trim().startsWith("#")) continue;
+        if (IMPLEMENTED.has(directive) || directive in NOT_APPLICABLE || directive in knownIssues.misspelledDirectives) continue;
+        unknown.set(directive, [...(unknown.get(directive) ?? []), name]);
+      }
+    }
+    expect(Object.fromEntries(unknown), "Implement these directives or document why they do not apply").toEqual({});
+  });
+
+  it("XPath expressions are evaluable except recorded invalid upstream XPath", () => {
     const document = new JSDOM("<html><body><article><h1>t</h1><p>p</p></article></body></html>").window.document;
     const anyType = document.defaultView!.XPathResult.ANY_TYPE;
 
     let total = 0;
     const unevaluable: string[] = [];
     for (const [name, config] of configs) {
-      for (const field of XPATH_FIELDS) {
-        for (const expression of config[field]) {
-          total += 1;
-          try {
-            document.evaluate(expression, document, null, anyType, null);
-          } catch {
-            unevaluable.push(`${name} [${field}] ${expression}`);
-          }
+      const expressions = [
+        ...XPATH_FIELDS.flatMap((field) => config[field].map((expression) => [field, expression] as const)),
+        ...config.move_into.flatMap(({ target, source }) => [...(target === "body" ? [] : [["move_into", target] as const]), ["move_into", source] as const]),
+      ];
+      for (const [field, expression] of expressions) {
+        total += 1;
+        try {
+          document.evaluate(normalizeXPath(expression), document, null, anyType, null);
+        } catch {
+          unevaluable.push(`${name} [${field}] ${expression}`);
         }
       }
     }
 
     // Sanity: the corpus really does carry thousands of XPath rules.
     expect(total).toBeGreaterThan(8_000);
-    // Pin the known-bad set; tighten this if the corpus is cleaned upstream.
-    expect(unevaluable.length, unevaluable.join("\n")).toBeLessThanOrEqual(KNOWN_UNEVALUABLE);
-    // >99.9% of the corpus must be evaluable.
-    expect(unevaluable.length / total).toBeLessThan(0.001);
+    // Exactly the recorded set: a new failure is an engine gap, a missing one means upstream fixed it.
+    expect(unevaluable.sort()).toEqual(Object.keys(knownIssues.invalidXPath).sort());
   });
 
   it("extraction tolerates a malformed XPath rule instead of crashing", () => {

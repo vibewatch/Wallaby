@@ -16,6 +16,8 @@ const multiValueDirectives = new Set<MultiValueDirective>([
   "replace_string",
   "login_extra_fields",
   "post_strip_attr",
+  "dissolve",
+  "skip_id_or_class",
 ]);
 
 const booleanDirectives = new Set([
@@ -24,6 +26,7 @@ const booleanDirectives = new Set([
   "autodetect_on_failure",
   "requires_login",
   "skip_json_ld",
+  "convert_double_br_tags",
 ]);
 
 const stringDirectives = new Set([
@@ -80,6 +83,12 @@ export function parseSiteConfig(source: string): SiteConfig {
       continue;
     }
 
+    const moveMatch = /^move_into\((.+)\)$/i.exec(command);
+    if (moveMatch && value) {
+      config.move_into.push({ target: moveMatch[1].trim(), source: value });
+      continue;
+    }
+
     const wrapMatch = /^wrap_in\(([a-z]+)\)$/i.exec(command);
     if (wrapMatch && acceptedWrapTags.has(wrapMatch[1].toLowerCase())) {
       config.wrap_in[wrapMatch[1].toLowerCase()] = value;
@@ -115,12 +124,15 @@ const mergedArrayKeys = [
   "date",
   "author",
   "post_strip_attr",
+  "dissolve",
+  "skip_id_or_class",
 ] as const;
 
 export function mergeSiteConfig(current: SiteConfig, fallback: SiteConfig): SiteConfig {
   for (const key of mergedArrayKeys) current[key] = [...new Set([...current[key], ...fallback[key]])];
 
-  for (const key of ["tidy", "prune", "parser", "autodetect_on_failure"] as const) {
+  current.move_into = [...current.move_into, ...fallback.move_into.filter((move) => !current.move_into.some((own) => own.target === move.target && own.source === move.source))];
+  for (const key of ["tidy", "prune", "parser", "autodetect_on_failure", "convert_double_br_tags"] as const) {
     if (current[key] === null) current[key] = fallback[key] as never;
   }
   if (!current.requires_login) current.requires_login = fallback.requires_login;

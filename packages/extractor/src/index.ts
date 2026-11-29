@@ -6,6 +6,7 @@ export { Extractor } from "./extractor";
 export { extractPdf, type ExtractedPdf } from "./pdf";
 export { ConfigBuilder, mergeSiteConfig, normalizeHost, parseSiteConfig } from "./site-config";
 export { absoluteUrl, assertPublicUrl, normalizeUrl } from "./url";
+export { normalizeXPath } from "./xpath";
 export { SiteConfig } from "./types";
 export type {
   Content,

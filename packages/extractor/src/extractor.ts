@@ -182,6 +182,8 @@ export class Extractor {
     if (prefetched !== null) {
       siteConfig = new SiteConfig();
       siteConfig.body = ["//body"];
+      // Saved HTML was already chosen by a reader or an earlier extraction; keep all of it.
+      siteConfig.prune = false;
     } else if (siteConfig.autodetectOnFailure()) {
       const fingerprintHost = this.extractor.findHostUsingFingerprints(fetched.body, this.options.fingerprints);
       if (fingerprintHost) siteConfig = mergeSiteConfig(siteConfig, this.configBuilder.buildForHost(fingerprintHost));

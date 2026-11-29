@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { ConfigBuilder, ContentExtractor, Extractor } from "../src";
 import { loadSiteConfigDirectory } from "../src/node";
 
-// Load the REAL 2,037-config corpus once and drive extraction with it, proving
+// Load the REAL site-config corpus once and drive extraction with it, proving
 // that shipped configs actually select title/body and strip the right nodes —
 // not just that they parse and count correctly.
 const corpus = loadSiteConfigDirectory(join(process.cwd(), "packages", "extractor-site-config", "configs"));

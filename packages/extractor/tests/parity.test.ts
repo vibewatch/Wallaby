@@ -105,7 +105,8 @@ describe("Extractor extraction-contract parity", () => {
   });
 
   it("can disable the XSS filter", async () => {
-    const config = parseSiteConfig("body: //article\nautodetect_on_failure: no");
+    // prune: no isolates the attribute filter; a short, contentless div is otherwise pruned, as in graby.
+    const config = parseSiteConfig("body: //article\nautodetect_on_failure: no\nprune: no");
     const html = `<html><body><article><p>${articleText}</p><div data-keep="1">kept</div></article></body></html>`;
     const result = new ContentExtractor().process(html, new URL("https://example.com/story"), config, {
       contentLinks: "preserve",
