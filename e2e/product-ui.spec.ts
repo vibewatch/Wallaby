@@ -106,3 +106,10 @@ test("a real empty account can start a library, resume reading, and navigate cle
     await prisma.$disconnect();
   }
 });
+
+test("first-run setup is closed once an administrator exists", async ({ page }) => {
+  // The e2e instance is bootstrapped, so setup must not be reachable or submittable.
+  await page.goto("/setup");
+  await expect(page).toHaveURL(/\/auth\/signin$/);
+  await expect(page.getByRole("heading", { name: "Your library awaits." })).toBeVisible();
+});

@@ -8,6 +8,7 @@ export const proxy = auth((request) => {
     request.nextUrl.pathname === "/auth/two-factor" ||
     request.nextUrl.pathname === "/auth/forgot" ||
     request.nextUrl.pathname.startsWith("/auth/reset/") ||
+    request.nextUrl.pathname === "/setup" ||
     isInstallAsset(request.nextUrl.pathname) ||
     request.nextUrl.pathname.startsWith("/share/") ||
     request.nextUrl.pathname.startsWith("/media/") ||

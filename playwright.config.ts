@@ -25,7 +25,8 @@ export default defineConfig({
   webServer: {
     command: `npm run build && npm run start -- --hostname 127.0.0.1 --port ${e2ePort}`,
     env: e2eEnvironment,
-    url: `${e2eBaseUrl}/auth/signin`,
+    // Liveness needs no database; global setup creates it after the server starts.
+    url: `${e2eBaseUrl}/api/health/live`,
     reuseExistingServer: false,
     timeout: 180_000,
   },

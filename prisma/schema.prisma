@@ -233,6 +233,9 @@ model InstanceConfiguration {
   imageMaxBytes         Int      @default(5000000)
   imageEntryMaxBytes    Int      @default(30000000)
   imageUserMaxBytes     Int      @default(1000000000)
+  /// SHA-256 of the one-time first-run setup code, present only until an administrator exists.
+  setupCodeHash         String?
+  setupCodeExpiresAt    DateTime?
   updatedAt             DateTime @updatedAt
 }
 

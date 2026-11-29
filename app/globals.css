@@ -143,7 +143,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .signin-features > span { display: flex; align-items: center; gap: 12px; }
 .signin-features svg { color: var(--forest); }
 .signin-edition { position: absolute; bottom: 28px; font: .57rem var(--mono); letter-spacing: .12em; color: var(--story-quiet); }
-.signin-panel { min-height: 100vh; padding: 32px; display: flex; align-items: center; justify-content: center; position: relative; background: var(--white); }
+.signin-panel { min-height: 100vh; padding: 32px 32px 72px; display: flex; align-items: center; justify-content: center; position: relative; background: var(--white); }
 .signin-box { width: min(390px, 100%); }
 .signin-box h2 { margin: 0 0 11px; font-family: var(--sans); font-size: 2.15rem; font-weight: 600; letter-spacing: -.055em; }
 .signin-box > .muted { margin: 0 0 24px; font-size: .88rem; }

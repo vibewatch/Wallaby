@@ -30,11 +30,14 @@ import { parseTheme, THEME_COOKIE, type Theme, themes } from "@/lib/theme";
 import { type ActionResult, parseUndoToken, pluralizeEntries, undoFor } from "@/lib/toast";
 import { signInRevocations, verifyPasswordCredentials } from "@/lib/password-auth";
 import { isPasswordResetAvailable, requestPasswordReset, resetPassword } from "@/lib/password-reset";
+import { administratorIssues } from "@/lib/administrator";
+import { completeSetup } from "@/lib/setup";
 import { cancelLoginChallenge, confirmEmailSetup, confirmTotpSetup, createEmailSetup, createLoginChallenge, createTotpSetup, disableTwoFactor as disableTwoFactorForUser, isTrustedDevice, issueSignInGrant, isTwoFactorEmailConfigured, isTwoFactorEncryptionConfigured, registerTrustedDevice, regenerateRecoveryCodes, revokeTrustedDevices, TRUSTED_DEVICE_COOKIE, TWO_FACTOR_CHALLENGE_COOKIE, verifyLoginChallenge } from "@/lib/two-factor";
 
 export type SignInState = { error?: string; username?: string };
 export type AccountActionState = { error?: string; message?: string };
 export type PasswordResetState = { error?: string; sent?: boolean };
+export type SetupState = { error?: string; username?: string; email?: string };
 export type TwoFactorActionState = {
   error?: string;
   message?: string;
@@ -126,6 +129,22 @@ export async function completePasswordReset(token: string, _state: PasswordReset
   if (parsed.data.newPassword !== parsed.data.confirmPassword) return { error: "The new passwords do not match." };
   if (await resetPassword(token, parsed.data.newPassword) !== "reset") return { error: "This reset link has expired or was already used. Request a new one." };
   redirect("/auth/signin?reset=1");
+}
+
+/** Creates the first administrator from the one-time code the server printed at startup. */
+export async function completeFirstRunSetup(_state: SetupState, formData: FormData): Promise<SetupState> {
+  const username = String(formData.get("username") ?? "").trim().toLowerCase().slice(0, 50);
+  const email = String(formData.get("email") ?? "").trim().slice(0, 320);
+  const password = String(formData.get("password") ?? "").slice(0, 200);
+  const kept = { username, email };
+  if (password !== String(formData.get("confirmPassword") ?? "")) return { ...kept, error: "The passwords do not match." };
+  const issue = administratorIssues({ username, password, email });
+  if (issue) return { ...kept, error: issue.message };
+  const result = await completeSetup(String(formData.get("code") ?? "").slice(0, 100), { username, password, email }, await headers());
+  if (result === "limited") return { ...kept, error: "Too many attempts. Wait 15 minutes and try again." };
+  if (result === "taken") return { ...kept, error: "That username or email already belongs to an account. Choose another." };
+  if (result === "invalid") return { ...kept, error: "That setup code is not valid. Use the latest code from the server log; restarting Wallaby prints a new one." };
+  redirect("/auth/signin?setup=1");
 }
 
 export async function completeTwoFactorAuthentication(_state: SignInState, formData: FormData): Promise<SignInState> {

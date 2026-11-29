@@ -18,7 +18,7 @@ Coming from wallabag, Pocket, Instapaper, Omnivore, Pinboard, or browser bookmar
 
 ## Security
 
-- Accounts are created by an administrator; there is no public sign-up
+- Accounts are created by an administrator; there is no public sign-up. A new instance is claimed with a one-time code that only its server log shows
 - Authenticator-app or email two-factor authentication, single-use recovery codes, and revocable 15-day trusted devices
 - Email password reset by single-use 30-minute link; a reset signs out every device and revokes API tokens, because recovery assumes the account may have been compromised. A password change made with the current password keeps connected apps working
 - Every outbound fetch is limited to public addresses, checked again on the connection itself so a DNS answer that changes between lookups cannot reach internal services
@@ -33,14 +33,21 @@ Requirements: Node.js 22.12 or newer and npm 10 or newer. The container and CI u
 cp .env.example .env
 npm install
 npm run db:setup
+npm run dev
+```
+
+Open `http://localhost:3000`. A new instance has no accounts, so Wallaby opens **First-run setup**: enter the one-time setup code printed in the server output (look for `setup.code_issued`), then choose the administrator's username and a password of at least 16 characters. The code expires after 24 hours, and restarting prints a new one; once an administrator exists, setup is closed. Create more accounts under **Administration**.
+
+For automated deployments, create the administrator from the command line instead; running it again never resets an existing administrator:
+
+```bash
 read -rsp "Administrator password (16+ characters): " BOOTSTRAP_ADMIN_PASSWORD; echo
 export BOOTSTRAP_ADMIN_PASSWORD
 npm run users:bootstrap
 unset BOOTSTRAP_ADMIN_PASSWORD
-npm run dev
 ```
 
-Open `http://localhost:3000` and sign in as `admin` with the password you just set. Set `BOOTSTRAP_ADMIN_USERNAME` before bootstrap to choose a different username. Create more accounts under **Administration**. Bootstrap is a deployment command, not an HTTP setup endpoint, and running it again never resets an existing administrator.
+Set `BOOTSTRAP_ADMIN_USERNAME` to choose a username other than `admin`.
 
 Replace `AUTH_SECRET` and `SITE_CREDENTIALS_KEY` before using Wallaby outside local development. `SITE_CREDENTIALS_KEY` must decode to exactly 32 random bytes. Authenticator-app 2FA uses `TWO_FACTOR_KEY` when provided, or a key derived from a strong `AUTH_SECRET`; email 2FA and password reset need the `TWO_FACTOR_SMTP_*` and `TWO_FACTOR_EMAIL_FROM` settings in `.env.example`. Reset links are built only from `AUTH_URL`. SQLite is the local default; production uses PostgreSQL (see [Production operations](docs/PRODUCTION.md#database-providers)). For the shared Azure VM deployment, see [VM deployment](docs/VM_DEPLOYMENT.md).
 

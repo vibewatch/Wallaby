@@ -1,7 +1,11 @@
 import type { Instrumentation } from "next";
 
-export function register() {
-  if (process.env.NEXT_RUNTIME === "nodejs" && process.env.NODE_ENV === "production") {
+export async function register() {
+  if (process.env.NEXT_RUNTIME !== "nodejs") return;
+  // A new instance prints its one-time setup code here; see lib/setup.ts.
+  const { announceSetupCode } = await import("./lib/setup");
+  await announceSetupCode();
+  if (process.env.NODE_ENV === "production") {
     console.info(JSON.stringify({
       level: "info",
       event: "server.started",
