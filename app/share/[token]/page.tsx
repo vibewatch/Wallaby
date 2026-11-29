@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { db } from "@/lib/db";
+import { cssUrl } from "@/lib/text";
 
 type PageProps = { params: Promise<{ token: string }> };
 
@@ -32,7 +33,7 @@ export default async function SharedEntryPage({ params }: PageProps) {
             <a href={entry.url} target="_blank" rel="noopener noreferrer">Original <ExternalLink size={13} /></a>
           </div>
         </header>
-        {entry.previewPicture ? <div className="reader-hero" style={{ backgroundImage: `url(${JSON.stringify(entry.previewPicture).slice(1, -1)})` }} /> : null}
+        {entry.previewPicture ? <div className="reader-hero" style={{ backgroundImage: cssUrl(entry.previewPicture) }} /> : null}
         <div className="article-content" dangerouslySetInnerHTML={{ __html: entry.content }} />
       </article>
       <footer className="shared-footer">Saved and shared with Wallaby.</footer>

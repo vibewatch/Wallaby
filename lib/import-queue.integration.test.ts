@@ -206,6 +206,20 @@ describe("durable import queue", () => {
     expect(await queue.processImportJob(job.id)).toBeNull();
   });
 
+  it("never stores imported HTML unsanitized when extraction cannot process it", async () => {
+    // Deep nesting exhausts the parser's stack, so the cleanup that normally sanitizes saved HTML fails.
+    const depth = 6_000;
+    const entry = normalized(`https://93.184.216.34/nested-${randomUUID()}`, "Nested import");
+    entry.content = `${"<div>".repeat(depth)}<p>Readable words</p><img src="x" onerror="alert(document.domain)">${"</div>".repeat(depth)}`;
+    const job = await queue.enqueueNormalizedImport(userId, "wallabag", [entry]);
+
+    expect(await queue.processImportJob(job.id)).toMatchObject({ status: "completed", imported: 1 });
+    const saved = await dbModule.db.entry.findUniqueOrThrow({ where: { userId_urlHash: { userId, urlHash: createUrlHash(entry.url) } } });
+    expect(saved.content).not.toMatch(/<img|onerror=/i);
+    expect(saved.content).toContain("Readable words");
+    expect(saved.isNotParsed).toBe(true);
+  });
+
   it("persists pending work for another process and safely handles concurrent duplicates", async () => {
     const url = `https://example.com/durable-${Date.now()}`;
     const job = await queue.enqueueNormalizedImport(userId, "wallabag", [normalized(url, "First"), normalized(url, "Duplicate")]);

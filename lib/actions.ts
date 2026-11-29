@@ -30,7 +30,7 @@ import { isCredentialEncryptionConfigured } from "@/lib/secret-box";
 import { upsertSiteCredential } from "@/lib/site-credentials";
 import { parseTheme, THEME_COOKIE, type Theme, themes } from "@/lib/theme";
 import { type ActionResult, parseUndoToken, pluralizeEntries, undoFor } from "@/lib/toast";
-import { verifyPasswordCredentials } from "@/lib/password-auth";
+import { signInRevocations, verifyPasswordCredentials } from "@/lib/password-auth";
 import { isPasswordResetAvailable, requestPasswordReset, resetPassword } from "@/lib/password-reset";
 import { cancelLoginChallenge, confirmEmailSetup, confirmTotpSetup, createEmailSetup, createLoginChallenge, createTotpSetup, disableTwoFactor as disableTwoFactorForUser, isTrustedDevice, issueSignInGrant, isTwoFactorEmailConfigured, isTwoFactorEncryptionConfigured, registerTrustedDevice, regenerateRecoveryCodes, revokeTrustedDevices, TRUSTED_DEVICE_COOKIE, TWO_FACTOR_CHALLENGE_COOKIE, verifyLoginChallenge } from "@/lib/two-factor";
 
@@ -808,11 +808,7 @@ export async function changePassword(_state: AccountActionState, formData: FormD
   if (await compare(parsed.data.newPassword, account.passwordHash)) return { error: "Choose a password different from the current one." };
   await db.$transaction([
     db.user.update({ where: { id: user.id }, data: { passwordHash: await hash(parsed.data.newPassword, 12), sessionVersion: { increment: 1 } } }),
-    db.session.deleteMany({ where: { userId: user.id } }),
-    db.trustedDevice.deleteMany({ where: { userId: user.id } }),
-    db.twoFactorChallenge.deleteMany({ where: { userId: user.id } }),
-    db.signInGrant.deleteMany({ where: { userId: user.id } }),
-    db.passwordResetToken.deleteMany({ where: { userId: user.id } }),
+    ...signInRevocations(db, user.id),
   ]);
   await signOut({ redirectTo: "/auth/signin" });
   return {};
@@ -846,9 +842,12 @@ export async function deleteAccount(_state: AccountActionState, formData: FormDa
   const user = await requireUser();
   const parsed = z.object({ username: z.string().trim(), currentPassword: z.string().min(1).max(200) }).safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: "Enter the username and current password." };
-  const account = await db.user.findUnique({ where: { id: user.id }, select: { username: true, passwordHash: true } });
+  const account = await db.user.findUnique({ where: { id: user.id }, select: { username: true, passwordHash: true, role: true } });
   if (!account || parsed.data.username !== account.username || !account.passwordHash || !(await compare(parsed.data.currentPassword, account.passwordHash))) {
     return { error: "The username or current password is incorrect." };
+  }
+  if (account.role === "ADMIN" && await db.user.count({ where: { role: "ADMIN" } }) <= 1) {
+    return { error: "You are the only administrator. Make another account an administrator before deleting this one." };
   }
   await db.user.delete({ where: { id: user.id } });
   await removeUserMediaDirectory(user.id).catch(() => undefined);
@@ -976,11 +975,7 @@ export async function resetManagedUserPassword(userId: string, formData: FormDat
   const password = z.string().min(8).max(200).parse(formData.get("password"));
   await db.$transaction([
     db.user.update({ where: { id: userId }, data: { passwordHash: await hash(password, 12), sessionVersion: { increment: 1 } } }),
-    db.session.deleteMany({ where: { userId } }),
-    db.trustedDevice.deleteMany({ where: { userId } }),
-    db.twoFactorChallenge.deleteMany({ where: { userId } }),
-    db.signInGrant.deleteMany({ where: { userId } }),
-    db.passwordResetToken.deleteMany({ where: { userId } }),
+    ...signInRevocations(db, userId),
   ]);
   revalidatePath("/entries/admin");
 }

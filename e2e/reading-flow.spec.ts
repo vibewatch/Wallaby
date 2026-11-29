@@ -469,6 +469,25 @@ test("an account can update its profile and password, reset data, and delete its
   }
 });
 
+test("the only administrator cannot delete their own account", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop-chrome", "Account deletion needs one browser profile");
+  const prisma = new PrismaClient();
+  try {
+    const admin = await prisma.user.findUniqueOrThrow({ where: { username: "test-reader" } });
+    expect(await prisma.user.count({ where: { role: "ADMIN" } })).toBe(1);
+    await signIn(page);
+    await page.goto("/entries/settings");
+    const deleteForm = page.locator(".delete-account-form");
+    await deleteForm.getByLabel("Type username to confirm").fill("test-reader");
+    await deleteForm.getByLabel("Current password").fill("wallaby-test-password");
+    await deleteForm.getByRole("button", { name: "Delete account" }).click();
+    await expect(deleteForm.getByText("You are the only administrator.", { exact: false })).toBeVisible();
+    expect(await prisma.user.findUnique({ where: { id: admin.id } })).not.toBeNull();
+  } finally {
+    await prisma.$disconnect();
+  }
+});
+
 test("administrators manage users, roles, passwords, and instance origin rules", async ({ page, browser }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chrome", "Administration needs one browser profile");
   const prisma = new PrismaClient();

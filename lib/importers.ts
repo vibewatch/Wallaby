@@ -1,6 +1,6 @@
 import { JSDOM } from "jsdom";
 
-import { parseTags, stripHtml } from "@/lib/text";
+import { escapeHtml, parseTags, stripHtml } from "@/lib/text";
 
 export type ImportSource =
   | "auto"
@@ -218,8 +218,4 @@ function booleanValue(value: unknown): boolean {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-}
-
-function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" })[character]!);
 }

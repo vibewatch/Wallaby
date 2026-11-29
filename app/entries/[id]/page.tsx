@@ -26,6 +26,7 @@ import { requireUser } from "@/lib/auth-user";
 import { db } from "@/lib/db";
 import { tagSuggestions } from "@/lib/entries";
 import { entryHref, findListNeighbours, libraryHref, readListParam } from "@/lib/entry-list";
+import { cssUrl } from "@/lib/text";
 
 type PageProps = { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
 
@@ -102,7 +103,7 @@ export default async function EntryPage({ params, searchParams }: PageProps) {
             {alreadySaved ? <p className="saved-notice" role="status">This article was already in your library — saved {entry.createdAt.toLocaleDateString("en", { dateStyle: "long" })}.</p> : null}
             {entry.isNotParsed ? <p className="extraction-warning">Wallaby could not isolate the full article. You can refetch it or open the original page.</p> : null}
           </header>
-          {entry.previewPicture ? <div className="reader-hero" style={{ backgroundImage: `url(${JSON.stringify(entry.previewPicture).slice(1, -1)})` }} /> : null}
+          {entry.previewPicture ? <div className="reader-hero" style={{ backgroundImage: cssUrl(entry.previewPicture) }} /> : null}
           <ArticleAnnotator
             entryId={entry.id}
             html={entry.content}

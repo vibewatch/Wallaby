@@ -4,10 +4,11 @@ import { auth } from "@/auth";
 import { db } from "@/lib/db";
 import { authenticateOAuthAccessToken } from "@/lib/oauth";
 import { apiError } from "@/lib/api-response";
+import { isCrossOriginBrowserWrite } from "@/lib/request-origin";
 
 export async function authenticateApiRequest(request: Request): Promise<string | null> {
   const session = await auth();
-  if (session?.user?.id) return session.user.id;
+  if (session?.user?.id && !isCrossOriginBrowserWrite(request)) return session.user.id;
 
   const authorization = request.headers.get("authorization");
   if (!authorization?.startsWith("Bearer ")) return null;

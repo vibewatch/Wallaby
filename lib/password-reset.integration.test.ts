@@ -122,6 +122,11 @@ describe("resetPassword", () => {
     const second = tokenFrom((await requestLink(user.username)).sent[0].url);
     await dbModule.db.session.create({ data: { sessionToken: randomUUID(), userId: user.id, expires: new Date(Date.now() + 60_000) } });
     await dbModule.db.trustedDevice.create({ data: { userId: user.id, tokenHash: randomUUID(), expiresAt: new Date(Date.now() + 60_000) } });
+    const client = await dbModule.db.oAuthClient.create({ data: { userId: user.id, publicId: randomUUID(), name: "Reader app", secretHash: randomUUID(), redirectUris: ["https://reader.example/callback"], allowedGrantTypes: ["password", "refresh_token"] } });
+    const later = new Date(Date.now() + 60_000);
+    await dbModule.db.oAuthAccessToken.create({ data: { clientId: client.id, userId: user.id, tokenHash: randomUUID(), expiresAt: later } });
+    await dbModule.db.oAuthRefreshToken.create({ data: { clientId: client.id, userId: user.id, tokenHash: randomUUID(), expiresAt: later } });
+    await dbModule.db.oAuthAuthorizationCode.create({ data: { clientId: client.id, userId: user.id, codeHash: randomUUID(), redirectUri: "https://reader.example/callback", expiresAt: later } });
     await throttle.recordAuthFailure(user.username);
 
     expect(await reset.isPasswordResetTokenValid(first)).toBe(true);
@@ -133,6 +138,11 @@ describe("resetPassword", () => {
     expect(updated.twoFactorMethod).toBe(user.twoFactorMethod);
     expect(await dbModule.db.session.count({ where: { userId: user.id } })).toBe(0);
     expect(await dbModule.db.trustedDevice.count({ where: { userId: user.id } })).toBe(0);
+    // Delegated API access ends too, or a password grant taken before the reset would outlive it.
+    expect(await dbModule.db.oAuthAccessToken.count({ where: { userId: user.id } })).toBe(0);
+    expect(await dbModule.db.oAuthRefreshToken.count({ where: { userId: user.id } })).toBe(0);
+    expect(await dbModule.db.oAuthAuthorizationCode.count({ where: { userId: user.id } })).toBe(0);
+    expect(await dbModule.db.oAuthClient.count({ where: { id: client.id } })).toBe(1);
     expect(await dbModule.db.authThrottle.count({ where: { key: throttle.identityThrottleKey(user.username) } })).toBe(0);
 
     expect(await reset.resetPassword(first, "another passphrase")).toBe("invalid");

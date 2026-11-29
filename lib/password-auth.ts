@@ -1,4 +1,4 @@
-import type { User } from "@prisma/client";
+import type { Prisma, User } from "@prisma/client";
 import { compare } from "bcryptjs";
 
 import { checkAuthThrottle, clearIdentityThrottle, recordAuthFailure } from "@/lib/auth-throttle";
@@ -25,4 +25,23 @@ export async function verifyPasswordCredentials(identifier: string, password: st
   }
   await clearIdentityThrottle(normalized);
   return { status: "authenticated", user };
+}
+
+/**
+ * Everything that keeps an account signed in or holds delegated access,
+ * ended together whenever its password is changed or reset. Developer clients
+ * themselves are kept; only the tokens issued through them are revoked.
+ */
+export function signInRevocations(client: Prisma.TransactionClient, userId: string) {
+  const where = { userId };
+  return [
+    client.session.deleteMany({ where }),
+    client.trustedDevice.deleteMany({ where }),
+    client.twoFactorChallenge.deleteMany({ where }),
+    client.signInGrant.deleteMany({ where }),
+    client.passwordResetToken.deleteMany({ where }),
+    client.oAuthAccessToken.deleteMany({ where }),
+    client.oAuthRefreshToken.deleteMany({ where }),
+    client.oAuthAuthorizationCode.deleteMany({ where }),
+  ];
 }

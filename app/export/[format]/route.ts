@@ -34,7 +34,7 @@ export async function GET(request: Request, { params }: Context) {
   const output = binaryFormats.includes(format as BinaryExportFormat)
     ? await renderBinaryExport(entries, format as BinaryExportFormat)
     : renderExport(entries, format as TextExportFormat);
-  const filename = `wallaby-${scope}-${new Date().toISOString().slice(0, 10)}.${format}`;
+  const filename = `wallaby-${filters.view}-${new Date().toISOString().slice(0, 10)}.${format}`;
   const body = typeof output.body === "string" ? output.body : new Uint8Array(output.body).buffer;
   return new Response(body, {
     headers: {

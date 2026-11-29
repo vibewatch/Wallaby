@@ -5,6 +5,7 @@ import { hash } from "bcryptjs";
 import { checkAuthThrottle, clearIdentityThrottle, recordAuthFailure } from "@/lib/auth-throttle";
 import { db } from "@/lib/db";
 import { isInstanceEmailConfigured, sendInstanceEmail } from "@/lib/mail";
+import { signInRevocations } from "@/lib/password-auth";
 
 /**
  * Self-service password reset by emailed link. It is only offered when the
@@ -103,11 +104,7 @@ export async function resetPassword(token: string, password: string, now = new D
       data: { passwordHash, sessionVersion: { increment: 1 } },
       select: { username: true, email: true },
     });
-    await transaction.passwordResetToken.deleteMany({ where: { userId: record.userId } });
-    await transaction.session.deleteMany({ where: { userId: record.userId } });
-    await transaction.trustedDevice.deleteMany({ where: { userId: record.userId } });
-    await transaction.twoFactorChallenge.deleteMany({ where: { userId: record.userId } });
-    await transaction.signInGrant.deleteMany({ where: { userId: record.userId } });
+    for (const revocation of signInRevocations(transaction, record.userId)) await revocation;
     return updated;
   });
   if (!user) return "invalid";

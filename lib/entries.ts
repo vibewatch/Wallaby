@@ -9,7 +9,7 @@ import { parseEntryUrl } from "@/lib/entry-url";
 import { getExtractor } from "@/lib/extractor";
 import { resolveEntryRedirect } from "@/lib/ignore-origin";
 import { findSiteCredential } from "@/lib/site-credentials";
-import { parseTags, stripHtml } from "@/lib/text";
+import { escapeHtml, parseTags, stripHtml } from "@/lib/text";
 import { applyTaggingRules } from "@/lib/rules";
 
 export { parseTags, stripHtml } from "@/lib/text";
@@ -87,7 +87,8 @@ export async function createEntryWithResult(
   const effectiveUrl = extracted?.url ?? givenUrl;
   const resolvedUrl = await resolveEntryRedirect(userId, givenUrl, effectiveUrl, input.originUrl ?? null);
   const domainName = new URL(resolvedUrl.url).hostname;
-  const plainText = stripHtml(extracted?.html ?? input.content ?? "");
+  const content = extracted?.html ?? (input.content ? sanitizeSuppliedContent(input.content, normalized) : "");
+  const plainText = stripHtml(content);
   const title = input.title?.trim() || extracted?.title || input.fallbackTitle?.trim() || normalized.pathname.split("/").filter(Boolean).at(-1) || domainName;
   const tagConnections = connectTags(userId, parseTags(input.tags));
 
@@ -100,7 +101,7 @@ export async function createEntryWithResult(
       givenUrl,
       originUrl: resolvedUrl.originUrl,
       urlHash: hashUrl(givenUrl),
-      content: extracted?.html ?? input.content ?? "",
+      content,
       summary: extracted?.summary || excerpt(plainText),
       archived: Boolean(input.archived),
       archivedAt: input.archived ? new Date() : null,
@@ -199,6 +200,19 @@ export async function reloadEntry(userId: string, entryId: string) {
   });
   try { return await localizeEntryImages(entry.id); }
   catch { return db.entry.findUniqueOrThrow({ where: { id: entry.id }, include: { tags: true, annotations: true } }); }
+}
+
+/**
+ * Saved HTML is rendered as-is in the reader and on share pages, so supplied
+ * content that extraction could not process is never stored as supplied. When
+ * even cleanup fails, as deeply nested markup makes it, only its text is kept.
+ */
+function sanitizeSuppliedContent(html: string, url: URL): string {
+  try { return getExtractor().cleanupHtml(html, url); }
+  catch {
+    const text = stripHtml(html);
+    return text ? `<p>${escapeHtml(text)}</p>` : "";
+  }
 }
 
 export function readingTime(text: string, wordsPerMinute = 200): number {
