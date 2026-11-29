@@ -14,7 +14,7 @@
 #   WALLABY_BROWSER_RENDER  - Render still-challenged pages in headless
 #                             Chromium. Requires the image to be built with
 #                             --build-arg INSTALL_CHROMIUM=true (see below).
-#   SITE_CREDENTIALS_KEY, TWO_FACTOR_*, POCKET_TOKEN_KEY - see .env.example
+#   SITE_CREDENTIALS_KEY, TWO_FACTOR_* - see .env.example
 #
 # PostgreSQL: docker build --build-arg DATABASE_PROVIDER=postgresql -t wallaby .
 # Browser rendering (WALLABY_BROWSER_RENDER=true) needs Chromium in the image.

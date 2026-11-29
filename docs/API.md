@@ -1,0 +1,126 @@
+# Wallaby API
+
+A small JSON API for your own scripts and the browser companion. It uses the same filters, search, and rules as the app, so a query here selects exactly what the library shows.
+
+## Authentication
+
+Create a personal token under **Settings → API access** and send it as a bearer token:
+
+```bash
+curl -H "Authorization: Bearer wby_…" https://wallaby.example/api/entries
+```
+
+Tokens are shown once and stored only as hashes. Revoke them in Settings; an emailed or administrator password reset revokes all of them. Requests from the signed-in app also work with its session, but a write that the browser marks as coming from another site is refused.
+
+## Conventions
+
+- Bodies are JSON only (`Content-Type: application/json`); anything else returns `415`. Unknown fields are rejected, not ignored.
+- Fields are camelCase; times are ISO 8601 strings; IDs are opaque strings.
+- Every error has one shape, with a stable `code`:
+
+```json
+{ "error": { "code": "invalid_request", "message": "The request body or parameters are invalid", "details": [{ "path": "title", "message": "…" }] } }
+```
+
+| Status | Codes |
+|---|---|
+| 400 | `invalid_request`, `invalid_json`, `invalid_url` |
+| 401 | `access_denied` |
+| 404 | `not_found` |
+| 415 | `unsupported_media_type` |
+
+## Entries
+
+An entry:
+
+```json
+{
+  "id": "cmx…",
+  "url": "https://example.com/story",
+  "originUrl": null,
+  "title": "A story",
+  "summary": "…",
+  "domain": "example.com",
+  "language": "en",
+  "readingTime": 6,
+  "previewImage": "https://example.com/cover.jpg",
+  "authors": ["Ada Writer"],
+  "publishedAt": "2026-01-02T08:00:00.000Z",
+  "archived": false,
+  "archivedAt": null,
+  "starred": true,
+  "starredAt": "2026-01-03T09:00:00.000Z",
+  "tags": ["essays"],
+  "readingProgress": 0.4,
+  "extractionFailed": false,
+  "shareUrl": null,
+  "createdAt": "2026-01-03T09:00:00.000Z",
+  "updatedAt": "2026-01-03T09:00:00.000Z"
+}
+```
+
+Add `include=content` to any entry request to receive the sanitized article HTML as `content`.
+
+### `GET /api/entries`
+
+Returns `{ "items": [entry], "page", "perPage", "total" }`.
+
+| Parameter | Meaning |
+|---|---|
+| `view` | `all` (default), `unread`, `starred`, `archive`, `annotated`, `untagged` |
+| `q` | Full-text search; results are ranked when `sort` is `relevance` |
+| `tag` | A tag slug |
+| `sort` | `newest` (default), `oldest`, `title`, `shortest`, `longest`, `published`, or `relevance` while searching |
+| `page`, `perPage` | Pagination; `perPage` defaults to 30, at most 100 |
+| `minRead`, `maxRead` | Reading time in minutes, at your reading speed |
+| `createdFrom`, `createdTo`, `publishedFrom`, `publishedTo` | Dates, `YYYY-MM-DD` |
+| `domain`, `language`, `httpStatus` | Domain contains, language code, HTTP status |
+| `notParsed`, `hasPreview`, `hasAnnotations`, `isShared` | `1` to require |
+| `url` | Look up one address instead: `items` holds the saved entry, or is empty |
+
+### `POST /api/entries`
+
+```json
+{ "url": "https://example.com/story", "title": "Optional", "tags": ["essays"], "starred": true, "archived": false, "content": "<article>Optional HTML</article>" }
+```
+
+Only `url` is required. Wallaby fetches and extracts the article unless `content` is supplied, which is sanitized like any saved HTML. Returns `201` with the new entry, or `200` with the existing one when the URL is already saved; its new tags are merged, and `archived`, `starred`, and `content` are applied when given.
+
+### `GET /api/entries/:id`, `PATCH /api/entries/:id`, `DELETE /api/entries/:id`
+
+`PATCH` accepts any of `title`, `tags` (replaces the set; `[]` clears it), `archived`, `starred`, and `shared` (creates or revokes the public link in `shareUrl`), and returns the entry. `DELETE` returns `204`.
+
+### `POST /api/entries/:id/progress`
+
+```json
+{ "progress": 0.75, "archive": false }
+```
+
+Records how far the article has been read, as a fraction. Progress only moves forward unless it is reset to `0`. With `archive: true`, a finished article is archived. Returns `{ "id", "readingProgress", "archived" }`.
+
+## Annotations
+
+- `GET /api/entries/:id/annotations` lists an entry's highlights.
+- `POST /api/entries/:id/annotations` adds one: `{ "text": "The note", "quote": "The highlighted words", "ranges": [{ "start": "/p[2]", "startOffset": 0, "end": "/p[2]", "endOffset": 24 }] }`. Returns `201`.
+- `PATCH /api/annotations/:id` edits the note: `{ "text": "…" }`.
+- `DELETE /api/annotations/:id` returns `204`.
+
+An annotation is `{ "id", "entryId", "text", "quote", "ranges", "createdAt", "updatedAt" }`.
+
+## Tags
+
+- `GET /api/tags` returns `[{ "id", "label", "slug", "entryCount" }]`.
+- `DELETE /api/tags/:id` removes a tag from every entry and returns `204`.
+
+## Tagging rules
+
+A rule tags matching entries automatically when they are saved or imported, for example `{ "rule": "domainName = \"example.com\" and readingTime >= 10", "tags": ["longreads"] }`.
+
+- `GET /api/tagging-rules` lists rules as `[{ "id", "rule", "tags" }]`; `?download=1` returns the portable `[{ "rule", "tags" }]` file that **Settings** imports.
+- `POST /api/tagging-rules` creates one and returns `201`.
+- `PATCH /api/tagging-rules/:id` replaces its rule and tags.
+- `DELETE /api/tagging-rules/:id` returns `204`.
+
+## Health
+
+`GET /api/health/live` and `GET /api/health/ready` need no token; see [Production operations](PRODUCTION.md#health-and-monitoring).

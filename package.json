@@ -2,7 +2,7 @@
   "name": "wallaby",
   "version": "0.1.0",
   "private": true,
-  "description": "A modern, self-hosted wallabag-compatible read-it-later application.",
+  "description": "A self-hosted read-it-later app with a calm reader, highlights, and portable libraries.",
   "engines": {
     "node": ">=22.12.0",
     "npm": ">=10"

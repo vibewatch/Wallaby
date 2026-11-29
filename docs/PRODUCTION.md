@@ -76,7 +76,7 @@ openssl rand -base64 48
 openssl rand -base64 32
 ```
 
-Use the first value for `AUTH_SECRET`. Use separate 32-byte base64 values for `SITE_CREDENTIALS_KEY`, `TWO_FACTOR_KEY`, `POCKET_TOKEN_KEY`, and `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` when those boundaries are enabled. Keep keys stable across upgrades; losing an encryption key makes the corresponding stored credentials unusable.
+Use the first value for `AUTH_SECRET`. Use separate 32-byte base64 values for `SITE_CREDENTIALS_KEY`, `TWO_FACTOR_KEY`, and `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` when those boundaries are enabled. Keep keys stable across upgrades; losing an encryption key makes the corresponding stored credentials unusable.
 
 Set `AUTH_URL` to the public HTTPS origin. `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` must be identical for every process serving the same build, and `DEPLOYMENT_VERSION` should be a commit SHA or image digest during rolling deployments.
 
@@ -119,7 +119,7 @@ A bulk **Fetch again** from the library runs in the web process after the respon
 
 With SMTP configured and `AUTH_URL` set, the sign-in page offers **Forgot your password?**. Reset emails are sent after the response so its timing does not reveal whether an account exists; a delivery failure is logged as `password_reset.delivery_failed` and the user sees the same confirmation, so alert on that event. Without SMTP, administrators reset passwords on the **Administration** page (`/entries/admin`).
 
-SMTP delivery, Pocket authorization, authenticated publication login, and optional Chromium extraction depend on real external providers and must be smoke-tested with deployment-owned accounts. Browser extraction also requires `INSTALL_CHROMIUM=true` at image build time together with `WALLABY_BROWSER_RENDER=true` at runtime; ordinary HTTP extraction remains available when both are off.
+SMTP delivery, authenticated publication login, and optional Chromium extraction depend on real external providers and must be smoke-tested with deployment-owned accounts. Browser extraction also requires `INSTALL_CHROMIUM=true` at image build time together with `WALLABY_BROWSER_RENDER=true` at runtime; ordinary HTTP extraction remains available when both are off.
 
 ## Operational checks
 
