@@ -1,10 +1,27 @@
 import type { NextConfig } from "next";
 import { PHASE_PRODUCTION_SERVER } from "next/constants";
 
-import { contentSecurityPolicy } from "./lib/content-security-policy";
 import { validateProductionEnvironment } from "./lib/production-config";
 
+const development = process.env.NODE_ENV === "development";
+const contentSecurityPolicy = [
+  "default-src 'self'",
+  `script-src 'self' 'unsafe-inline'${development ? " 'unsafe-eval'" : ""}`,
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: http: https:",
+  "media-src 'self' data: blob: http: https:",
+  "font-src 'self' data:",
+  `connect-src 'self'${development ? " ws: wss:" : ""}`,
+  "worker-src 'self' blob:",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+  "manifest-src 'self'",
+].join("; ");
+
 const securityHeaders = [
+  { key: "Content-Security-Policy", value: contentSecurityPolicy },
   { key: "Permissions-Policy", value: "browsing-topics=(), camera=(), geolocation=(), microphone=(), payment=(), usb=()" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" },
@@ -40,9 +57,6 @@ export default function nextConfig(phase: string): NextConfig {
     async headers() {
       return [
         { source: "/:path*", headers: securityHeaders },
-        // Pages receive a per-request nonce policy from the proxy; these routes bypass it.
-        ...["/api/:path*", "/feed/:path*", "/media/:path*", "/_next/:path*", "/sw.js", "/manifest.webmanifest", "/:icon(icon.*|icon-.*|apple-icon.png)"]
-          .map((source) => ({ source, headers: [{ key: "Content-Security-Policy", value: contentSecurityPolicy() }] })),
         { source: "/api/:path*", headers: [{ key: "Cache-Control", value: "no-store" }] },
         { source: "/auth/:path*", headers: [{ key: "Cache-Control", value: "no-store" }] },
         { source: "/oauth/:path*", headers: [{ key: "Cache-Control", value: "no-store" }] },

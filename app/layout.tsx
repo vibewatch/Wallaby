@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
-import { cookies, headers } from "next/headers";
+import { cookies } from "next/headers";
 
 import { ServiceWorker } from "@/components/service-worker";
 import { parseTheme, THEME_COOKIE, themeAttribute, themeBootstrapScript } from "@/lib/theme";
@@ -44,11 +44,10 @@ export const viewport: Viewport = {
 
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const theme = parseTheme((await cookies()).get(THEME_COOKIE)?.value);
-  const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
     <html lang="en" className={`${mona.variable} ${mono.variable}`} data-scroll-behavior="smooth" data-theme={themeAttribute(theme)} data-theme-preference={theme}>
       <head>
-        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: themeBootstrapScript(theme) }} />
+        <script dangerouslySetInnerHTML={{ __html: themeBootstrapScript(theme) }} />
       </head>
       <body>{children}<ServiceWorker /></body>
     </html>
