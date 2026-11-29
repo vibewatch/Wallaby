@@ -55,6 +55,6 @@ describe("publicDispatcher", () => {
 
   it("guards HttpFetcher requests even after the hostname passed its pre-request check", async () => {
     const fetcher = new HttpFetcher({ maxRedirects: 3, maxResponseBytes: 100_000, requestTimeoutMs: 5_000, userAgent: "test" });
-    await expect(fetcher.fetch(new URL(url))).rejects.toMatchObject({ cause: { message: "URL resolves to a non-public address: 127.0.0.1" } });
+    await expect(fetcher.fetch(new URL(url))).rejects.toMatchObject({ cause: { message: expect.stringMatching(/^URL resolves to a non-public address: (127\.0\.0\.1|::1)$/) } });
   });
 });
