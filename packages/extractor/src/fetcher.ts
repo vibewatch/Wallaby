@@ -1,4 +1,5 @@
 import type { Fetcher, FetchRequestOptions, FetchResult, HeadersRecord } from "./types";
+import { publicDispatcher } from "./public-dispatcher";
 import { assertPublicUrl } from "./url";
 import { BOT_CHALLENGE_STATUSES, looksLikeBotChallenge, SEARCH_BOT_PROFILES } from "./bot-profiles";
 import { renderViaBrowser, type RenderOptions } from "./browser";
@@ -159,7 +160,8 @@ export class HttpFetcher implements Fetcher {
       body: request.method === "POST" ? request.body : undefined,
       redirect: "manual",
       signal: AbortSignal.timeout(this.options.requestTimeoutMs),
-    });
+      dispatcher: publicDispatcher(),
+    } as RequestInit);
 
     const responseCookies = (response.headers as Headers & { getSetCookie?: () => string[] }).getSetCookie?.() ?? [];
     for (const cookie of responseCookies) cookieJar.setCookieSync(cookie, url.toString(), { ignoreError: true });

@@ -16,7 +16,7 @@ The engine exposes these entry points:
 | Extraction behavior | Status | Engine implementation | Gap to full compatibility |
 |---|---|---|---|
 | Human-entered URL normalization and `feed:` handling | Supported | `normalizeUrl`; protocol-less URLs default to `https://` (deliberate divergence from upstream `http://` for a modern self-hosted deployment) | Add IDN fixture matrix and PHP edge-case comparison |
-| SSRF-aware URL fetching | Supported | DNS resolution blocks private/reserved ranges before each redirect; userinfo blocked | Pin resolved IP through connection to eliminate DNS rebinding window; proxy support |
+| SSRF-aware URL fetching | Supported | DNS resolution blocks private/reserved ranges before each redirect, and the connection pool's own lookup re-applies the rule to the addresses each socket uses, closing the DNS-rebinding window; userinfo blocked | Outbound proxy support; the opt-in headless-browser fallback still resolves names inside Chromium |
 | Redirect, timeout, response-size limits | Supported | Manual bounded redirects, abort timeout, streamed byte cap | Retry policy and HTTP cache |
 | Bot-challenge fallback (search-bot profiles) | Supported (opt-in) | `botProfiles` rotates Googlebot/Bingbot then desktop/mobile browser profiles when a GET is met with a challenge status or a 200 interstitial (Cloudflare/Vercel/DataDome/PerimeterX/Akamai); `looksLikeBotChallenge` guards against flagging real articles | Per-host winning-profile memory; `Retry-After`/429 backoff |
 | Real-browser rendering | Partial (opt-in) | `browserRender` renders still-challenged GETs in headless Chromium via the optional `playwright` peer dependency (lazy-loaded); every navigation and subresource is SSRF-revalidated and heavy resources are blocked | Automatic rendering of ordinary JavaScript-only shells; reader-proxy / archival fallbacks; per-host render caching |
@@ -59,7 +59,7 @@ The engine exposes these entry points:
 
 ## Security boundaries
 
-The fetcher does not trust a URL merely because parsing succeeds. It accepts only HTTP(S), rejects URL credentials and local hostnames, resolves every redirect target, and rejects non-public IP ranges. Responses are streamed into a fixed byte budget. Extracted HTML passes through a narrow allowlist before it is persisted or rendered.
+The fetcher does not trust a URL merely because parsing succeeds. It accepts only HTTP(S), rejects URL credentials and local hostnames, resolves every redirect target, and rejects non-public IP ranges. The same range check runs again inside the connection's DNS lookup, so a name that resolves differently on the second query cannot reach a private address. Responses are streamed into a fixed byte budget. Extracted HTML passes through a narrow allowlist before it is persisted or rendered.
 
 Cookie state is scoped to one extraction and follows domain, path, expiry, and Secure rules. Cross-origin redirects remove explicit Cookie and Authorization headers, and 307/308 redirects cannot replay a login POST body to another origin.
 

@@ -45,11 +45,13 @@ export async function assertPublicUrl(url: URL): Promise<void> {
     : (await lookup(host, { all: true, verbatim: true })).map(({ address }) => address);
   if (!addresses.length) throw new TypeError(`Hostname did not resolve: ${url.hostname}`);
 
-  for (const address of addresses) {
-    const parsed = ipaddr.parse(address);
-    if (blockedRanges.has(parsed.range())) {
-      throw new TypeError(`URL resolves to a non-public address: ${address}`);
-    }
+  for (const address of addresses) assertPublicAddress(address);
+}
+
+/** The single rule for which resolved addresses Wallaby may connect to. */
+export function assertPublicAddress(address: string): void {
+  if (blockedRanges.has(ipaddr.parse(address).range())) {
+    throw new TypeError(`URL resolves to a non-public address: ${address}`);
   }
 }
 
