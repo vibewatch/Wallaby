@@ -82,7 +82,7 @@ Set `AUTH_URL` to the public HTTPS origin. `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` 
 
 ## TLS and reverse proxy
 
-Expose Wallaby only through an HTTPS reverse proxy. Preserve the original `Host` and set `X-Forwarded-Proto: https`; do not accept client-supplied forwarding headers without replacing them at the proxy. The application emits HSTS, CSP, clickjacking, MIME-sniffing, referrer, permissions, and no-index headers. Restrict request body size and connection rates at the proxy as an additional outer boundary.
+Expose Wallaby only through an HTTPS reverse proxy. Preserve the original `Host` and set `X-Forwarded-Proto: https`; do not accept client-supplied forwarding headers without replacing them at the proxy. The application emits HSTS, a per-request nonce Content Security Policy that runs only its own scripts, clickjacking, MIME-sniffing, referrer, permissions, and no-index headers. Restrict request body size and connection rates at the proxy as an additional outer boundary.
 
 ## Storage and backups
 

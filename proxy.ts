@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { auth } from "@/auth";
+import { contentSecurityPolicy, createNonce } from "@/lib/content-security-policy";
 
 export const proxy = auth((request) => {
   const publicPath =
@@ -20,7 +21,15 @@ export const proxy = auth((request) => {
     signIn.searchParams.set("callbackUrl", `${request.nextUrl.pathname}${request.nextUrl.search}`);
     return NextResponse.redirect(signIn);
   }
-  return NextResponse.next();
+  // Next.js reads the nonce from the request's policy and applies it to its scripts.
+  const nonce = createNonce();
+  const policy = contentSecurityPolicy(nonce);
+  const headers = new Headers(request.headers);
+  headers.set("x-nonce", nonce);
+  headers.set("content-security-policy", policy);
+  const response = NextResponse.next({ request: { headers } });
+  response.headers.set("content-security-policy", policy);
+  return response;
 });
 
 /**
@@ -38,5 +47,5 @@ function isInstallAsset(pathname: string): boolean {
 }
 
 export const config = {
-  matcher: ["/((?!api/|auth/signin|auth/two-factor|auth/forgot|auth/reset/|share|media/|feed/|_next/static|_next/image|favicon.ico|manifest.webmanifest|apple-icon.png|sw.js|offline|icon[-.]).*)"],
+  matcher: ["/((?!api/|media/|feed/|_next/static|_next/image|favicon.ico|manifest.webmanifest|apple-icon.png|sw.js|icon[-.]).*)"],
 };
