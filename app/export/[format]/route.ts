@@ -3,7 +3,7 @@ import { renderBinaryExport, type BinaryExportFormat } from "@/lib/binary-export
 import { db } from "@/lib/db";
 import { parseEntryFilters } from "@/lib/entry-filters";
 import { entryOrderBy, parseEntrySort } from "@/lib/entry-sort";
-import { renderExport, type TextExportFormat } from "@/lib/exports";
+import { exportContentType, streamExport, type TextExportFormat } from "@/lib/exports";
 import { resolveEntryQuery } from "@/lib/search";
 
 type Context = { params: Promise<{ format: string }> };
@@ -30,17 +30,30 @@ export async function GET(request: Request, { params }: Context) {
     sameDomain: sourceEntry?.domainName,
     entryId: query.get("id"),
   });
-  const entries = await db.entry.findMany({ where, include: { tags: true, annotations: true, images: format === "epub" }, orderBy: entryOrderBy(parseEntrySort(query.get("sort"), false)) });
-  const output = binaryFormats.includes(format as BinaryExportFormat)
-    ? await renderBinaryExport(entries, format as BinaryExportFormat)
-    : renderExport(entries, format as TextExportFormat);
-  const filename = `wallaby-${filters.view}-${new Date().toISOString().slice(0, 10)}.${format}`;
-  const body = typeof output.body === "string" ? output.body : new Uint8Array(output.body).buffer;
-  return new Response(body, {
-    headers: {
-      "content-type": output.contentType,
-      "content-disposition": `attachment; filename="${filename}"`,
-      "x-content-type-options": "nosniff",
-    },
+  const orderBy = entryOrderBy(parseEntrySort(query.get("sort"), false));
+  const headers = (contentType: string) => ({
+    "content-type": contentType,
+    "content-disposition": `attachment; filename="wallaby-${filters.view}-${new Date().toISOString().slice(0, 10)}.${format}"`,
+    "x-content-type-options": "nosniff",
   });
+  if (binaryFormats.includes(format as BinaryExportFormat)) {
+    // Archives are assembled whole; their formats cannot be emitted incrementally.
+    const entries = await db.entry.findMany({ where, include: { tags: true, annotations: true, images: format === "epub" }, orderBy });
+    const output = await renderBinaryExport(entries, format as BinaryExportFormat);
+    return new Response(new Uint8Array(output.body).buffer, { headers: headers(output.contentType) });
+  }
+  // Order is fixed by one id query up front, so edits during a long download cannot skip or repeat entries.
+  const ids = (await db.entry.findMany({ where, orderBy, select: { id: true } })).map(({ id }) => id);
+  const textFormat = format as TextExportFormat;
+  return new Response(streamExport(entryBatches(session.user.id, ids), textFormat), { headers: headers(exportContentType(textFormat)) });
+}
+
+async function* entryBatches(userId: string, ids: string[], size = 100) {
+  for (let start = 0; start < ids.length; start += size) {
+    const batch = ids.slice(start, start + size);
+    const entries = await db.entry.findMany({ where: { userId, id: { in: batch } }, include: { tags: true, annotations: true } });
+    const byId = new Map(entries.map((entry) => [entry.id, entry]));
+    // An entry deleted mid-download is simply left out.
+    yield batch.flatMap((id) => byId.get(id) ?? []);
+  }
 }

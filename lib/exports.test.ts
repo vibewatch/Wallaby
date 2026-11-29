@@ -10,7 +10,8 @@ import sharp from "sharp";
 
 import { captureArticleImages, readEntryImage, resolveMediaPath } from "./article-images";
 import { renderBinaryExport } from "./binary-exports";
-import { renderExport, type ExportEntry } from "./exports";
+import { renderExport, streamExport, type ExportEntry, type TextExportFormat } from "./exports";
+import { serializeEntry } from "./entry-serializer";
 
 const mediaDirectories: string[] = [];
 
@@ -56,6 +57,21 @@ const entry: ExportEntry = {
 };
 
 describe("library exports", () => {
+  it("streams exactly what the whole-file render produces, however entries are batched", async () => {
+    const second: ExportEntry = { ...entry, id: "entry-2", title: "Second\nline", content: "<p>Two</p>", tags: [] };
+    const third: ExportEntry = { ...entry, id: "entry-3", title: "Third", tags: [] };
+    const splits: ExportEntry[][][] = [[], [[]], [[entry]], [[], [entry, second], [], [third]], [[entry], [second], [third]]];
+    for (const format of ["json", "csv", "xml", "txt", "md"] as TextExportFormat[]) {
+      for (const batches of splits) {
+        async function* source() { yield* batches; }
+        const streamed = await new Response(streamExport(source(), format)).text();
+        expect(streamed, `${format} in ${batches.length} batches`).toBe(renderExport(batches.flat(), format).body);
+      }
+    }
+    expect(renderExport([entry, second], "json").body).toBe(JSON.stringify([entry, second].map((value) => serializeEntry(value)), null, 2));
+    expect(renderExport([], "json").body).toBe("[]");
+  });
+
   it("produces round-trip JSON with wallabag field names", () => {
     const output = renderExport([entry], "json");
     const parsed = JSON.parse(output.body);
