@@ -1378,7 +1378,7 @@ test("reader and list presentation follow persisted preferences", async ({ page 
     await page.getByLabel("Text size").fill("1.35");
     await page.getByLabel("Line height").fill("2");
     await page.getByLabel("Reader width (px)").fill("620");
-    await page.getByLabel("Use compact list cards").check();
+    await page.getByLabel("Use compact cards").check();
     await page.getByLabel("Display article thumbnails").uncheck();
     await page.getByLabel("Custom article CSS declarations").fill("letter-spacing: 0.03px; text-align: justify;");
     await page.getByRole("button", { name: "Save preferences" }).click();

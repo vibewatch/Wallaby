@@ -46,8 +46,9 @@ export default async function SettingsPage() {
           <label><span>Line height</span><input type="number" name="lineHeight" min="1.2" max="2.5" step="0.05" defaultValue={preference.lineHeight} /></label>
           <label><span>Reader width (px)</span><input type="number" name="maxWidth" min="480" max="1400" defaultValue={preference.maxWidth} /></label>
           <label><span>After archiving an entry</span><select name="afterArchive" defaultValue={preference.afterArchive}><option value="stay">Stay on it</option><option value="next">Open the next entry in the list</option><option value="list">Return to the list</option></select></label>
+          <label><span>Library layout</span><select name="libraryLayout" defaultValue={preference.libraryLayout}><option value="list">List</option><option value="grid">Grid</option></select></label>
           <label className="settings-toggle"><input type="checkbox" name="actionMarkAsRead" value="1" defaultChecked={preference.actionMarkAsRead} /><span>Archive entries when I finish reading them</span></label>
-          <label className="settings-toggle"><input type="checkbox" name="listMode" value="1" defaultChecked={preference.listMode} /><span>Use compact list cards</span></label>
+          <label className="settings-toggle"><input type="checkbox" name="listMode" value="1" defaultChecked={preference.listMode} /><span>Use compact cards</span></label>
           <label className="settings-toggle"><input type="checkbox" name="displayThumbnails" value="1" defaultChecked={preference.displayThumbnails} /><span>Display article thumbnails</span></label>
           <label className="custom-css-field"><span>Custom article CSS declarations</span><textarea name="customCss" rows={4} defaultValue={preference.customCss ?? ""} placeholder="letter-spacing: .01em; text-align: justify;" /></label>
           <button className="primary-button">Save preferences</button>

@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import { sanitizeReaderCss } from "./preferences";
+import { parseLibraryLayout, sanitizeReaderCss } from "./preferences";
+
+describe("library layout preference", () => {
+  it("accepts the list and grid layouts and falls back to the list", () => {
+    expect(parseLibraryLayout("grid")).toBe("grid");
+    expect(parseLibraryLayout("list")).toBe("list");
+    expect(parseLibraryLayout("masonry")).toBe("list");
+    expect(parseLibraryLayout(null)).toBe("list");
+  });
+});
 
 describe("reader CSS preferences", () => {
   it("normalizes a declaration list that can be scoped to article content", () => {

@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, BookOpenText, Download, Import, Plus, Search, Shuffle, SlidersHorizontal } from "lucide-react";
+import { ArrowLeft, ArrowRight, BookOpenText, Download, Import, LayoutGrid, List, Plus, Search, Shuffle, SlidersHorizontal } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 
@@ -7,7 +7,7 @@ import { ActionForm } from "@/components/action-form";
 import { EntryCard } from "@/components/entry-card";
 import { TagInput } from "@/components/tag-input";
 import { SortSelect } from "@/components/sort-select";
-import { bulkUpdateEntries } from "@/lib/actions";
+import { bulkUpdateEntries, saveLibraryLayout } from "@/lib/actions";
 import { requireUser } from "@/lib/auth-user";
 import { db } from "@/lib/db";
 import { tagSuggestions } from "@/lib/entries";
@@ -15,6 +15,7 @@ import { advancedFilterNames, parseEntryFilters } from "@/lib/entry-filters";
 import { entryHref, listQuery } from "@/lib/entry-list";
 import { entryOrderBy, parseEntrySort } from "@/lib/entry-sort";
 import { pageNumber } from "@/lib/pagination";
+import { parseLibraryLayout } from "@/lib/preferences";
 import { PROGRESS_FINISHED, PROGRESS_STARTED, progressPercent } from "@/lib/reading-progress";
 import { findEntryPage, resolveEntryQuery, tokenizeSearch } from "@/lib/search";
 
@@ -55,6 +56,7 @@ export default async function EntriesPage({ searchParams }: { searchParams: Sear
   const list = listQuery(params);
   const hasAdvancedFilters = advancedFilterNames.some((name) => Boolean(stringValue(params[name])));
   const isFiltered = Boolean(query || tag || hasAdvancedFilters || view === "same-domain");
+  const layout = parseLibraryLayout(preference?.libraryLayout);
 
   const [{ entries, total }, selectedTag, languageRows, tagLabels, resumeEntry] = await Promise.all([
     findEntryPage({ where, ranked: sort === "relevance" ? ranked : null, orderBy: entryOrderBy(sort), page, pageSize, includeContent: Boolean(query) }),
@@ -138,7 +140,10 @@ export default async function EntriesPage({ searchParams }: { searchParams: Sear
           <div className="advanced-filter-actions"><Link href={clearFilterUrl(view, tag, sourceEntryId)}>Clear filters</Link><button className="secondary-button">Apply filters</button></div>
         </form>
       </details>
-      <div className="results-line"><span>{total} {total === 1 ? "entry" : "entries"}</span><SortSelect value={sort === "relevance" && !ranked ? "newest" : sort} searching={Boolean(query)} params={sortParams(params)} /><div className="result-actions"><Link href={resultsUrl("/entries/random", params)}><Shuffle size={14} /> Read a random entry</Link><Link href={resultsUrl("/export/json", params)}><Download size={14} /> Export results</Link></div></div>
+      <div className="results-line"><span>{total} {total === 1 ? "entry" : "entries"}</span><SortSelect value={sort === "relevance" && !ranked ? "newest" : sort} searching={Boolean(query)} params={sortParams(params)} /><form action={saveLibraryLayout} className="layout-switch" aria-label="Library layout">
+        <button name="layout" value="list" aria-pressed={layout === "list"} aria-label="List layout" title="List layout"><List size={14} /></button>
+        <button name="layout" value="grid" aria-pressed={layout === "grid"} aria-label="Grid layout" title="Grid layout"><LayoutGrid size={14} /></button>
+      </form><div className="result-actions"><Link href={resultsUrl("/entries/random", params)}><Shuffle size={14} /> Read a random entry</Link><Link href={resultsUrl("/export/json", params)}><Download size={14} /> Export results</Link></div></div>
       {entries.length ? <ActionForm action={bulkUpdateEntries} id="bulk-entries" className="bulk-toolbar" confirmation={{ field: "action", value: "delete", message: "Delete the selected entries? This removes their saved copies and cannot be undone." }}>
         <label><span>Selected entries</span><select name="action" defaultValue="toggle-read" aria-label="Bulk action">
           <option value="toggle-read">Toggle read / unread</option>
@@ -150,7 +155,7 @@ export default async function EntriesPage({ searchParams }: { searchParams: Sear
         <TagInput name="tags" placeholder="Tags: research, -later" label="Bulk tags" suggestions={tagLabels} />
         <button className="secondary-button">Apply</button>
       </ActionForm> : null}
-      <section className="entry-list" aria-live="polite">
+      <section className={`entry-list${layout === "grid" ? " grid" : ""}`} aria-live="polite">
         {entries.map((entry) => <EntryCard
           key={entry.id}
           entry={entry}

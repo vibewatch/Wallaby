@@ -224,3 +224,44 @@ test("every tag is reachable from the tag index, grouped by initial or ordered b
     for (const id of ids) await page.request.delete(`/api/entries/${id}`);
   }
 });
+
+test("the library switches between list and grid layouts and remembers the choice", async ({ page }, testInfo) => {
+  await signIn(page);
+  const tag = `layout-${randomUUID().slice(0, 8)}`;
+  const ids: string[] = [];
+  for (const title of ["First", "Second", "Third"]) {
+    const response = await page.request.post("/api/entries", { data: { url: `https://layout.example/${tag}/${title}`, title: `${title} ${tag}`, tags: [tag], content: "<article><p>Layout fixture.</p></article>" } });
+    expect(response.status()).toBe(201);
+    ids.push((await response.json() as { id: string }).id);
+  }
+  const list = page.locator(".entry-list");
+  const cardTops = () => page.locator(".entry-card").evaluateAll((cards) => cards.map((card) => Math.round(card.getBoundingClientRect().top)));
+  try {
+    await page.goto(`/entries?view=all&tag=${tag}&sort=title`);
+    await expect(page.getByRole("button", { name: "List layout" })).toHaveAttribute("aria-pressed", "true");
+    await expect(list).not.toHaveClass(/\bgrid\b/);
+
+    await page.getByRole("button", { name: "Grid layout" }).click();
+    await expect(page.getByRole("button", { name: "Grid layout" })).toHaveAttribute("aria-pressed", "true");
+    await expect(list).toHaveClass(/\bgrid\b/);
+    // The switch re-renders the same results rather than resetting the view.
+    await expect(page).toHaveURL(new RegExp(`tag=${tag}`));
+    await expect(page).toHaveURL(/sort=title/);
+    if (testInfo.project.name === "desktop-chrome") {
+      const [first, second] = await cardTops();
+      expect(first).toBe(second);
+    }
+    expect(await (await page.request.get("/api/config")).json()).toMatchObject({ library_layout: "grid" });
+
+    await page.reload();
+    await expect(list).toHaveClass(/\bgrid\b/);
+
+    await page.getByRole("button", { name: "List layout" }).click();
+    await expect(list).not.toHaveClass(/\bgrid\b/);
+    const [first, second] = await cardTops();
+    expect(second).toBeGreaterThan(first);
+  } finally {
+    await page.request.patch("/api/config", { data: { library_layout: "list" } });
+    for (const id of ids) await page.request.delete(`/api/entries/${id}`);
+  }
+});

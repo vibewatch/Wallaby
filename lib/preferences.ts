@@ -1,3 +1,10 @@
+export const libraryLayouts = ["list", "grid"] as const;
+export type LibraryLayout = (typeof libraryLayouts)[number];
+
+export function parseLibraryLayout(value: unknown): LibraryLayout {
+  return (libraryLayouts as readonly unknown[]).includes(value) ? value as LibraryLayout : "list";
+}
+
 export function sanitizeReaderCss(value: string): string | null {
   const input = value.trim();
   if (!input) return null;

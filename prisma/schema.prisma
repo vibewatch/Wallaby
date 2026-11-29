@@ -176,6 +176,8 @@ model UserPreference {
   /// Where the reader goes after archiving: "stay", "next" entry in the list, or back to the "list".
   afterArchive      String  @default("stay")
   listMode          Boolean @default(false)
+  /// How the library arranges entry cards: a single-column "list" or a multi-column "grid".
+  libraryLayout     String  @default("list")
   displayThumbnails Boolean @default(true)
   theme             String  @default("auto")
   font              String  @default("sans")

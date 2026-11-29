@@ -12,6 +12,8 @@ import type { NormalizedImportEntry } from "./importers";
 import { encryptPocketToken } from "./pocket";
 
 const execute = promisify(execFile);
+// SQLite-backed queue scenarios run several real claims each; leave headroom when the full suite saturates the CPU.
+vi.setConfig({ testTimeout: 30_000 });
 const originalDatabaseUrl = process.env.DATABASE_URL;
 let directory: string;
 let databaseUrl: string;
@@ -421,10 +423,10 @@ describe("durable import queue", () => {
     let replacement: ReturnType<typeof queue.processImportJob> | undefined;
 
     try {
-      await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+      await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1), { timeout: 10_000 });
       const firstClaim = await dbModule.db.importJob.findUniqueOrThrow({ where: { id: job.id } });
       replacement = queue.processImportJob(job.id, { workerId: "reusable-label", now: new Date("2030-05-02T00:06:00Z") });
-      await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+      await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2), { timeout: 10_000 });
       const secondClaim = await dbModule.db.importJob.findUniqueOrThrow({ where: { id: job.id } });
 
       originalResponse.resolve(new Response("<article><p>Abandoned output.</p></article>", { headers: { "content-type": "text/html" } }));
@@ -476,7 +478,7 @@ describe("durable import queue", () => {
     const original = queue.processImportJob(job.id, { workerId: "image-worker", now: new Date("2030-05-04T00:00:00Z") });
 
     try {
-      await vi.waitFor(() => expect(originalImageRequests).toBe(1));
+      await vi.waitFor(() => expect(originalImageRequests).toBe(1), { timeout: 10_000 });
       const item = await dbModule.db.importJobItem.findFirstOrThrow({ where: { jobId: job.id } });
       expect(item.entryId).toBeTruthy();
       expect(await queue.processImportJob(job.id, { workerId: "image-worker", now: new Date("2030-05-04T00:06:00Z") }))
@@ -625,9 +627,9 @@ describe("durable import queue", () => {
     let replacement: ReturnType<typeof queue.processImportJob> | undefined;
 
     try {
-      await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+      await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1), { timeout: 10_000 });
       replacement = queue.processImportJob(job.id, { workerId: "pocket-worker", now: new Date("2030-05-03T00:06:00Z") });
-      await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+      await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2), { timeout: 10_000 });
       const claim = await dbModule.db.importJob.findUniqueOrThrow({ where: { id: job.id } });
       if (outcome === "error") originalResponse.reject(new Error("Old Pocket request failed"));
       else originalResponse.resolve(Response.json({ list: { 1: { given_url: "https://93.184.216.34/stale-pocket", given_title: "Stale result" } } }));

@@ -24,7 +24,7 @@ import { enqueueImportFile, processImportJob } from "@/lib/import-queue";
 import type { ImportSource } from "@/lib/importers";
 import { encryptPocketToken, isPocketEncryptionConfigured, PocketClient } from "@/lib/pocket";
 import { completeOAuthAuthorization, createOAuthClient, oauthGrantTypes } from "@/lib/oauth";
-import { sanitizeReaderCss } from "@/lib/preferences";
+import { parseLibraryLayout, sanitizeReaderCss } from "@/lib/preferences";
 import { applyTaggingRulesToAll, parseTaggingRuleImport, validateTaggingRule } from "@/lib/rules";
 import { isCredentialEncryptionConfigured } from "@/lib/secret-box";
 import { upsertSiteCredential } from "@/lib/site-credentials";
@@ -490,12 +490,21 @@ export async function updatePreferences(formData: FormData) {
   const presentation = {
     actionMarkAsRead: formData.get("actionMarkAsRead") === "1",
     listMode: formData.get("listMode") === "1",
+    libraryLayout: parseLibraryLayout(formData.get("libraryLayout")),
     displayThumbnails: formData.get("displayThumbnails") === "1",
     customCss: sanitizeReaderCss(String(formData.get("customCss") ?? "")),
   };
   await db.userPreference.upsert({ where: { userId: user.id }, create: { userId: user.id, ...parsed, ...presentation }, update: { ...parsed, ...presentation } });
   await writeThemeCookie(parsed.theme);
   revalidatePath("/entries/settings");
+}
+
+/** The library's list/grid switch, which re-renders the list it was used on. */
+export async function saveLibraryLayout(formData: FormData) {
+  const user = await requireUser();
+  const libraryLayout = parseLibraryLayout(formData.get("layout"));
+  await db.userPreference.upsert({ where: { userId: user.id }, create: { userId: user.id, libraryLayout }, update: { libraryLayout } });
+  revalidatePath("/entries");
 }
 
 /**

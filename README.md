@@ -12,6 +12,7 @@ The repository is evidence-driven about its wallabag compatibility surface. The 
 - Save a URL from the library, a bookmarklet, or the installed app's share sheet; securely fetch it, extract a readable copy, and deduplicate per user (saving a known URL merges its new tags)
 - Chrome and Firefox browser companion with quick saving, tags, favorite/read state, and opt-in signed-in article capture; [build and installation](extensions/README.md)
 - Unread, archive, starred, all, annotated, tag, and untagged library views, sortable by saved date, title, reading time, or publication date (kept across paging, search, and export)
+- A one-click list or grid library layout, remembered per user, with optional compact cards and thumbnails
 - Ranked full-text search with prefix and quoted-phrase matching, highlighted result snippets, and a portable substring fallback
 - A tag index that groups every tag by initial or orders it by use, with a filter; the sidebar lists the most-used tags
 - Responsive article reader, tags, notes, archive/star/refetch/delete actions, and public share links; the reader remembers the list it was opened from for previous/next stepping, the back link, and an optional move-on after archiving

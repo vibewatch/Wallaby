@@ -271,6 +271,10 @@ form[aria-busy="true"] button[type="submit"], form[aria-busy="true"] button:not(
 .sort-select label { display: inline-flex; align-items: center; gap: 5px; color: var(--quiet); }
 .sort-select select { padding: 2px 4px; color: var(--ink); background: transparent; border: 1px solid transparent; border-radius: 4px; font: inherit; letter-spacing: inherit; text-transform: inherit; cursor: pointer; }
 .sort-select select:hover, .sort-select select:focus-visible { border-color: var(--line); }
+.layout-switch { padding: 2px; display: inline-flex; gap: 2px; border: 1px solid var(--line); border-radius: 6px; }
+.layout-switch button { width: 26px; height: 24px; padding: 0; display: grid; place-items: center; color: var(--quiet); background: transparent; border: 0; border-radius: 4px; cursor: pointer; }
+.layout-switch button:hover, .layout-switch button[aria-pressed="true"] { color: var(--forest); }
+.layout-switch button[aria-pressed="true"] { background: var(--forest-soft); }
 .bulk-toolbar { margin: 0 0 14px; padding: 12px; display: none; flex-wrap: wrap; align-items: end; justify-content: flex-end; gap: 7px; background: var(--forest-soft); border: 1px solid var(--line-strong); border-radius: 7px; }
 .library-page:has(.entry-select:checked) .bulk-toolbar, .bulk-toolbar:has(.inline-confirmation) { display: flex; }
 .bulk-toolbar label { display: grid; gap: 3px; }
@@ -287,6 +291,12 @@ form[aria-busy="true"] button[type="submit"], form[aria-busy="true"] button:not(
 .entry-card.compact .entry-card-body { min-height: 108px; padding-block: 10px 8px; }
 .entry-card.compact .entry-title h2 { margin-block: 5px; font-size: 1.15rem; }
 .entry-card.compact .entry-summary { -webkit-line-clamp: 1; }
+.entry-list.grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); gap: 12px; }
+.entry-list.grid > .empty-state { grid-column: 1 / -1; }
+.entry-list.grid .entry-card, .entry-list.grid .entry-card.compact { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
+.entry-list.grid .entry-card.compact .entry-cover, .entry-list.grid .entry-card.compact .entry-cover > span { min-height: 96px; }
+.entry-list.grid .entry-card.compact .entry-card-body { min-height: 0; }
+.entry-list.grid .entry-card-footer { flex-wrap: wrap; }
 .entry-select { width: 18px; height: 18px; position: absolute; z-index: 2; top: 12px; left: 12px; accent-color: var(--forest); filter: drop-shadow(0 1px 2px var(--shadow-strong)); }
 .entry-card:hover { border-color: var(--line-strong); box-shadow: 0 10px 30px var(--shadow-soft); transform: translateY(-1px); }
 .entry-card[data-active] { border-color: var(--forest); box-shadow: 0 0 0 1px var(--forest), 0 10px 30px var(--shadow-soft); }

@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import { authenticateApiRequest, unauthorized } from "@/lib/api-auth";
 import { db } from "@/lib/db";
-import { sanitizeReaderCss } from "@/lib/preferences";
+import { libraryLayouts, sanitizeReaderCss } from "@/lib/preferences";
 import { themes } from "@/lib/theme";
 
 export async function GET(request: Request) {
@@ -24,6 +24,7 @@ export async function PATCH(request: Request) {
     feed_limit: z.number().int().min(1).max(1_000).optional(),
     action_mark_as_read: flag.optional(),
     list_mode: flag.optional(),
+    library_layout: z.enum(libraryLayouts).optional(),
     display_thumbnails: flag.optional(),
     theme: z.enum(themes).optional(),
     font: z.enum(["sans", "serif"]).optional(),
@@ -43,6 +44,7 @@ export async function PATCH(request: Request) {
     feedLimit: parsed.data.feed_limit,
     actionMarkAsRead: parsed.data.action_mark_as_read,
     listMode: parsed.data.list_mode,
+    libraryLayout: parsed.data.library_layout,
     displayThumbnails: parsed.data.display_thumbnails,
     theme: parsed.data.theme,
     font: parsed.data.font,
@@ -66,6 +68,7 @@ function serializeConfig(config: UserPreference) {
     reading_speed: config.readingSpeed,
     action_mark_as_read: Number(config.actionMarkAsRead),
     list_mode: Number(config.listMode),
+    library_layout: config.libraryLayout,
     display_thumbnails: Number(config.displayThumbnails),
     theme: config.theme,
     font: config.font,
