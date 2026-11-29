@@ -1,0 +1,13 @@
+{
+  "invalidXPath": {
+    "blogs.mediapart.fr.txt [author] //div[contains(concat(' ',normalize-space(@class),' bio__body__name ')]": "contains() is given one argument",
+    "faz.net.txt [body] //article[contains(@class='article')]//div[contains(@class,'body-elements')] | (//div[contains(@class,'header-teaser__image')])[1] | (//div[contains(concat(' ',normalize-space(@class),' '),' header-teaser ')])[last()]": "contains() is given one boolean argument; the config's other body rules apply",
+    "ruhlman.com.txt [author] ///span[@class='author vcard']": "a triple slash is not a valid location path"
+  },
+  "misspelledDirectives": {
+    "titl": "a misspelling of title",
+    "test_rul": "a misspelling of test_url",
+    "test_content": "a misspelling of test_contains",
+    "test": "a misspelling of test_url"
+  }
+}

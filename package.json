@@ -24,6 +24,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:site-configs": "tsx scripts/verify-site-configs.ts",
+    "site-configs:refresh": "tsx scripts/refresh-site-configs.ts",
+    "site-configs:live": "tsx scripts/check-site-configs-live.ts",
     "test:e2e": "playwright test",
     "extension:build": "tsx scripts/build-extension.ts",
     "extension:lint": "addons-linter .tmp/extensions/firefox",
