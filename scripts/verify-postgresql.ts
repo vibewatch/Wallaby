@@ -111,7 +111,7 @@ async function main() {
     const operatorImport = await docker([
       "run", "--rm", "--network", network, ...environment,
       "--volume", `${directory}:/transfer:ro`, "--entrypoint", "npm", image,
-      "run", "import:file", "--", "transfer-reader", "/transfer/operator-import.json", "--importer=v2",
+      "run", "import:file", "--", "transfer-reader", "/transfer/operator-import.json", "--importer=wallabag",
     ]);
     assert.ok(operatorImport.includes('"imported":1'), "Compiled import operator did not save its fixture");
     await docker(["exec", postgres, "pg_dump", "-U", "postgres", "--format=custom", "--no-owner", "--no-acl", "--dbname", "app_wallaby", "--file", "/tmp/prior.dump"]);
@@ -165,15 +165,16 @@ async function main() {
     assert.equal(exportedEpub.status, 200);
     assert.ok(unzipSync(new Uint8Array(await exportedEpub.arrayBuffer()))["OEBPS/content.opf"]);
     for (const term of ["PORTABLE", "migration"]) {
-      const searched = await (await request(`/api/search?term=${term}`)).json() as { _embedded: { items: { id: string }[] } };
-      assert.ok(searched._embedded.items.some(({ id }) => id === "transfer-entry"), "PostgreSQL API search must preserve case-insensitive text and tag matches");
+      const searched = await (await request(`/api/entries?q=${term}`)).json() as { items: { id: string }[] };
+      assert.ok(searched.items.some(({ id }) => id === "transfer-entry"), "PostgreSQL API search must preserve case-insensitive text and tag matches");
     }
     const created = await request("/api/entries", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
       url: "https://http.example/article", title: "HTTP article", content: `<article><p>${"PostgreSQL API saved content. ".repeat(40)}</p></article>`,
     }) });
     assert.equal(created.status, 201, "PostgreSQL HTTP article save must succeed");
-    const saved = await created.json() as { id: string; content: string };
-    assert.ok(saved.content.includes("PostgreSQL API saved content"));
+    const saved = await created.json() as { id: string };
+    const stored = await (await request(`/api/entries/${saved.id}?include=content`)).json() as { content: string };
+    assert.ok(stored.content.includes("PostgreSQL API saved content"));
     assert.equal((await request(`/api/entries/${saved.id}`, { method: "DELETE" })).status, 204);
     const worker = await docker(["run", "--rm", "--network", network, ...environment, "--volume", `${volume}:/app/storage`, image, "npm", "run", "import:worker:once"]);
     assert.ok(worker.includes("Processed 0 import jobs."), "PostgreSQL worker did not complete its smoke");
