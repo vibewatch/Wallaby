@@ -11,7 +11,8 @@ import sharp from "sharp";
 import { captureArticleImages, readEntryImage, resolveMediaPath } from "./article-images";
 import { renderBinaryExport } from "./binary-exports";
 import { renderExport, streamExport, type ExportEntry, type TextExportFormat } from "./exports";
-import { serializeEntry } from "./entry-serializer";
+import { serializeExportEntry } from "./entry-serializer";
+import { parseImport } from "./importers";
 
 const mediaDirectories: string[] = [];
 
@@ -56,6 +57,8 @@ const entry: ExportEntry = {
   annotations: [],
 };
 
+const exportedAt = new Date("2024-06-01T12:00:00Z");
+
 describe("library exports", () => {
   it("streams exactly what the whole-file render produces, however entries are batched", async () => {
     const second: ExportEntry = { ...entry, id: "entry-2", title: "Second\nline", content: "<p>Two</p>", tags: [] };
@@ -64,18 +67,27 @@ describe("library exports", () => {
     for (const format of ["json", "csv", "xml", "txt", "md"] as TextExportFormat[]) {
       for (const batches of splits) {
         async function* source() { yield* batches; }
-        const streamed = await new Response(streamExport(source(), format)).text();
-        expect(streamed, `${format} in ${batches.length} batches`).toBe(renderExport(batches.flat(), format).body);
+        const streamed = await new Response(streamExport(source(), format, exportedAt)).text();
+        expect(streamed, `${format} in ${batches.length} batches`).toBe(renderExport(batches.flat(), format, exportedAt).body);
       }
     }
-    expect(renderExport([entry, second], "json").body).toBe(JSON.stringify([entry, second].map((value) => serializeEntry(value)), null, 2));
-    expect(renderExport([], "json").body).toBe("[]");
+    const file = (entries: ExportEntry[]) => ({ format: "wallaby", version: 1, exportedAt: exportedAt.toISOString(), entries: entries.map(serializeExportEntry) });
+    expect(renderExport([entry, second], "json", exportedAt).body).toBe(JSON.stringify(file([entry, second]), null, 2));
+    expect(renderExport([], "json", exportedAt).body).toBe(JSON.stringify(file([]), null, 2));
   });
 
-  it("produces round-trip JSON with wallabag field names", () => {
-    const output = renderExport([entry], "json");
-    const parsed = JSON.parse(output.body);
-    expect(parsed[0]).toMatchObject({ title: entry.title, is_archived: 0, is_starred: 1, reading_time: 2 });
+  it("writes a versioned Wallaby file that imports back whole", () => {
+    const annotated: ExportEntry = { ...entry, annotations: [{ id: "note-1", userId: "user-1", entryId: entry.id, text: "Keep this", quote: "Saved", ranges: [], createdAt: new Date("2024-01-02T00:00:00Z"), updatedAt: new Date("2024-01-02T00:00:00Z") }] };
+    const output = renderExport([annotated], "json", exportedAt);
+    expect(JSON.parse(output.body)).toMatchObject({
+      format: "wallaby",
+      version: 1,
+      entries: [{ title: entry.title, archived: false, starred: true, readingTime: 2, tags: ["research"], content: entry.content, annotations: [{ text: "Keep this", quote: "Saved" }] }],
+    });
+    expect(parseImport("auto", "wallaby-all.json", output.body)).toMatchObject([{
+      url: entry.url, title: entry.title, archived: false, starred: true, tags: ["research"], createdAt: entry.createdAt,
+      annotations: [{ text: "Keep this", quote: "Saved" }],
+    }]);
   });
 
   it("escapes CSV and safely splits XML CDATA terminators", () => {

@@ -26,7 +26,7 @@ test("the save form rejects unsaveable addresses inline and keeps what was typed
 
   const api = await page.request.post("/api/entries", { data: { url: "https://reader:secret@private.example/story" } });
   expect(api.status()).toBe(400);
-  expect((await api.json()).error).toBe("invalid_url");
+  expect(await api.json()).toEqual({ error: { code: "invalid_url", message: "Remove the username or password from the address before saving it." } });
 });
 
 test("saving a known URL opens the existing entry and merges new tags", async ({ page }) => {
@@ -53,8 +53,8 @@ test("saving a known URL opens the existing entry and merges new tags", async ({
     await expect(page.locator(".reader-tags")).toContainText("#first");
     await expect(page.locator(".reader-tags")).toContainText(`#second-${unique.slice(0, 8)}`);
 
-    const all = await page.request.get(`/api/entries?perPage=100&tags=first`);
-    const matches = (await all.json() as { _embedded: { items: { url: string }[] } })._embedded.items.filter((item) => item.url === address);
+    const all = await page.request.get(`/api/entries?perPage=100&tag=first`);
+    const matches = (await all.json() as { items: { url: string }[] }).items.filter((item) => item.url === address);
     expect(matches).toHaveLength(1);
   } finally {
     await page.request.delete(`/api/entries/${entry.id}`);

@@ -16,7 +16,7 @@ import { requireAdmin, requireUser } from "@/lib/auth-user";
 import { applyBulkEntryAction, bulkEntryActions } from "@/lib/bulk";
 import { ownedEntryIds, startBulkRefetch } from "@/lib/bulk-refetch";
 import { db } from "@/lib/db";
-import { connectTags, createEntryWithResult, EntryNotFoundError, parseTags, reloadEntry, tagSlug } from "@/lib/entries";
+import { connectTags, createEntryWithResult, EntryNotFoundError, mergeIntoExistingEntry, parseTags, reloadEntry, tagSlug } from "@/lib/entries";
 import { afterArchiveChoices, entryHref, findListNeighbours, libraryHref, parseAfterArchive, readListParam } from "@/lib/entry-list";
 import { InvalidEntryUrlError } from "@/lib/entry-url";
 import { validateIgnoreOriginRule } from "@/lib/ignore-origin";
@@ -186,9 +186,7 @@ export async function addEntry(_state: AddEntryState, formData: FormData): Promi
     if (error instanceof InvalidEntryUrlError) return { error: error.message, url, tags: tagInput };
     throw error;
   }
-  if (!result.created && tags.length) {
-    await db.entry.update({ where: { id: result.entry.id }, data: { tags: { connectOrCreate: connectTags(user.id, tags) } } });
-  }
+  if (!result.created) await mergeIntoExistingEntry(user.id, result.entry.id, { tags });
   revalidatePath("/entries", "layout");
   redirect(result.created ? `/entries/${result.entry.id}` : `/entries/${result.entry.id}?saved=existing`);
 }

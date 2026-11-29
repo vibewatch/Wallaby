@@ -87,7 +87,7 @@ async function initialize() {
 form.addEventListener("submit", (event) => {
   event.preventDefault();
   if (!ready) return;
-  const changes = { title: title.value, tags: tagLabels(tags.value), archive: archive.checked, starred: starred.checked };
+  const changes = { title: title.value, tags: tagLabels(tags.value), archived: archive.checked, starred: starred.checked };
   busy(true);
   showStatus(entry ? "Updating your article…" : "Saving your article…");
   void send(entry

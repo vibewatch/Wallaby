@@ -3,7 +3,7 @@ import { extensionManifest } from "../extensions/manifest";
 import { articleUrl, connectionInput, hostPermission, instanceUrl, readerUrl, savedEntry, tagLabels, WallabyClient } from "../extensions/src/api";
 
 const connection = { baseUrl: "https://reader.example.test", token: "test-only-personal-token" };
-const entry = { id: "opaque-id", title: "A real article", tags: [{ label: "Ideas" }], is_starred: 1, is_archived: 0, is_not_parsed: 0 };
+const entry = { id: "opaque-id", title: "A real article", tags: ["Ideas"], starred: true, archived: false, extractionFailed: false };
 
 describe("extension connection boundaries", () => {
   it("normalizes instance roots and preserves subdirectory deployments", () => {
@@ -49,20 +49,20 @@ describe("extension API transport", () => {
     }));
   });
 
-  it("checks existing URLs before loading metadata using opaque IDs", async () => {
-    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({ exists: "opaque/id" })).mockResolvedValueOnce(Response.json(entry));
-    expect(await new WallabyClient(connection, fetcher).find("https://news.example.test/story")).toMatchObject({ id: entry.id });
-    expect(fetcher.mock.calls[1][0]).toBe(`${connection.baseUrl}/api/entries/opaque%2Fid?detail=metadata`);
+  it("looks up a saved article by its normalized URL in one request", async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({ items: [entry], page: 1, perPage: 1, total: 1 }));
+    expect(await new WallabyClient(connection, fetcher).find("https://news.example.test/story")).toMatchObject({ id: entry.id, tags: ["Ideas"], starred: true });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(fetcher.mock.calls[0][0]).toBe(`${connection.baseUrl}/api/entries?url=${encodeURIComponent("https://news.example.test/story")}`);
   });
 
-  it("does not fetch missing article metadata", async () => {
-    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ exists: null }));
+  it("reports an unsaved article as missing", async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ items: [], page: 1, perPage: 1, total: 0 }));
     expect(await new WallabyClient(connection, fetcher).find("https://news.example.test/story")).toBeNull();
-    expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
   it("replaces tags with PATCH and passes both false flags explicitly", async () => {
-    const changes = { title: "Updated", tags: [], archive: false, starred: false };
+    const changes = { title: "Updated", tags: [], archived: false, starred: false };
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json(entry));
     await new WallabyClient(connection, fetcher).update("opaque-id", changes);
     expect(fetcher).toHaveBeenCalledWith(`${connection.baseUrl}/api/entries/opaque-id`, expect.objectContaining({ method: "PATCH", body: JSON.stringify(changes) }));
@@ -93,12 +93,12 @@ describe("extension API transport", () => {
 
   it("validates server response shapes and marks incomplete extraction", async () => {
     expect(() => savedEntry({})).toThrow("invalid article");
-    expect(() => savedEntry({ ...entry, tags: ["bad"] })).toThrow("invalid tags");
-    expect(savedEntry({ ...entry, is_not_parsed: 1 }).incomplete).toBe(true);
+    expect(() => savedEntry({ ...entry, tags: [{ label: "legacy shape" }] })).toThrow("invalid article");
+    expect(savedEntry({ ...entry, extractionFailed: true }).incomplete).toBe(true);
     const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({ unexpected: true }));
     await expect(new WallabyClient(connection, fetcher).verify()).rejects.toThrow("Wallaby API");
     await expect(new WallabyClient(connection, fetcher).tags()).rejects.toThrow("invalid tag list");
-    await expect(new WallabyClient(connection, fetcher).find("https://news.example.test/story")).rejects.toThrow("invalid saved-article lookup");
+    await expect(new WallabyClient(connection, fetcher).find("https://news.example.test/story")).rejects.toThrow("Wallaby API");
   });
 });
 

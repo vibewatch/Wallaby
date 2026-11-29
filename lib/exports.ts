@@ -1,6 +1,6 @@
 import type { Annotation, Entry, Tag } from "@prisma/client";
 
-import { serializeEntry } from "@/lib/entry-serializer";
+import { serializeExportEntry } from "@/lib/entry-serializer";
 import { stripHtml } from "@/lib/text";
 
 export type TextExportFormat = "json" | "csv" | "xml" | "txt" | "md";
@@ -20,18 +20,27 @@ type ExportLayout = {
   empty?: string;
 };
 
-const csvHeader = ["title", "url", "created_at", "is_archived", "is_starred", "tags", "language", "reading_time"];
+const csvHeader = ["title", "url", "createdAt", "archived", "starred", "tags", "language", "readingTime"];
 
-const layouts: Record<TextExportFormat, ExportLayout> = {
-  json: {
+/**
+ * A JSON export is a versioned Wallaby library file that the importer
+ * recognizes. Its layout is cut from JSON.stringify(file, null, 2) itself, so
+ * whole and streamed output match byte for byte.
+ */
+function jsonLayout(exportedAt: Date): ExportLayout {
+  const empty = JSON.stringify({ format: "wallaby", version: 1, exportedAt: exportedAt.toISOString(), entries: [] }, null, 2);
+  return {
     contentType: "application/json; charset=utf-8",
-    open: "[\n",
-    // Matches JSON.stringify(entries, null, 2); serialized strings never contain raw line breaks.
-    entry: (entry) => JSON.stringify(serializeEntry(entry), null, 2).replace(/^/gm, "  "),
+    open: `${empty.slice(0, -"[]\n}".length)}[\n`,
+    // Serialized strings never contain raw line breaks, so indenting by line is exact.
+    entry: (entry) => JSON.stringify(serializeExportEntry(entry), null, 2).replace(/^/gm, "    "),
     separator: ",\n",
-    close: "\n]",
-    empty: "[]",
-  },
+    close: "\n  ]\n}",
+    empty,
+  };
+}
+
+const layouts: Record<Exclude<TextExportFormat, "json">, ExportLayout> = {
   csv: {
     contentType: "text/csv; charset=utf-8",
     open: csvHeader.join(","),
@@ -39,8 +48,8 @@ const layouts: Record<TextExportFormat, ExportLayout> = {
       entry.title,
       entry.url,
       entry.createdAt.toISOString(),
-      String(Number(entry.archived)),
-      String(Number(entry.starred)),
+      String(entry.archived),
+      String(entry.starred),
       entry.tags.map(({ label }) => label).join(","),
       entry.language ?? "",
       String(entry.readingTime),
@@ -55,9 +64,9 @@ const layouts: Record<TextExportFormat, ExportLayout> = {
   <entry id="${xml(entry.id)}">
     <title>${xml(entry.title)}</title>
     <url>${xml(entry.url)}</url>
-    <created_at>${entry.createdAt.toISOString()}</created_at>
-    <is_archived>${Number(entry.archived)}</is_archived>
-    <is_starred>${Number(entry.starred)}</is_starred>
+    <createdAt>${entry.createdAt.toISOString()}</createdAt>
+    <archived>${entry.archived}</archived>
+    <starred>${entry.starred}</starred>
     <tags>${entry.tags.map((tag) => `<tag>${xml(tag.label)}</tag>`).join("")}</tags>
     <content><![CDATA[${entry.content.replace(/]]>/g, "]]]]><![CDATA[>")}]]></content>
   </entry>`,
@@ -80,12 +89,16 @@ const layouts: Record<TextExportFormat, ExportLayout> = {
   },
 };
 
-export function exportContentType(format: TextExportFormat): string {
-  return layouts[format].contentType;
+function layoutFor(format: TextExportFormat, exportedAt: Date): ExportLayout {
+  return format === "json" ? jsonLayout(exportedAt) : layouts[format];
 }
 
-export function renderExport(entries: ExportEntry[], format: TextExportFormat): { body: string; contentType: string } {
-  const layout = layouts[format];
+export function exportContentType(format: TextExportFormat): string {
+  return layoutFor(format, new Date()).contentType;
+}
+
+export function renderExport(entries: ExportEntry[], format: TextExportFormat, exportedAt = new Date()): { body: string; contentType: string } {
+  const layout = layoutFor(format, exportedAt);
   const body = !entries.length && layout.empty !== undefined
     ? layout.empty
     : `${layout.open}${entries.map(layout.entry).join(layout.separator)}${layout.close}`;
@@ -96,8 +109,8 @@ export function renderExport(entries: ExportEntry[], format: TextExportFormat): 
  * The same output as `renderExport`, written batch by batch so a large
  * library is never held in memory as entries or as one string.
  */
-export function streamExport(batches: AsyncIterable<ExportEntry[]>, format: TextExportFormat): ReadableStream<Uint8Array> {
-  const layout = layouts[format];
+export function streamExport(batches: AsyncIterable<ExportEntry[]>, format: TextExportFormat, exportedAt = new Date()): ReadableStream<Uint8Array> {
+  const layout = layoutFor(format, exportedAt);
   const encoder = new TextEncoder();
   const iterator = batches[Symbol.asyncIterator]();
   let written = 0;

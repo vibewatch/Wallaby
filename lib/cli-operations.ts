@@ -5,7 +5,7 @@ import { db } from "@/lib/db";
 import { createEntryWithResult, parseTags, reloadEntry } from "@/lib/entries";
 import { renderExport, type TextExportFormat } from "@/lib/exports";
 import { enqueueNormalizedImport, processImportJob, type ImportWorkerResult } from "@/lib/import-queue";
-import { importSources, parseImport, type ImportSource } from "@/lib/importers";
+import { importSources, parseImport, resolveImportSource, type ImportSource } from "@/lib/importers";
 
 type UserIdentity = Pick<User, "id" | "username" | "email">;
 
@@ -34,12 +34,13 @@ export async function importLibrary(input: {
   noFetch?: boolean;
   queueOnly?: boolean;
 }): Promise<ImportWorkerResult> {
-  const entries = parseImport(input.source, input.filename, input.contents).map((entry) => ({
+  const format = resolveImportSource(input.source, input.filename, input.contents);
+  const entries = parseImport(format, input.filename, input.contents).map((entry) => ({
     ...entry,
     archived: input.markAsRead || entry.archived,
     content: input.noFetch ? entry.content ?? "<p></p>" : entry.content,
   }));
-  const job = await enqueueNormalizedImport(input.userId, input.source, entries);
+  const job = await enqueueNormalizedImport(input.userId, format, entries);
   if (input.queueOnly) return { id: job.id, status: job.status, total: job.total, imported: 0, skipped: 0, failed: 0 };
   const processed = await processImportJob(job.id) ?? await db.importJob.findUniqueOrThrow({ where: { id: job.id } });
   return { id: processed.id, status: processed.status, total: processed.total, imported: processed.imported, skipped: processed.skipped, failed: processed.failed };

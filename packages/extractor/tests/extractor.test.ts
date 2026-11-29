@@ -4,7 +4,7 @@ import { PDFDocument, StandardFonts } from "pdf-lib";
 import { Extractor, type Fetcher, type FetchRequestOptions } from "../src";
 
 describe("Extractor", () => {
-  it("returns wallabag-ready content through an injectable transport", async () => {
+  it("returns readable content through an injectable transport", async () => {
     const fetcher: Fetcher = {
       async fetch() {
         return {
@@ -216,7 +216,7 @@ describe("Extractor", () => {
     expect(requests.map(({ url }) => new URL(url).pathname)).toEqual(["/session", "/story"]);
   });
 
-  it("evaluates wallabag login expressions for dynamic form fields", async () => {
+  it("evaluates site-config login expressions for dynamic form fields", async () => {
     const requests: { path: string; request?: FetchRequestOptions }[] = [];
     const fetcher: Fetcher = {
       async fetch(url, _headers, request) {

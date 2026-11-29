@@ -1,10 +1,14 @@
-import { deleteApiTagById } from "@/lib/api-tags";
-import { stripApiFormat, xmlApiResponse } from "@/lib/api-response";
+import { authenticateApiRequest, unauthorized } from "@/lib/api-auth";
+import { notFound } from "@/lib/api";
+import { db } from "@/lib/db";
 
-type Context = { params: Promise<{ id: string }> };
+type RouteContext = { params: Promise<{ id: string }> };
 
-export async function DELETE(request: Request, { params }: Context) {
-  const raw = (await params).id;
-  const response = await deleteApiTagById(request, raw);
-  return stripApiFormat(raw).format === "xml" ? xmlApiResponse(response, "tag") : response;
+/** Deletes a tag and removes it from every entry; the entries themselves are kept. */
+export async function DELETE(request: Request, context: RouteContext) {
+  const userId = await authenticateApiRequest(request);
+  if (!userId) return unauthorized();
+  const { id } = await context.params;
+  const deleted = await db.tag.deleteMany({ where: { id, userId } });
+  return deleted.count ? new Response(null, { status: 204 }) : notFound("Tag");
 }

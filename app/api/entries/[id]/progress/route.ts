@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { authenticateApiRequest, unauthorized } from "@/lib/api-auth";
-import { apiError, apiRequestObject } from "@/lib/api-response";
+import { invalidRequest, notFound, readJson } from "@/lib/api";
 import { db } from "@/lib/db";
 import { clampProgress, PROGRESS_FINISHED } from "@/lib/reading-progress";
 
@@ -17,11 +17,10 @@ export async function POST(request: Request, { params }: Context) {
   if (!userId) return unauthorized();
   const { id } = await params;
 
-  const parsed = z.object({
-    progress: z.coerce.number().min(0).max(1),
-    archive: z.union([z.boolean(), z.literal("1"), z.literal("0")]).optional(),
-  }).safeParse(await apiRequestObject(request));
-  if (!parsed.success) return apiError(400, "invalid_request", "A progress fraction between 0 and 1 is required", parsed.error.issues);
+  const body = await readJson(request);
+  if (!body.ok) return body.response;
+  const parsed = z.object({ progress: z.number().min(0).max(1), archive: z.boolean().optional() }).strict().safeParse(body.value);
+  if (!parsed.success) return invalidRequest(parsed.error);
 
   const progress = clampProgress(parsed.data.progress);
   const now = new Date();
@@ -32,13 +31,12 @@ export async function POST(request: Request, { params }: Context) {
 
   // Auto-archiving on completion is opt-in per request so a reader that merely
   // scrolls past the end never silently loses the entry from its unread view.
-  const archiveOnFinish = parsed.data.archive === true || parsed.data.archive === "1";
-  if (archiveOnFinish) await db.entry.updateMany({
+  if (parsed.data.archive) await db.entry.updateMany({
     where: { id, userId, archived: false, readingProgress: { gte: PROGRESS_FINISHED } },
     data: { archived: true, archivedAt: now },
   });
 
   const entry = await db.entry.findFirst({ where: { id, userId }, select: { readingProgress: true, archived: true } });
-  if (!entry) return apiError(404, "not_found", "Entry not found");
-  return Response.json({ id, reading_progress: entry.readingProgress, is_archived: Number(entry.archived) });
+  if (!entry) return notFound("Entry");
+  return Response.json({ id, readingProgress: entry.readingProgress, archived: entry.archived });
 }

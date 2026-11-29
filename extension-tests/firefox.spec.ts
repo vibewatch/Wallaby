@@ -101,12 +101,12 @@ test("Firefox event page connects, captures content, updates, revokes, and disco
     expect(await send({ type: "lookup", url: articleAddress })).toMatchObject({ ok: true, result: { entry: null } });
     const captured = await send({
       type: "save", url: articleAddress, captureTabId: tab.id,
-      changes: { title: "Firefox reading", tags: ["Browser"], archive: false, starred: true },
+      changes: { title: "Firefox reading", tags: ["Browser"], archived: false, starred: true },
     });
     expect(captured, JSON.stringify(captured)).toMatchObject({ ok: true, result: { entry: { title: "Firefox reading", tags: ["Browser"], incomplete: false } } });
     const saved = await prisma.entry.findFirstOrThrow({ where: { userId: user.id, givenUrl: articleAddress } });
     expect(saved.content).toContain("A meaningful reading habit");
-    expect(await send({ type: "update", id: saved.id, changes: { title: "Edited in Firefox", tags: [], archive: true, starred: false } }))
+    expect(await send({ type: "update", id: saved.id, changes: { title: "Edited in Firefox", tags: [], archived: true, starred: false } }))
       .toMatchObject({ ok: true, result: { entry: { title: "Edited in Firefox", tags: [], archived: true, starred: false } } });
     expect(await send({ type: "delete", id: saved.id })).toEqual({ ok: true, result: {} });
     expect(await prisma.entry.count({ where: { id: saved.id } })).toBe(0);

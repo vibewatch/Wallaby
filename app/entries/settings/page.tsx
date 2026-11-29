@@ -86,7 +86,7 @@ export default async function SettingsPage() {
         </div>
       </section>
       <section className="settings-section">
-        <div className="settings-label"><Sparkles size={18} /><div><h2>Automatic tags</h2><p>wallabag-compatible rules run whenever an entry is saved.</p></div></div>
+        <div className="settings-label"><Sparkles size={18} /><div><h2>Automatic tags</h2><p>Rules tag entries automatically whenever they are saved or imported.</p></div></div>
         <div className="settings-content">
           <form action={saveTaggingRule} className="rule-form">
             <input name="rule" required placeholder={'readingTime <= 5 AND language = "en"'} aria-label="Tagging rule" />
@@ -110,7 +110,8 @@ export default async function SettingsPage() {
           </div>
           <div className="rule-actions">
             <form action={runTaggingRules}><button className="secondary-button"><Play size={13} /> Apply all rules to existing entries</button></form>
-            <a className="secondary-button" href="/api/taggingrule/export.json"><Download size={13} /> Export rules</a>
+            {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- a file download, not a page */}
+            <a className="secondary-button" href="/api/tagging-rules?download=1"><Download size={13} /> Export rules</a>
             <form action={importTaggingRules} className="rule-import"><label><Upload size={13} /><span>Import JSON</span><input name="file" type="file" accept="application/json,.json" required /></label><button className="secondary-button">Import</button></form>
             <form action={resetTaggingRules}><button className="text-danger" disabled={!taggingRules.length}><Trash2 size={13} /> Delete all rules</button></form>
           </div>

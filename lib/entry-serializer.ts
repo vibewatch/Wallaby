@@ -1,49 +1,62 @@
 import type { Annotation, Entry, Tag } from "@prisma/client";
 
-type EntryWithRelations = Entry & {
-  tags?: Tag[];
-  annotations?: Annotation[];
-  user?: { id: string; name: string | null; username: string; email: string | null };
-};
+type SerializableEntry = Pick<Entry,
+  | "id" | "url" | "originUrl" | "title" | "summary" | "domainName" | "language" | "readingTime"
+  | "previewPicture" | "publishedAt" | "publishedBy" | "archived" | "archivedAt" | "starred" | "starredAt"
+  | "readingProgress" | "isNotParsed" | "shareToken" | "createdAt" | "updatedAt"> & { content?: string; tags: Pick<Tag, "label">[] };
 
-export function serializeEntry(entry: EntryWithRelations, options: { detail?: "full" | "metadata" } = {}) {
+/** The public JSON shape of an entry, shared by the API and library exports. */
+export function serializeEntry(entry: SerializableEntry, { content = false }: { content?: boolean } = {}) {
   return {
     id: entry.id,
-    uid: entry.uid,
-    title: entry.title,
     url: entry.url,
-    given_url: entry.givenUrl,
-    origin_url: entry.originUrl,
-    content: options.detail === "metadata" ? null : entry.content,
+    originUrl: entry.originUrl,
+    title: entry.title,
     summary: entry.summary,
-    is_archived: Number(entry.archived),
-    is_starred: Number(entry.starred),
-    archived_at: entry.archivedAt?.toISOString() ?? null,
-    starred_at: entry.starredAt?.toISOString() ?? null,
-    created_at: entry.createdAt.toISOString(),
-    updated_at: entry.updatedAt.toISOString(),
-    published_at: entry.publishedAt?.toISOString() ?? null,
-    published_by: entry.publishedBy ?? [],
-    mimetype: entry.mimeType,
+    ...(content ? { content: entry.content ?? "" } : {}),
+    domain: entry.domainName,
     language: entry.language,
-    reading_time: entry.readingTime,
-    domain_name: entry.domainName,
-    preview_picture: entry.previewPicture,
-    http_status: entry.httpStatus === null ? null : String(entry.httpStatus),
-    headers: entry.headers,
-    is_not_parsed: Number(entry.isNotParsed),
-    reading_progress: entry.readingProgress,
-    reading_progress_at: entry.readingProgressAt?.toISOString() ?? null,
-    is_public: Boolean(entry.shareToken),
-    public_url: entry.shareToken ? `/share/${entry.shareToken}` : null,
-    user_id: entry.user?.id ?? entry.userId,
-    user_name: entry.user?.username ?? null,
-    user_email: entry.user?.email ?? null,
-    tags: entry.tags ?? [],
-    annotations: entry.annotations ?? [],
-    _links: {
-      self: { href: `/api/entries/${entry.id}` },
-      original: { href: entry.url },
-    },
+    readingTime: entry.readingTime,
+    previewImage: entry.previewPicture,
+    authors: Array.isArray(entry.publishedBy) ? entry.publishedBy.filter((author): author is string => typeof author === "string") : [],
+    publishedAt: entry.publishedAt?.toISOString() ?? null,
+    archived: entry.archived,
+    archivedAt: entry.archivedAt?.toISOString() ?? null,
+    starred: entry.starred,
+    starredAt: entry.starredAt?.toISOString() ?? null,
+    tags: entry.tags.map(({ label }) => label),
+    readingProgress: entry.readingProgress,
+    extractionFailed: entry.isNotParsed,
+    shareUrl: entry.shareToken ? `/share/${entry.shareToken}` : null,
+    createdAt: entry.createdAt.toISOString(),
+    updatedAt: entry.updatedAt.toISOString(),
   };
 }
+
+export function serializeAnnotation(annotation: Annotation) {
+  return {
+    id: annotation.id,
+    entryId: annotation.entryId,
+    text: annotation.text,
+    quote: annotation.quote,
+    ranges: annotation.ranges,
+    createdAt: annotation.createdAt.toISOString(),
+    updatedAt: annotation.updatedAt.toISOString(),
+  };
+}
+
+/** An exported entry carries its content and notes so an import restores it whole. */
+export function serializeExportEntry(entry: SerializableEntry & { content: string; annotations: Annotation[] }) {
+  return {
+    ...serializeEntry(entry, { content: true }),
+    annotations: entry.annotations.map(({ text, quote, ranges, createdAt }) => ({ text, quote, ranges, createdAt: createdAt.toISOString() })),
+  };
+}
+
+/** Columns the serializer reads, for queries that select rather than include. */
+export const entryApiSelect = {
+  id: true, url: true, originUrl: true, title: true, summary: true, domainName: true, language: true, readingTime: true,
+  previewPicture: true, publishedAt: true, publishedBy: true, archived: true, archivedAt: true, starred: true, starredAt: true,
+  readingProgress: true, isNotParsed: true, shareToken: true, createdAt: true, updatedAt: true,
+  tags: { select: { label: true }, orderBy: { label: "asc" } },
+} as const;

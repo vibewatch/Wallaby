@@ -3,7 +3,7 @@ import { JSDOM } from "jsdom";
 import { escapeHtml, parseTags, stripHtml } from "@/lib/text";
 
 /** Every import format, by the name the import page and the CLI both use. */
-export const importSources = ["auto", "wallabag", "pocket", "instapaper", "readability", "shaarli", "browser", "pinboard", "omnivore", "elcurator"] as const;
+export const importSources = ["auto", "wallaby", "wallabag", "pocket", "instapaper", "readability", "shaarli", "browser", "pinboard", "omnivore", "elcurator"] as const;
 export type ImportSource = (typeof importSources)[number];
 
 export type NormalizedImportEntry = {
@@ -27,11 +27,16 @@ export type NormalizedImportAnnotation = {
   ranges: { start: string; startOffset: number; end: string; endOffset: number }[];
 };
 
+/** The concrete format of a file, detecting it when the source is `auto`. */
+export function resolveImportSource(source: ImportSource, filename: string, input: string): Exclude<ImportSource, "auto"> {
+  return source === "auto" ? detectSource(filename, input) : source;
+}
+
 export function parseImport(source: ImportSource, filename: string, input: string): NormalizedImportEntry[] {
-  const resolvedSource = source === "auto" ? detectSource(filename, input) : source;
+  const resolvedSource = resolveImportSource(source, filename, input);
   const records = resolvedSource === "browser" || resolvedSource === "shaarli" || (resolvedSource === "pocket" && isHtmlInput(filename, input))
     ? parseBookmarkHtml(input, resolvedSource === "pocket")
-    : resolvedSource === "wallabag" || resolvedSource === "pinboard" || resolvedSource === "omnivore" || resolvedSource === "readability" || resolvedSource === "elcurator"
+    : resolvedSource === "wallaby" || resolvedSource === "wallabag" || resolvedSource === "pinboard" || resolvedSource === "omnivore" || resolvedSource === "readability" || resolvedSource === "elcurator"
       ? parseJsonRecords(input)
       : parseCsv(input);
   const entries = records.map((record) => normalizeRecord(record, resolvedSource)).filter((entry): entry is NormalizedImportEntry => Boolean(entry));
@@ -40,7 +45,7 @@ export function parseImport(source: ImportSource, filename: string, input: strin
   return entries;
 }
 
-function detectSource(filename: string, input: string): ImportSource {
+function detectSource(filename: string, input: string): Exclude<ImportSource, "auto"> {
   const lower = filename.toLowerCase();
   const trimmed = input.trimStart();
   if (lower.includes("shaarli") || /shaarli export of all bookmarks/i.test(trimmed)) return "shaarli";
@@ -56,9 +61,10 @@ function detectSource(filename: string, input: string): ImportSource {
   return "pocket";
 }
 
-function detectJsonSource(input: string): ImportSource {
+function detectJsonSource(input: string): Exclude<ImportSource, "auto"> {
   try {
     const parsed = JSON.parse(input) as unknown;
+    if (isRecord(parsed) && parsed.format === "wallaby" && Array.isArray(parsed.entries)) return "wallaby";
     if (isRecord(parsed) && Array.isArray(parsed.bookmarks) && parsed.bookmarks.some((item) => isRecord(item) && typeof item.article__url === "string")) return "readability";
     const first = Array.isArray(parsed) ? parsed.find(isRecord) : null;
     if (first && "is_saved" in first && "created_at" in first) return "elcurator";
@@ -137,14 +143,15 @@ function normalizeRecord(record: Record<string, unknown>, source: ImportSource):
   const content = firstString(record, ["content", "html", "articleContent", "selection"]);
   const rawTags = record.tags ?? record.labels ?? record.tag_list ?? record.Tags;
   const tags = normalizeTags(rawTags);
-  const archived = booleanValue(record.is_archived ?? record.archive) || String(record.status ?? "").toLowerCase() === "archive";
+  const archived = booleanValue(record.archived ?? record.is_archived ?? record.archive) || String(record.status ?? "").toLowerCase() === "archive";
   const starred = booleanValue(record.is_starred ?? record.starred ?? record.favorite ?? record.is_saved) || String(record.folder ?? record.Folder ?? "").toLowerCase() === "starred";
-  const createdAt = parseDate(record.created_at ?? record.date_added ?? record.time_added ?? record.timestamp ?? record.savedAt ?? record.time);
+  const createdAt = parseDate(record.createdAt ?? record.created_at ?? record.date_added ?? record.time_added ?? record.timestamp ?? record.savedAt ?? record.time);
   const publishedAt = parseDate(record.published_at ?? record.publishedAt);
   const rawOriginUrl = firstString(record, ["origin_url", "originUrl"]);
   const originUrl = validHttpUrl(rawOriginUrl);
-  const previewPicture = validHttpUrl(firstString(record, ["preview_picture", "previewPicture", "image"]));
-  const publishedBy = Array.isArray(record.published_by) ? record.published_by.filter((value): value is string => typeof value === "string").map((value) => value.trim()).filter(Boolean).slice(0, 100) : [];
+  const previewPicture = validHttpUrl(firstString(record, ["previewImage", "preview_picture", "previewPicture", "image"]));
+  const authors = record.authors ?? record.published_by;
+  const publishedBy = Array.isArray(authors) ? authors.filter((value): value is string => typeof value === "string").map((value) => value.trim()).filter(Boolean).slice(0, 100) : [];
   const annotations = normalizeAnnotations(record.annotations);
   return {
     url,

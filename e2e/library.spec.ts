@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { expect, test } from "@playwright/test";
 
-import { signIn } from "./helpers";
+import { deleteTags, preservingPreferences, signIn } from "./helpers";
 
 test("the library can be reordered, and the order survives paging, searching, and export", async ({ page }) => {
   await signIn(page);
@@ -42,8 +42,8 @@ test("the library can be reordered, and the order survives paging, searching, an
 
     const exportHref = await page.getByRole("link", { name: "Export results" }).getAttribute("href");
     expect(exportHref).toContain("sort=longest");
-    const exported = await (await page.request.get(exportHref!)).json() as { title: string }[];
-    expect(exported.map((entry) => entry.title.split(" ")[0])).toEqual(["Charlie", "Bravo", "Alpha"]);
+    const exported = await (await page.request.get(exportHref!)).json() as { entries: { title: string }[] };
+    expect(exported.entries.map((entry) => entry.title.split(" ")[0])).toEqual(["Charlie", "Bravo", "Alpha"]);
 
     await page.goto(`/entries?view=all&tag=${tag}&sort=oldest&page=1`);
     expect(await titles()).toEqual(["Charlie", "Alpha", "Bravo"]);
@@ -149,7 +149,7 @@ test("notes can be edited in place and tag fields suggest existing tags", async 
     await expect(page.locator(".reader-tags")).toContainText(`#first-${unique}`);
   } finally {
     for (const id of ids) await page.request.delete(`/api/entries/${id}`);
-    for (const label of [existingTag, `first-${unique}`]) await page.request.delete(`/api/tags?label=${encodeURIComponent(label)}`);
+    await deleteTags(page, [existingTag, `first-${unique}`]);
   }
 });
 
@@ -173,7 +173,7 @@ test("failed extractions can be fetched again in bulk without losing the saved c
 
     // The publisher is unreachable, so each entry keeps the copy it had.
     for (const id of ids) {
-      await expect.poll(async () => (await (await page.request.get(`/api/entries/${id}`)).json() as { content: string }).content).toContain("Kept copy.");
+      await expect.poll(async () => (await (await page.request.get(`/api/entries/${id}?include=content`)).json() as { content: string }).content).toContain("Kept copy.");
     }
   } finally {
     for (const id of ids) await page.request.delete(`/api/entries/${id}`);
@@ -236,7 +236,7 @@ test("the library switches between list and grid layouts and remembers the choic
   }
   const list = page.locator(".entry-list");
   const cardTops = () => page.locator(".entry-card").evaluateAll((cards) => cards.map((card) => Math.round(card.getBoundingClientRect().top)));
-  try {
+  try { await preservingPreferences(async () => {
     await page.goto(`/entries?view=all&tag=${tag}&sort=title`);
     await expect(page.getByRole("button", { name: "List layout" })).toHaveAttribute("aria-pressed", "true");
     await expect(list).not.toHaveClass(/\bgrid\b/);
@@ -251,7 +251,9 @@ test("the library switches between list and grid layouts and remembers the choic
       const [first, second] = await cardTops();
       expect(first).toBe(second);
     }
-    expect(await (await page.request.get("/api/config")).json()).toMatchObject({ library_layout: "grid" });
+    const prisma = new PrismaClient();
+    expect(await prisma.userPreference.findFirst({ where: { user: { username: "test-reader" } }, select: { libraryLayout: true } })).toEqual({ libraryLayout: "grid" });
+    await prisma.$disconnect();
 
     await page.reload();
     await expect(list).toHaveClass(/\bgrid\b/);
@@ -260,8 +262,7 @@ test("the library switches between list and grid layouts and remembers the choic
     await expect(list).not.toHaveClass(/\bgrid\b/);
     const [first, second] = await cardTops();
     expect(second).toBeGreaterThan(first);
-  } finally {
-    await page.request.patch("/api/config", { data: { library_layout: "list" } });
+  }); } finally {
     for (const id of ids) await page.request.delete(`/api/entries/${id}`);
   }
 });

@@ -3,7 +3,7 @@ import type { Message, Reply } from "../extensions/src/messages";
 
 const root = "chrome-extension://wallaby-test/";
 const configuration = { baseUrl: "https://reader.example.test", token: "test-only-token" };
-const article = { id: "opaque-id", title: "Saved article", tags: [{ label: "Ideas" }], is_archived: 0, is_starred: 1, is_not_parsed: 0 };
+const article = { id: "opaque-id", title: "Saved article", tags: ["Ideas"], archived: false, starred: true, extractionFailed: false };
 type MessageHandler = (message: Message, sender: chrome.runtime.MessageSender, respond: (reply: Reply) => void) => boolean;
 let listener: MessageHandler;
 let contextClick: (info: chrome.contextMenus.OnClickData, tab?: chrome.tabs.Tab) => void;
@@ -84,7 +84,7 @@ describe("extension background trust and connection lifecycle", () => {
   });
 
   it("verifies before storing credentials and never returns tokens", async () => {
-    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ _embedded: { items: [] } }));
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ items: [], page: 1, perPage: 1, total: 0 }));
     expect(await dispatch({ type: "connect", ...configuration })).toEqual({ ok: true, result: { baseUrl: configuration.baseUrl } });
     expect(store.connection).toEqual(configuration);
     expect(await dispatch({ type: "connection" })).toEqual({ ok: true, result: { baseUrl: configuration.baseUrl } });
@@ -132,7 +132,7 @@ describe("extension background trust and connection lifecycle", () => {
 
   it("reports tag-suggestion failures while preserving a successful lookup", async () => {
     store.connection = configuration;
-    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ exists: article.id })).mockResolvedValueOnce(Response.json(article)).mockResolvedValueOnce(new Response(null, { status: 500 }));
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ items: [article], page: 1, perPage: 1, total: 1 })).mockResolvedValueOnce(new Response(null, { status: 500 }));
     expect(await dispatch({ type: "lookup", url: "https://news.example.test/story" })).toMatchObject({
       ok: true, result: { entry: { id: article.id }, warning: expect.stringContaining("suggestions"), tags: [] },
     });
@@ -143,7 +143,7 @@ describe("extension capture and context-menu saving", () => {
   it("captures only after an explicit save and validates navigation", async () => {
     store.connection = configuration;
     mock.scripting.executeScript.mockResolvedValueOnce([]).mockResolvedValueOnce([{ result: { url: "https://other.example.test/story", content: "<p>Wrong article</p>" } }]);
-    const result = await dispatch({ type: "save", url: "https://news.example.test/story", changes: { title: "Title", tags: [], archive: false, starred: false }, captureTabId: 42 });
+    const result = await dispatch({ type: "save", url: "https://news.example.test/story", changes: { title: "Title", tags: [], archived: false, starred: false }, captureTabId: 42 });
     expect(result).toMatchObject({ ok: false, error: expect.stringContaining("page changed") });
     expect(mock.scripting.executeScript).toHaveBeenNthCalledWith(1, { target: { tabId: 42 }, files: ["capture.js"] });
     expect(fetch).not.toHaveBeenCalled();
@@ -157,10 +157,10 @@ describe("extension capture and context-menu saving", () => {
 
   it("does not overwrite existing metadata from a context-menu save", async () => {
     store.connection = configuration;
-    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ exists: article.id })).mockResolvedValueOnce(Response.json(article));
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ items: [article], page: 1, perPage: 1, total: 1 }));
     contextClick({ menuItemId: "wallaby-save-link", linkUrl: "https://news.example.test/story", editable: false });
     await vi.waitFor(() => expect(mock.action.setBadgeText).toHaveBeenCalled());
-    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch).toHaveBeenCalledTimes(1);
     expect(vi.mocked(fetch).mock.calls.every(([, init]) => init?.method === "GET")).toBe(true);
     expect(store.lastContextSave).toMatchObject({ message: "Already saved: Saved article" });
   });

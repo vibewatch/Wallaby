@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { matchesIgnoreOriginRule, resolveRedirectUrl, validateIgnoreOriginRule } from "./ignore-origin";
 
-describe("wallabag-compatible ignore-origin rules", () => {
+describe("ignore-origin rules", () => {
   it("supports host equality and safe full-URL regular expressions", () => {
     expect(matchesIgnoreOriginRule('host = "feedproxy.google.com"', "https://feedproxy.google.com/story?id=1")).toBe(true);
     expect(matchesIgnoreOriginRule('_all ~ "https?://www\\.lemonde\\.fr/tiny.*"', "http://www.lemonde.fr/tiny/abc")).toBe(true);

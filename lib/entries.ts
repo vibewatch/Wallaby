@@ -203,6 +203,26 @@ export async function reloadEntry(userId: string, entryId: string) {
 }
 
 /**
+ * Saving a URL that is already in the library keeps that entry and folds in
+ * what the new save adds: tags are merged, and status or supplied content is
+ * applied only when given. Supplied content is sanitized like a first save.
+ */
+export async function mergeIntoExistingEntry(userId: string, entryId: string, input: { tags?: string[]; archived?: boolean; starred?: boolean; content?: string }) {
+  const current = await db.entry.findFirstOrThrow({ where: { id: entryId, userId }, select: { url: true, archived: true, archivedAt: true, starred: true, starredAt: true } });
+  const content = input.content ? sanitizeSuppliedContent(input.content, new URL(current.url)) : undefined;
+  const text = content === undefined ? undefined : stripHtml(content);
+  await db.entry.update({
+    where: { id: entryId },
+    data: {
+      ...(input.tags?.length ? { tags: { connectOrCreate: connectTags(userId, input.tags) } } : {}),
+      ...(input.archived === undefined ? {} : { archived: input.archived, archivedAt: input.archived ? current.archivedAt ?? new Date() : null }),
+      ...(input.starred === undefined ? {} : { starred: input.starred, starredAt: input.starred ? current.starredAt ?? new Date() : null }),
+      ...(content === undefined ? {} : { content, summary: excerpt(text!), readingTime: readingTime(text!) }),
+    },
+  });
+}
+
+/**
  * Saved HTML is rendered as-is in the reader and on share pages, so supplied
  * content that extraction could not process is never stored as supplied. When
  * even cleanup fails, as deeply nested markup makes it, only its text is kept.

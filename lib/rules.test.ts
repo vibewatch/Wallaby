@@ -14,14 +14,14 @@ const entry = {
   domainName: "example.com",
 };
 
-describe("wallabag-compatible tagging rules", () => {
+describe("tagging rules", () => {
   it("supports comparisons, AND/OR precedence, and parentheses", () => {
     expect(matchesTaggingRule('readingTime <= 5 AND domainName = "example.com"', entry)).toBe(true);
     expect(matchesTaggingRule('readingTime > 10 OR isStarred = true AND language = "en"', entry)).toBe(true);
     expect(matchesTaggingRule('(readingTime > 10 OR isStarred = false) AND language = "en"', entry)).toBe(false);
   });
 
-  it("covers wallabag's is and unary not operators", () => {
+  it("covers the is and unary not operators", () => {
     expect(matchesTaggingRule("isStarred is true", entry)).toBe(true);
     expect(matchesTaggingRule("NOT isArchived = true", entry)).toBe(true);
     expect(matchesTaggingRule('not (language = "en" OR readingTime >= 10)', entry)).toBe(false);

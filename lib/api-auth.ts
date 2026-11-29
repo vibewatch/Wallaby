@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 
 import { auth } from "@/auth";
 import { db } from "@/lib/db";
-import { apiError } from "@/lib/api-response";
+import { apiError } from "@/lib/api";
 import { isCrossOriginBrowserWrite } from "@/lib/request-origin";
 
 export async function authenticateApiRequest(request: Request): Promise<string | null> {

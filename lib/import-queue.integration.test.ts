@@ -88,7 +88,7 @@ describe("operator command operations", () => {
   it("accepts the import page's source names and synchronously processes a marked-read file", async () => {
     expect(cli.cliImporterSource("wallabag")).toBe("wallabag");
     expect(cli.cliImporterSource(" Pocket ")).toBe("pocket");
-    expect(() => cli.cliImporterSource("v2")).toThrow(/Choose one of: auto, wallabag/);
+    expect(() => cli.cliImporterSource("v2")).toThrow(/Choose one of: auto, wallaby, wallabag/);
     const url = `https://example.com/cli-import-${Date.now()}`;
     const result = await cli.importLibrary({
       userId,
@@ -117,12 +117,12 @@ describe("operator command operations", () => {
     });
 
     expect(result).toMatchObject({ status: "completed", total: 2, imported: 2, skipped: 0, failed: 0 });
-    const exported = JSON.parse(await cli.exportLibrary(userId)) as { url: string }[];
+    const { entries: exported } = JSON.parse(await cli.exportLibrary(userId)) as { entries: { url: string }[] };
     expect(exported.find(({ url }) => url === `${baseUrl}/unread`)).toMatchObject({
-      title: "Unread from Pocket", is_archived: 0, created_at: "2023-11-14T22:13:20.000Z", tags: [{ label: "research" }],
+      title: "Unread from Pocket", archived: false, createdAt: "2023-11-14T22:13:20.000Z", tags: ["research"],
     });
     expect(exported.find(({ url }) => url === `${baseUrl}/archived`)).toMatchObject({
-      title: "Archived from Pocket", is_archived: 1, created_at: "2023-11-14T22:13:30.000Z", tags: [{ label: "reference" }],
+      title: "Archived from Pocket", archived: true, createdAt: "2023-11-14T22:13:30.000Z", tags: ["reference"],
     });
   });
 
@@ -130,8 +130,8 @@ describe("operator command operations", () => {
     const url = `https://example.com/cli-export-${Date.now()}`;
     const imported = await cli.importSingleUrl({ userId, url, tags: "command,portable" });
     await dbModule.db.entry.update({ where: { id: imported.entry.id }, data: { isNotParsed: true } });
-    const exported = JSON.parse(await cli.exportLibrary(userId)) as { id: string; tags: { label: string }[] }[];
-    expect(exported.find((entry) => entry.id === imported.entry.id)?.tags.map((tag) => tag.label).sort()).toEqual(["command", "portable"]);
+    const { entries: exported } = JSON.parse(await cli.exportLibrary(userId)) as { entries: { id: string; tags: string[] }[] };
+    expect(exported.find((entry) => entry.id === imported.entry.id)?.tags.sort()).toEqual(["command", "portable"]);
 
     const visited: string[] = [];
     const reloaded = await cli.reloadLibraries({ userId, onlyNotParsed: true, reloader: async (_owner, entryId) => { visited.push(entryId); } });

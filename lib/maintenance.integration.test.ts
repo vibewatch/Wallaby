@@ -57,7 +57,7 @@ describe("pruneExpiredRecords", () => {
     await db.authThrottle.create({ data: { key: "still-blocked", windowStartedAt: new Date(now.getTime() - 2 * day), updatedAt: new Date(now.getTime() - 2 * day), blockedUntil: future } });
 
     const job = async (completedAt: Date | null, status: string) => db.importJob.create({ data: {
-      userId, source: "wallabag-v2", status, completedAt,
+      userId, source: "wallabag", status, completedAt,
       items: { create: [{ position: 0, payload: { url: "https://example.com/a" } }, { position: 1, payload: { url: "https://example.com/b" } }] },
     } });
     const oldJob = await job(new Date(now.getTime() - 40 * day), "completed");

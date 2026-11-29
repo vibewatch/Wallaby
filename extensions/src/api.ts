@@ -2,7 +2,7 @@ import { parseEntryUrl } from "../../lib/entry-url";
 
 export type Connection = { baseUrl: string; token: string };
 export type SavedEntry = { id: string; title: string; tags: string[]; archived: boolean; starred: boolean; incomplete: boolean };
-export type EntryChanges = { title: string; tags: string[]; archive: boolean; starred: boolean };
+export type EntryChanges = { title: string; tags: string[]; archived: boolean; starred: boolean };
 
 export function instanceUrl(value: string): string {
   let url: URL;
@@ -45,22 +45,31 @@ export function tagLabels(value: string): string[] {
 
 export function savedEntry(value: unknown): SavedEntry {
   if (!value || typeof value !== "object" || !("id" in value) || typeof value.id !== "string" ||
-    !("title" in value) || typeof value.title !== "string" || !("tags" in value) || !Array.isArray(value.tags)) {
+    !("title" in value) || typeof value.title !== "string" || !("tags" in value) || !Array.isArray(value.tags) ||
+    !value.tags.every((tag: unknown) => typeof tag === "string")) {
     throw new Error("Your instance returned an invalid article. Check that this is a supported Wallaby server.");
   }
   return {
     id: value.id,
     title: value.title,
-    tags: value.tags.map((tag: unknown) => {
-      if (!tag || typeof tag !== "object" || !("label" in tag) || typeof tag.label !== "string") {
-        throw new Error("Your instance returned invalid tags.");
-      }
-      return tag.label;
-    }),
-    archived: "is_archived" in value && Boolean(value.is_archived),
-    starred: "is_starred" in value && Boolean(value.is_starred),
-    incomplete: "is_not_parsed" in value && Boolean(value.is_not_parsed),
+    tags: value.tags,
+    archived: "archived" in value && value.archived === true,
+    starred: "starred" in value && value.starred === true,
+    incomplete: "extractionFailed" in value && value.extractionFailed === true,
   };
+}
+
+/** Blank fields are left out, so an untitled save keeps the extracted title. */
+function entryBody(changes: EntryChanges): Partial<EntryChanges> {
+  const title = changes.title.trim();
+  return { ...(title ? { title } : {}), tags: changes.tags, archived: changes.archived, starred: changes.starred };
+}
+
+function listedItems(result: unknown): unknown[] {
+  if (!result || typeof result !== "object" || !("items" in result) || !Array.isArray(result.items)) {
+    throw new Error("This address does not expose the Wallaby API.");
+  }
+  return result.items;
 }
 
 export function readerUrl(baseUrl: string, id: string): string {
@@ -99,16 +108,12 @@ export class WallabyClient {
   }
 
   async verify(): Promise<void> {
-    const result = await this.request("entries?detail=metadata&perPage=1");
-    if (!result || typeof result !== "object" || !("_embedded" in result)) throw new Error("This address does not expose the Wallaby API.");
+    listedItems(await this.request("entries?perPage=1"));
   }
 
   async find(url: string): Promise<SavedEntry | null> {
-    const result = await this.request(`entries/exists?return_id=1&url=${encodeURIComponent(articleUrl(url))}`);
-    if (!result || typeof result !== "object" || !("exists" in result)) throw new Error("Your instance returned an invalid saved-article lookup.");
-    if (result.exists === null || result.exists === false) return null;
-    if (typeof result.exists !== "string") throw new Error("Your instance did not return an article ID.");
-    return savedEntry(await this.request(`entries/${encodeURIComponent(result.exists)}?detail=metadata`));
+    const [match] = listedItems(await this.request(`entries?url=${encodeURIComponent(articleUrl(url))}`));
+    return match === undefined ? null : savedEntry(match);
   }
 
   async tags(): Promise<string[]> {
@@ -121,11 +126,11 @@ export class WallabyClient {
   }
 
   async save(url: string, changes?: EntryChanges, content?: string): Promise<SavedEntry> {
-    return savedEntry(await this.request("entries", "POST", { url: articleUrl(url), ...changes, ...(content ? { content } : {}) }));
+    return savedEntry(await this.request("entries", "POST", { url: articleUrl(url), ...(changes ? entryBody(changes) : {}), ...(content ? { content } : {}) }));
   }
 
   async update(id: string, changes: EntryChanges): Promise<SavedEntry> {
-    return savedEntry(await this.request(`entries/${encodeURIComponent(id)}`, "PATCH", changes));
+    return savedEntry(await this.request(`entries/${encodeURIComponent(id)}`, "PATCH", entryBody(changes)));
   }
 
   async remove(id: string): Promise<void> {

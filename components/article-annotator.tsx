@@ -68,14 +68,14 @@ export function ArticleAnnotator({ entryId, html, annotations }: { entryId: stri
     if (!selection || !note.trim() || saving) return;
     setSaving(true);
     setError(null);
-    const response = await fetch(`/api/annotations/${entryId}`, {
+    const response = await fetch(`/api/entries/${entryId}/annotations`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ text: note.trim(), quote: selection.quote, ranges: [selection.range] }),
     });
     if (!response.ok) {
-      const body = await response.json().catch(() => null) as { error?: string } | null;
-      setError(body?.error ?? "The highlight could not be saved");
+      const body = await response.json().catch(() => null) as { error?: { message?: string } } | null;
+      setError(body?.error?.message ?? "The highlight could not be saved");
       setSaving(false);
       return;
     }

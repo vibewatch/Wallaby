@@ -6,7 +6,7 @@ import type { ImportJob, ImportJobItem, Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { createEntryWithResult, finalizeEntryCreation, hashUrl } from "@/lib/entries";
 import { InvalidEntryUrlError, parseEntryUrl } from "@/lib/entry-url";
-import { parseImport, type ImportSource, type NormalizedImportEntry } from "@/lib/importers";
+import { parseImport, resolveImportSource, type ImportSource, type NormalizedImportEntry } from "@/lib/importers";
 
 const itemConcurrency = 3;
 const maximumJobAttempts = 5;
@@ -30,8 +30,10 @@ export type ImportWorkerResult = {
   failed: number;
 };
 
+/** Queues a file under its detected format, so the import history names what was actually imported. */
 export async function enqueueImportFile(userId: string, source: ImportSource, filename: string, input: string): Promise<ImportJob> {
-  return enqueueNormalizedImport(userId, source, parseImport(source, filename, input));
+  const format = resolveImportSource(source, filename, input);
+  return enqueueNormalizedImport(userId, format, parseImport(format, filename, input));
 }
 
 export async function enqueueNormalizedImport(userId: string, source: string, entries: NormalizedImportEntry[]): Promise<ImportJob> {

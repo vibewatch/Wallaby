@@ -12,7 +12,7 @@ import sharp from "sharp";
 import { getMediaRoot, resolveMediaPath } from "../lib/article-images";
 import { identityThrottleKey } from "../lib/auth-throttle";
 import { generateTotp } from "../lib/two-factor";
-import { signIn } from "./helpers";
+import { deleteTags, preservingPreferences, signIn } from "./helpers";
 import { e2eBaseUrl } from "./environment";
 
 async function followMobileUtilityLink(page: Page, name: string) {
@@ -69,46 +69,37 @@ test("reader can save extracted content, organize it, annotate it, and share it"
   expect(deleteResponse.status()).toBe(204);
 });
 
-test("API saves and updates preserve supplementary prefetched content", async ({ page }, testInfo) => {
+test("API saves keep supplementary prefetched content and sanitize every copy", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chrome", "Prefetched API content needs one browser profile");
   await signIn(page);
   const url = `https://prefetched-api.example/${randomUUID()}`;
   const article = (note: string) => `<article><p>${"The main article is already extracted. ".repeat(80)}</p><aside><p>${note}</p></aside><script>unsafe()</script></article>`;
+  const contentOf = async (id: string) => (await (await page.request.get(`/api/entries/${id}?include=content`)).json() as { content: string }).content;
   const created = await page.request.post("/api/entries", { data: {
     url,
     title: "Saved article with supporting information",
     content: article("The original supplementary note."),
   } });
   expect(created.status()).toBe(201);
-  const entry = await created.json() as { id: string; content: string };
+  const entry = await created.json() as { id: string };
   try {
-    expect(entry.content).toContain("The original supplementary note.");
-    expect(entry.content).not.toContain("<script");
+    const first = await contentOf(entry.id);
+    expect(first).toContain("The original supplementary note.");
+    expect(first).not.toContain("<script");
 
-    const repeated = await page.request.post("/api/entries", { data: {
-      url,
-      content: article("A replacement supplementary note."),
-    } });
-    expect(repeated.status()).toBe(201);
-    const replacement = await repeated.json() as { id: string; content: string };
-    expect(replacement.id).toBe(entry.id);
-    expect(replacement.content).toContain("A replacement supplementary note.");
-    expect(replacement.content).not.toContain("The original supplementary note.");
-    expect(replacement.content).not.toContain("<script");
-
-    const patched = await page.request.patch(`/api/entries/${entry.id}`, { data: {
-      content: article("A patched supplementary note."),
-    } });
-    expect(patched.status()).toBe(200);
-    const persisted = await page.request.get(`/api/entries/${entry.id}`);
-    const updated = await persisted.json() as { content: string };
-    expect(updated.content).toContain("A patched supplementary note.");
-    expect(updated.content).not.toContain("A replacement supplementary note.");
-    expect(updated.content).not.toContain("<script");
+    // Saving the same URL with newly captured content replaces the copy.
+    const repeated = await page.request.post("/api/entries", { data: { url, content: article("A replacement supplementary note.") } });
+    expect(repeated.status()).toBe(200);
+    expect((await repeated.json() as { id: string }).id).toBe(entry.id);
+    const replacement = await contentOf(entry.id);
+    expect(replacement).toContain("A replacement supplementary note.");
+    expect(replacement).not.toContain("The original supplementary note.");
+    expect(replacement).not.toContain("<script");
   } finally {
     await page.request.delete(`/api/entries/${entry.id}`);
   }
 });
+
 
 test("reading progress stays monotonic and can archive an already-finished entry", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chrome", "Progress persistence needs one browser profile");
@@ -122,21 +113,21 @@ test("reading progress stays monotonic and can archive an already-finished entry
   const path = `/api/entries/${entry.id}/progress`;
   try {
     for (const [progress, archive, expectedProgress, expectedArchive] of [
-      [0.4, false, 0.4, 0],
-      [0.8, false, 0.8, 0],
-      [0.3, false, 0.8, 0],
-      [0.97, false, 0.97, 0],
-      [0.97, true, 0.97, 1],
-      [0, false, 0, 1],
+      [0.4, false, 0.4, false],
+      [0.8, false, 0.8, false],
+      [0.3, false, 0.8, false],
+      [0.97, false, 0.97, false],
+      [0.97, true, 0.97, true],
+      [0, false, 0, true],
     ] as const) {
       const response = await page.request.post(path, { data: { progress, archive } });
       expect(response.status()).toBe(200);
-      expect(await response.json()).toMatchObject({ reading_progress: expectedProgress, is_archived: expectedArchive });
+      expect(await response.json()).toMatchObject({ readingProgress: expectedProgress, archived: expectedArchive });
     }
     const concurrent = await Promise.all([0.3, 0.9, 0.4, 0.6].map((progress) => page.request.post(path, { data: { progress } })));
     for (const response of concurrent) expect(response.status()).toBe(200);
     const persisted = await page.request.get(`/api/entries/${entry.id}`);
-    expect(await persisted.json()).toMatchObject({ reading_progress: 0.9 });
+    expect(await persisted.json()).toMatchObject({ readingProgress: 0.9 });
   } finally {
     await page.request.delete(`/api/entries/${entry.id}`);
   }
@@ -173,8 +164,8 @@ test("reader retries failed progress saves and stops rewriting a finished positi
     const retried = page.waitForResponse((response) => response.url().endsWith(progressPath) && response.status() === 200);
     await page.evaluate(() => window.dispatchEvent(new Event("online")));
     await retried;
-    const restored = await (await page.request.get(`/api/entries/${entry.id}`)).json() as { reading_progress: number };
-    expect(restored.reading_progress).toBeGreaterThan(0.1);
+    const restored = await (await page.request.get(`/api/entries/${entry.id}`)).json() as { readingProgress: number };
+    expect(restored.readingProgress).toBeGreaterThan(0.1);
 
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     await expect(bar).toHaveAttribute("aria-valuenow", "100");
@@ -182,7 +173,7 @@ test("reader retries failed progress saves and stops rewriting a finished positi
     await page.clock.fastForward(4_100);
     await finished;
     const saved = await page.request.get(`/api/entries/${entry.id}`);
-    expect(await saved.json()).toMatchObject({ reading_progress: 1 });
+    expect(await saved.json()).toMatchObject({ readingProgress: 1 });
     const requestsAtCompletion = requests;
     for (let index = 0; index < 3; index++) {
       await page.evaluate(() => window.dispatchEvent(new Event("resize")));
@@ -229,11 +220,9 @@ test("pagination handles invalid and oversized page numbers across library, API,
     for (const value of ["Infinity", "1.5", "-1", "not-a-page", "1e40", "9007199254740991"]) {
       await page.goto(`/entries?view=all&page=${value}`);
       await expect(page.getByRole("heading", { name: title })).toBeVisible();
-      for (const endpoint of ["/api/entries", "/api/search"]) {
-        const response = await page.request.get(`${endpoint}?page=${value}&perPage=1`);
-        expect(response.status()).toBe(200);
-        expect(await response.json()).toMatchObject({ page: 1, _embedded: { items: [{ id: entry.id }] } });
-      }
+      const response = await page.request.get(`/api/entries?page=${value}&perPage=1`);
+      expect(response.status()).toBe(200);
+      expect(await response.json()).toMatchObject({ page: 1, items: [{ id: entry.id }] });
       const feed = await page.request.get(`/feed/${username}/${feedToken}/all/${value}`);
       expect(feed.status()).toBe(200);
       const feedBody = await feed.text();
@@ -247,11 +236,11 @@ test("pagination handles invalid and oversized page numbers across library, API,
 });
 
 test("production health probes and browser security headers are active", async ({ page }) => {
-  const [live, ready, signInResponse, apiInfo] = await Promise.all([
+  const [live, ready, signInResponse, api] = await Promise.all([
     page.request.get("/api/health/live"),
     page.request.get("/api/health/ready"),
     page.request.get("/auth/signin"),
-    page.request.get("/api/info"),
+    page.request.get("/api/entries"),
   ]);
   expect(live.status()).toBe(200);
   expect(await live.json()).toMatchObject({ status: "ok", service: "wallaby" });
@@ -263,7 +252,8 @@ test("production health probes and browser security headers are active", async (
   expect(signInResponse.headers()["x-frame-options"]).toBe("DENY");
   expect(signInResponse.headers()["x-content-type-options"]).toBe("nosniff");
   expect(signInResponse.headers()["x-powered-by"]).toBeUndefined();
-  expect(apiInfo.headers()["cache-control"]).toContain("no-store");
+  expect(api.status()).toBe(401);
+  expect(api.headers()["cache-control"]).toContain("no-store");
 });
 
 test("core surfaces stay accessible, named, and free of browser diagnostics", async ({ page }) => {
@@ -782,9 +772,10 @@ test("a one-time bearer token authenticates without a browser session", async ({
   expect(token).toMatch(/^wby_/);
 
   const anonymousApi = await apiRequest.newContext({ baseURL: e2eBaseUrl });
-  const response = await anonymousApi.get("/api/config", { headers: { authorization: `Bearer ${token}` } });
+  const response = await anonymousApi.get("/api/entries?perPage=1", { headers: { authorization: `Bearer ${token}` } });
   expect(response.status()).toBe(200);
-  await expect.poll(async () => (await response.json()).language).toBe("en");
+  expect(await response.json()).toMatchObject({ page: 1, perPage: 1, items: expect.any(Array) });
+  expect((await anonymousApi.get("/api/entries", { headers: { authorization: "Bearer wby_not-a-real-token" } })).status()).toBe(401);
   await anonymousApi.dispose();
 
   const host = `publication-${suffix}.example`;
@@ -802,7 +793,7 @@ test("a one-time bearer token authenticates without a browser session", async ({
   await expect(tokenRow).toHaveCount(0);
 });
 
-test("a wallabag JSON library round trips through import and export", async ({ page }, testInfo) => {
+test("a wallabag library moves in, and a Wallaby export imports back whole", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chrome", "Data portability needs one browser profile");
   await signIn(page);
   const unique = Date.now();
@@ -835,84 +826,111 @@ test("a wallabag JSON library round trips through import and export", async ({ p
   const stream = await download.createReadStream();
   const chunks: Buffer[] = [];
   for await (const chunk of stream) chunks.push(Buffer.from(chunk));
-  const exported = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { id: string; title: string; origin_url: string | null; annotations: { text: string; quote: string }[] }[];
-  const imported = exported.find((entry) => entry.title === title);
-  expect(imported).toBeTruthy();
-  expect(imported!.origin_url).toBe(`https://source.example/roundup-${unique}`);
+  const file = Buffer.concat(chunks);
+  const exported = JSON.parse(file.toString("utf8")) as { format: string; version: number; entries: { id: string; title: string; originUrl: string | null; starred: boolean; tags: string[]; annotations: { text: string; quote: string }[] }[] };
+  expect(exported).toMatchObject({ format: "wallaby", version: 1 });
+  const imported = exported.entries.find((entry) => entry.title === title);
+  expect(imported).toMatchObject({ originUrl: `https://source.example/roundup-${unique}`, starred: true, tags: ["portable"] });
   expect(imported!.annotations).toMatchObject([{ text: "Imported note", quote: "Portable article content." }]);
-  const deletion = await page.request.delete(`/api/entries/${imported!.id}`);
-  expect(deletion.status()).toBe(204);
+  expect((await page.request.delete(`/api/entries/${imported!.id}`)).status()).toBe(204);
+
+  // The Wallaby file is recognized on its own and restores the entry, notes included.
+  await page.getByLabel("Source").selectOption("auto");
+  await page.getByLabel("Export file").setInputFiles({ name: download.suggestedFilename(), mimeType: "application/json", buffer: file });
+  await page.getByRole("button", { name: "Import entries" }).click();
+  const job = page.locator(".job-list article").first();
+  await expect(job).toContainText("wallaby");
+  await job.getByRole("button", { name: "Run now" }).click();
+  await expect(page.locator(".job-list article").first()).toContainText("completed");
+  const restored = await (await page.request.get(`/api/entries?url=${encodeURIComponent(`https://example.com/import-${unique}`)}`)).json() as { items: { id: string; starred: boolean; tags: string[] }[] };
+  expect(restored.items).toMatchObject([{ starred: true, tags: ["portable"] }]);
+  const notes = await (await page.request.get(`/api/entries/${restored.items[0].id}/annotations`)).json() as { text: string }[];
+  expect(notes.map(({ text }) => text)).toEqual(["Imported note"]);
+  expect((await page.request.delete(`/api/entries/${restored.items[0].id}`)).status()).toBe(204);
 });
 
-test("wallabag JSON aliases, filters, XML, search, and errors honor the compatibility contract", async ({ page }, testInfo) => {
+test("the Wallaby API honours its JSON contract for entries, notes, tags, and rules", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chrome", "API contract matrix needs one browser profile");
   await signIn(page);
   const unique = Date.now();
   const url = `https://example.com/api-contract-${unique}`;
-  const createdResponse = await page.request.post("/api/entries.json", { form: {
+  type ApiEntry = { id: string; url: string; title: string; content?: string; archived: boolean; starred: boolean; tags: string[]; shareUrl: string | null; extractionFailed: boolean };
+
+  const createdResponse = await page.request.post("/api/entries", { data: {
     url,
-    title: `Contract entry ${unique}`,
-    content: "<p>Offline contract content.</p>",
-    tags: "api-contract,portable",
-    archive: "1",
-    starred: "1",
-    public: "1",
-    language: "en",
-    authors: "Ada Reader,Sam Reader",
-    origin_url: `https://source.example/contract-${unique}`,
+    title: `API contract ${unique}`,
+    content: `<article><p>${`Contract body ${unique}. `.repeat(40)}</p></article>`,
+    tags: ["api-contract"],
+    starred: true,
   } });
-  expect(createdResponse.status()).toBe(200);
-  const created = await createdResponse.json() as { id: string; content: string; user_name: string; is_public: boolean; tags: { id: string; label: string }[] };
-  expect(created).toMatchObject({ user_name: "test-reader", is_public: true });
-  expect(created.content).toContain("<p>Offline contract content.</p>");
-  expect(created.tags.map((tag) => tag.label).sort()).toEqual(["api-contract", "portable"]);
+  expect(createdResponse.status()).toBe(201);
+  const created = await createdResponse.json() as ApiEntry;
+  expect(created).toMatchObject({ url, title: `API contract ${unique}`, starred: true, archived: false, tags: ["api-contract"], shareUrl: null });
+  expect(created).not.toHaveProperty("content");
 
-  const metadata = await page.request.get(`/api/entries/${created.id}.json?detail=metadata`);
-  expect(metadata.status()).toBe(200);
-  expect(await metadata.json()).toMatchObject({ id: created.id, content: null, user_name: "test-reader", user_email: "reader@example.test" });
-  const wrongDetail = await page.request.get(`/api/entries/${created.id}.json?detail=unknown`);
-  expect(wrongDetail.status()).toBe(400);
-  expect(await wrongDetail.json()).toMatchObject({ error: "invalid_parameter", "@type": "hydra:Error" });
+  // Saving the same address again keeps the entry and merges what is new.
+  const duplicate = await page.request.post("/api/entries", { data: { url, tags: ["portable"] } });
+  expect(duplicate.status()).toBe(200);
+  expect(await duplicate.json()).toMatchObject({ id: created.id, tags: ["api-contract", "portable"] });
 
-  const listing = await page.request.get("/api/entries.json?archive=1&starred=1&tags=api-contract&order=asc&detail=metadata&perPage=1");
-  expect(listing.status()).toBe(200);
-  const envelope = await listing.json() as { total: number; limit: number; _embedded: { items: { id: string; content: null }[] }; _links: { self: { href: string }; first: { href: string } } };
-  expect(envelope).toMatchObject({ limit: 1 });
-  expect(envelope.total).toBeGreaterThanOrEqual(1);
-  expect(envelope._embedded.items.find((entry) => entry.id === created.id)?.content).toBeNull();
-  expect(envelope._links.self.href).toContain("tags=api-contract");
-  expect(envelope._links.first.href).toContain("order=asc");
-  const badOrder = await page.request.get("/api/entries?order=sideways");
-  expect(badOrder.status()).toBe(400);
+  const lookup = await (await page.request.get(`/api/entries?url=${encodeURIComponent(url)}`)).json() as { items: ApiEntry[]; total: number };
+  expect(lookup).toMatchObject({ total: 1, items: [{ id: created.id }] });
+  expect(await (await page.request.get(`/api/entries?url=${encodeURIComponent(`${url}-missing`)}`)).json()).toMatchObject({ items: [], total: 0 });
 
-  const search = await page.request.get(`/api/search.json?term=${unique}&per_page=2`);
-  const searchEnvelope = await search.json() as { page: number; limit: number; total: number; _embedded: { items: { id: string }[] }; _links: { self: { href: string } } };
-  expect(searchEnvelope).toMatchObject({ page: 1, limit: 2, total: 1 });
-  expect(searchEnvelope._embedded.items[0].id).toBe(created.id);
-  expect(searchEnvelope._links.self.href).toContain(`term=${unique}`);
+  const withContent = await (await page.request.get(`/api/entries/${created.id}?include=content`)).json() as ApiEntry;
+  expect(withContent.content).toContain(`Contract body ${unique}`);
+  const listed = await (await page.request.get(`/api/entries?view=starred&tag=api-contract&q=${unique}&perPage=5`)).json() as { items: ApiEntry[]; page: number; perPage: number; total: number };
+  expect(listed).toMatchObject({ page: 1, perPage: 5, total: 1, items: [{ id: created.id }] });
+  expect(listed.items[0]).not.toHaveProperty("content");
 
-  const hashedUrl = createHash("sha1").update(url).digest("hex");
-  const exists = await page.request.get(`/api/entries/exists.json?hashed_url=${hashedUrl}&return_id=1`);
-  expect(await exists.json()).toEqual({ exists: created.id });
-  const tags = await page.request.get("/api/tags.json");
-  expect((await tags.json() as { label: string; nbEntries: number }[]).find((tag) => tag.label === "api-contract")?.nbEntries).toBe(1);
+  const patched = await page.request.patch(`/api/entries/${created.id}`, { data: { title: `Renamed ${unique}`, tags: ["portable"], archived: true, shared: true } });
+  expect(patched.status()).toBe(200);
+  const changed = await patched.json() as ApiEntry;
+  expect(changed).toMatchObject({ title: `Renamed ${unique}`, tags: ["portable"], archived: true });
+  expect(changed.shareUrl).toMatch(/^\/share\/[\w-]{32}$/);
+  expect((await page.request.get(changed.shareUrl!)).status()).toBe(200);
 
-  const xml = await page.request.get(`/api/entries/${created.id}.xml?detail=metadata`);
-  expect(xml.headers()["content-type"]).toContain("application/xml");
-  expect(await xml.text()).toContain(`<id>${created.id}</id>`);
-  const info = await page.request.get("/api/info.json");
-  expect(await info.json()).toEqual({ appname: "wallabag", version: "0.1.0", allowed_registration: false });
-  expect(await (await page.request.get("/api/version.json")).json()).toBe("0.1.0");
+  // One error shape; JSON bodies only; unknown fields are rejected rather than ignored.
+  const unknownField = await page.request.patch(`/api/entries/${created.id}`, { data: { is_archived: 1 } });
+  expect(unknownField.status()).toBe(400);
+  expect(await unknownField.json()).toMatchObject({ error: { code: "invalid_request", details: [expect.objectContaining({ message: expect.any(String) })] } });
+  const formBody = await page.request.post("/api/entries", { form: { url: `${url}-form` } });
+  expect(formBody.status()).toBe(415);
+  expect(await formBody.json()).toMatchObject({ error: { code: "unsupported_media_type" } });
+  const badUrl = await page.request.post("/api/entries", { data: { url: "javascript:alert(1)" } });
+  expect(badUrl.status()).toBe(400);
+  expect(await badUrl.json()).toMatchObject({ error: { code: "invalid_url" } });
+
+  const noteResponse = await page.request.post(`/api/entries/${created.id}/annotations`, { data: { text: "A contract note", quote: "Contract body", ranges: [] } });
+  expect(noteResponse.status()).toBe(201);
+  const note = await noteResponse.json() as { id: string; entryId: string; text: string };
+  expect(note).toMatchObject({ entryId: created.id, text: "A contract note" });
+  expect((await page.request.patch(`/api/annotations/${note.id}`, { data: { text: "An edited note" } })).status()).toBe(200);
+  expect(await (await page.request.get(`/api/entries/${created.id}/annotations`)).json()).toMatchObject([{ id: note.id, text: "An edited note" }]);
+  expect((await page.request.delete(`/api/annotations/${note.id}`)).status()).toBe(204);
+  expect((await page.request.delete(`/api/annotations/${note.id}`)).status()).toBe(404);
+
+  const tags = await (await page.request.get("/api/tags")).json() as { id: string; label: string; entryCount: number }[];
+  const portable = tags.find((tag) => tag.label === "portable");
+  expect(portable?.entryCount).toBeGreaterThanOrEqual(1);
+  const ruleResponse = await page.request.post("/api/tagging-rules", { data: { rule: `domainName = "contract-${unique}.example"`, tags: ["Contract"] } });
+  expect(ruleResponse.status()).toBe(201);
+  const rule = await ruleResponse.json() as { id: string; tags: string[] };
+  expect(rule.tags).toEqual(["contract"]);
+  expect((await page.request.post("/api/tagging-rules", { data: { rule: "nonsense ===", tags: ["x"] } })).status()).toBe(400);
+  expect((await page.request.delete(`/api/tagging-rules/${rule.id}`)).status()).toBe(204);
 
   const anonymousApi = await apiRequest.newContext({ baseURL: e2eBaseUrl });
-  const denied = await anonymousApi.get("/api/config.json");
+  const denied = await anonymousApi.get("/api/entries");
   expect(denied.status()).toBe(401);
-  expect(await denied.json()).toMatchObject({ error: "access_denied", error_description: "OAuth2 authentication required", "hydra:title": "Authentication required" });
+  expect(await denied.json()).toEqual({ error: { code: "access_denied", message: "Authentication required" } });
   await anonymousApi.dispose();
+  // The session cookie does not authorize a write that a browser marks as coming from another site.
+  const crossSite = await page.request.post("/api/entries", { data: { url: `${url}-cross-site` }, headers: { "sec-fetch-site": "same-site", origin: "https://elsewhere.genisisiq.com" } });
+  expect(crossSite.status()).toBe(401);
 
-  const deleted = await page.request.delete(`/api/entries/${created.id}.json?expect=id`);
-  expect(deleted.status()).toBe(200);
-  expect(await deleted.json()).toEqual({ id: created.id });
+  expect((await page.request.delete(`/api/entries/${created.id}`)).status()).toBe(204);
+  expect((await page.request.get(`/api/entries/${created.id}`)).status()).toBe(404);
 });
 
 test("EPUB and PDF exports download as valid multilingual documents", async ({ page }, testInfo) => {
@@ -958,7 +976,7 @@ test("EPUB and PDF exports download as valid multilingual documents", async ({ p
   }
 });
 
-test("wallabag-style rules tag new and existing entries", async ({ page }, testInfo) => {
+test("tagging rules tag new and existing entries", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chrome", "Rule integration needs one browser profile");
   await signIn(page);
   const unique = Date.now();
@@ -969,8 +987,8 @@ test("wallabag-style rules tag new and existing entries", async ({ page }, testI
     content: `<article><p>${"Existing rule matching article. ".repeat(40)}</p></article>`,
   } });
   expect(existingResponse.status()).toBe(201);
-  const existingEntry = await existingResponse.json() as { id: string; tags: { label: string }[] };
-  expect(existingEntry.tags.map((tag) => tag.label)).not.toContain("automatic-e2e");
+  const existingEntry = await existingResponse.json() as { id: string; tags: string[] };
+  expect(existingEntry.tags).not.toContain("automatic-e2e");
 
   await page.goto("/entries/settings");
   const taggingForm = page.locator("form.rule-form", { has: page.getByLabel("Tagging rule", { exact: true }) });
@@ -988,8 +1006,8 @@ test("wallabag-style rules tag new and existing entries", async ({ page }, testI
   await expect(page.getByRole("navigation", { name: "Tags" }).getByRole("link", { name: /automatic-e2e/ })).toContainText("1");
   const existingAfterApply = await page.request.get(`/api/entries/${existingEntry.id}`);
   expect(existingAfterApply.status()).toBe(200);
-  const retaggedEntry = await existingAfterApply.json() as { tags: { label: string }[] };
-  expect(retaggedEntry.tags.map((tag) => tag.label)).toContain("automatic-e2e");
+  const retaggedEntry = await existingAfterApply.json() as { tags: string[] };
+  expect(retaggedEntry.tags).toContain("automatic-e2e");
 
   const response = await page.request.post("/api/entries", { data: {
     url: `https://example.com/rule-${unique}`,
@@ -997,8 +1015,8 @@ test("wallabag-style rules tag new and existing entries", async ({ page }, testI
     content: `<article><p>${"Rule matching article. ".repeat(40)}</p></article>`,
   } });
   expect(response.status()).toBe(201);
-  const entry = await response.json() as { id: string; tags: { label: string }[] };
-  expect(entry.tags.map((tag) => tag.label)).toContain("automatic-e2e");
+  const entry = await response.json() as { id: string; tags: string[] };
+  expect(entry.tags).toContain("automatic-e2e");
   expect((await page.request.delete(`/api/entries/${entry.id}`)).status()).toBe(204);
   expect((await page.request.delete(`/api/entries/${existingEntry.id}`)).status()).toBe(204);
 
@@ -1006,7 +1024,7 @@ test("wallabag-style rules tag new and existing entries", async ({ page }, testI
   await expect(page.locator(".rule-list article", { hasText: rule })).toHaveCount(0);
 });
 
-test("tagging rules can be edited and round trip through wallabag JSON", async ({ page }, testInfo) => {
+test("tagging rules can be edited and round trip through a JSON file", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chrome", "Rule portability needs one browser profile");
   await signIn(page);
   const unique = Date.now();
@@ -1034,11 +1052,11 @@ test("tagging rules can be edited and round trip through wallabag JSON", async (
   expect(exported).toContainEqual({ rule: editedRule, tags: ["portable-rule", "edited-rule"] });
   expect(exported.every((rule) => rule.id === undefined)).toBe(true);
 
-  expect((await page.request.delete(`/api/tagging-rules?id=${encodeURIComponent(created.id)}`)).status()).toBe(204);
+  expect((await page.request.delete(`/api/tagging-rules/${created.id}`)).status()).toBe(204);
   await page.reload();
   await expect(page.locator(".rule-list article", { hasText: editedRule })).toHaveCount(0);
   await page.getByLabel("Import JSON").setInputFiles({
-    name: "tagging_rules.json",
+    name: "wallaby-tagging-rules.json",
     mimeType: "application/json",
     buffer: Buffer.from(JSON.stringify([{ rule: editedRule, tags: ["portable-rule", "edited-rule"] }])),
   });
@@ -1050,7 +1068,7 @@ test("tagging rules can be edited and round trip through wallabag JSON", async (
   const importedRules = await listing.json() as { id: string; rule: string }[];
   const imported = importedRules.find((rule) => rule.rule === editedRule);
   expect(imported).toBeTruthy();
-  expect((await page.request.delete(`/api/tagging-rules?id=${encodeURIComponent(imported!.id)}`)).status()).toBe(204);
+  expect((await page.request.delete(`/api/tagging-rules/${imported!.id}`)).status()).toBe(204);
 });
 
 test("ignore-origin rules can be created, edited, and deleted", async ({ page }, testInfo) => {
@@ -1160,7 +1178,7 @@ test("bulk entry and tag actions share one ownership-checked workflow", async ({
   await expect(page.locator(".entry-list").getByRole("button", { name: "Mark unread" })).toHaveCount(entries.length);
   for (const entry of entries) {
     const response = await page.request.get(`/api/entries/${entry.id}`);
-    expect((await response.json() as { is_archived: number }).is_archived).toBe(1);
+    expect((await response.json() as { archived: boolean }).archived).toBe(true);
   }
 
   for (const title of titles) await page.getByLabel(`Select ${title}`).check();
@@ -1175,31 +1193,10 @@ test("bulk entry and tag actions share one ownership-checked workflow", async ({
   await expect(page.locator(".entry-list").getByRole("link", { name: `#bulk-${unique}`, exact: true })).toHaveCount(entries.length);
   for (const entry of entries) {
     const response = await page.request.get(`/api/entries/${entry.id}`);
-    const body = await response.json() as { tags: { label: string }[] };
-    expect(body.tags.map((tag) => tag.label)).toContain(`bulk-${unique}`);
+    const body = await response.json() as { tags: string[] };
+    expect(body.tags).toContain(`bulk-${unique}`);
   }
-
-  const compatibilityList = entries.map((entry) => ({ url: entry.url, tags: `compat-${unique}` }));
-  const compatibilityAdd = await page.request.post(`/api/entries/tags/lists.json?list=${encodeURIComponent(JSON.stringify(compatibilityList))}`);
-  expect(compatibilityAdd.status()).toBe(200);
-  expect(await compatibilityAdd.json()).toHaveLength(2);
-  const compatibilityRemove = await page.request.delete(`/api/entries/tags/list.json?list=${encodeURIComponent(JSON.stringify(compatibilityList))}`);
-  expect(compatibilityRemove.status()).toBe(200);
-
-  const starResponse = await page.request.post("/api/entries/bulk", { data: { ids: entries.map((entry) => entry.id), action: "toggle-star" } });
-  expect(starResponse.status()).toBe(200);
-  expect(await starResponse.json()).toMatchObject({ action: "toggle-star", processed: 2 });
-  const removeResponse = await page.request.post("/api/entries/bulk", { data: { ids: entries.map((entry) => entry.id), action: "remove-tags", tags: [`bulk-${unique}`] } });
-  expect(removeResponse.status()).toBe(200);
-  const deleteResponse = await page.request.post("/api/entries/bulk", { data: { ids: [entries[0].id], action: "delete" } });
-  expect(deleteResponse.status()).toBe(200);
-  expect(await deleteResponse.json()).toMatchObject({ action: "delete", processed: 1 });
-  const compatibilityDelete = await page.request.delete(`/api/entries/list.json?urls=${encodeURIComponent(JSON.stringify([{ url: entries[1].url }, { url: "https://missing.example/not-saved" }]))}`);
-  expect(compatibilityDelete.status()).toBe(200);
-  expect(await compatibilityDelete.json()).toEqual([
-    { url: entries[1].url, entry: true },
-    { url: "https://missing.example/not-saved", entry: false },
-  ]);
+  for (const entry of entries) expect((await page.request.delete(`/api/entries/${entry.id}`)).status()).toBe(204);
 });
 
 test("destructive entry actions require inline confirmation", async ({ page }, testInfo) => {
@@ -1254,7 +1251,7 @@ test("destructive entry actions require inline confirmation", async ({ page }, t
   }
 });
 
-test("advanced library and API filters preserve wallabag semantics", async ({ page }, testInfo) => {
+test("advanced filters select the same entries in the library, exports, and the API", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chrome", "Filter matrix needs one browser profile");
   await signIn(page);
   const unique = Date.now();
@@ -1269,12 +1266,12 @@ test("advanced library and API filters preserve wallabag semantics", async ({ pa
       content: `<html lang="${language}"><body><article><h1>${title}</h1><p>${"filterword ".repeat(words)}</p></article></body></html>`,
     } });
     expect(response.status()).toBe(201);
-    return response.json() as Promise<{ id: string; language: string | null; reading_time: number }>;
+    return response.json() as Promise<{ id: string; language: string | null; readingTime: number }>;
   };
   const longEntry = await save(longTitle, "fr", 650, [`filter-a-${unique}`, `filter-b-${unique}`]);
   const shortEntry = await save(shortTitle, "en", 40, [`filter-a-${unique}`]);
   expect(longEntry.language).toBe("fr");
-  expect(longEntry.reading_time).toBeGreaterThanOrEqual(3);
+  expect(longEntry.readingTime).toBeGreaterThanOrEqual(3);
 
   await page.goto("/entries?view=all");
   await page.getByText("Advanced filters", { exact: false }).click();
@@ -1293,15 +1290,16 @@ test("advanced library and API filters preserve wallabag semantics", async ({ pa
   expect(exportHref).toContain("language=fr");
   const filteredExportResponse = await page.request.get(exportHref!);
   expect(filteredExportResponse.status()).toBe(200);
-  const filteredExport = await filteredExportResponse.json() as { id: string }[];
-  expect(filteredExport.map(({ id }) => id)).toEqual([longEntry.id]);
+  const filteredExport = await filteredExportResponse.json() as { entries: { id: string }[] };
+  expect(filteredExport.entries.map(({ id }) => id)).toEqual([longEntry.id]);
 
-  const apiResponse = await page.request.get(`/api/entries?domain_name=${domain}&tags=filter-a-${unique},filter-b-${unique}&detail=metadata`);
+  // The API applies the library's own filters, so the same query selects the same entries.
+  const apiResponse = await page.request.get(`/api/entries?domain=${domain}&minRead=3&language=fr`);
   expect(apiResponse.status()).toBe(200);
-  const apiBody = await apiResponse.json() as { total: number; _embedded: { items: { id: string; content: string | null }[] } };
-  expect(apiBody.total).toBe(1);
-  expect(apiBody._embedded.items[0].id).toBe(longEntry.id);
-  expect(apiBody._embedded.items[0].content).toBeNull();
+  const apiBody = await apiResponse.json() as { total: number; items: { id: string }[] };
+  expect(apiBody).toMatchObject({ total: 1, items: [{ id: longEntry.id }] });
+  const tagged = await (await page.request.get(`/api/entries?domain=${domain}&tag=filter-b-${unique}`)).json() as { items: { id: string }[] };
+  expect(tagged.items.map(({ id }) => id)).toEqual([longEntry.id]);
 
   for (const entry of [longEntry, shortEntry]) expect((await page.request.delete(`/api/entries/${entry.id}`)).status()).toBe(204);
 });
@@ -1309,9 +1307,6 @@ test("advanced library and API filters preserve wallabag semantics", async ({ pa
 test("reader and list presentation follow persisted preferences", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chrome", "Computed reader styles need one desktop profile");
   await signIn(page);
-  const originalResponse = await page.request.get("/api/config");
-  expect(originalResponse.status()).toBe(200);
-  const original = await originalResponse.json() as Record<string, unknown>;
   const unique = Date.now();
   const title = `Preference styled entry ${unique}`;
   const createResponse = await page.request.post("/api/entries", { data: {
@@ -1322,7 +1317,7 @@ test("reader and list presentation follow persisted preferences", async ({ page 
   expect(createResponse.status()).toBe(201);
   const entry = await createResponse.json() as { id: string };
 
-  try {
+  try { await preservingPreferences(async () => {
     await page.goto("/entries/settings");
     await page.getByLabel("Reader typeface").selectOption("serif");
     await page.getByLabel("Text size").fill("1.35");
@@ -1348,25 +1343,12 @@ test("reader and list presentation follow persisted preferences", async ({ page 
     expect(computed.lineHeight).toBe("43.2px");
     expect(computed.letterSpacing).toBe("0.03px");
     expect(computed.width).toBeLessThanOrEqual(621);
-  } finally {
-    await page.request.patch("/api/config", { data: {
-      items_per_page: original.items_per_page,
-      language: original.language,
-      reading_speed: original.reading_speed,
-      action_mark_as_read: original.action_mark_as_read,
-      list_mode: original.list_mode,
-      display_thumbnails: original.display_thumbnails,
-      font: original.font,
-      fontsize: original.fontsize,
-      line_height: original.line_height,
-      max_width: original.max_width,
-      custom_css: original.custom_css,
-    } });
+  }); } finally {
     await page.request.delete(`/api/entries/${entry.id}`);
   }
 });
 
-test("entry titles and tags can be edited, merged, and managed through nested APIs", async ({ page }, testInfo) => {
+test("entry titles and tags can be edited, merged, and managed through the API", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chrome", "Tag management needs one browser profile");
   await signIn(page);
   const unique = Date.now();
@@ -1394,15 +1376,13 @@ test("entry titles and tags can be edited, merged, and managed through nested AP
     await page.locator(".article-title-row").getByRole("button", { name: "Save" }).click();
     await expect(page.getByRole("heading", { name: editedTitle, level: 1 })).toBeVisible();
 
-    const addTagResponse = await page.request.post(`/api/entries/${entries[0].id}/tags.json`, { form: { tags: apiTag } });
-    expect(addTagResponse.status()).toBe(200);
-    const added = await addTagResponse.json() as { tags: { id: string; label: string }[] };
-    const nestedTag = added.tags.find((tag) => tag.label === apiTag);
-    expect(nestedTag).toBeTruthy();
-    const listTagResponse = await page.request.get(`/api/entries/${entries[0].id}/tags.json`);
-    expect((await listTagResponse.json() as { label: string }[]).map((tag) => tag.label)).toContain(apiTag);
-    const removeTagResponse = await page.request.delete(`/api/entries/${entries[0].id}/tags/${nestedTag!.id}.json`);
-    expect(removeTagResponse.status()).toBe(200);
+    // PATCH replaces the tag set; the edited title from the reader is kept.
+    const tagged = await page.request.patch(`/api/entries/${entries[0].id}`, { data: { tags: [sourceTag, apiTag] } });
+    expect(await tagged.json()).toMatchObject({ title: editedTitle, tags: [apiTag, sourceTag].sort() });
+    const apiTagRecord = (await (await page.request.get("/api/tags")).json() as { id: string; label: string; entryCount: number }[]).find((tag) => tag.label === apiTag);
+    expect(apiTagRecord?.entryCount).toBe(1);
+    expect((await page.request.delete(`/api/tags/${apiTagRecord!.id}`)).status()).toBe(204);
+    expect(await (await page.request.get(`/api/entries/${entries[0].id}`)).json()).toMatchObject({ tags: [sourceTag] });
 
     await page.goto("/entries/settings");
     const sourceInput = page.getByLabel(`Rename tag ${sourceTag}`);
@@ -1417,7 +1397,7 @@ test("entry titles and tags can be edited, merged, and managed through nested AP
     await expect(page.getByLabel(`Rename tag ${targetTag}`)).toHaveCount(0);
   } finally {
     for (const entry of entries) await page.request.delete(`/api/entries/${entry.id}`);
-    for (const label of [sourceTag, targetTag, apiTag]) await page.request.delete(`/api/tags?label=${encodeURIComponent(label)}`);
+    await deleteTags(page, [sourceTag, targetTag, apiTag]);
   }
 });
 
@@ -1520,11 +1500,11 @@ test("library search ranks matches, highlights them, and agrees with the export"
 
     await page.goto(`/entries?view=all&q=${token}`);
     const exportHref = await page.getByRole("link", { name: "Export results" }).getAttribute("href");
-    const exported = await (await page.request.get(exportHref!)).json() as { title: string }[];
-    expect(exported.map(({ title }) => title).sort()).toEqual([bodied, tagged, titled].sort());
+    const exported = await (await page.request.get(exportHref!)).json() as { entries: { title: string }[] };
+    expect(exported.entries.map(({ title }) => title).sort()).toEqual([bodied, tagged, titled].sort());
   } finally {
     for (const entry of entries) await page.request.delete(`/api/entries/${entry.id}`);
-    await page.request.delete(`/api/tags?label=${encodeURIComponent(token)}`);
+    await deleteTags(page, [token]);
   }
 });
 
@@ -1566,7 +1546,7 @@ test("ranked search applies library filters before its candidate limit", async (
       await expect(page.getByLabel("Sort entries")).toHaveValue("relevance");
       const exportHref = await page.getByRole("link", { name: "Export results" }).getAttribute("href");
       const exported = await page.request.get(exportHref!);
-      expect(await exported.json()).toMatchObject([{ id: matching.id }]);
+      expect(await exported.json()).toMatchObject({ entries: [{ id: matching.id }] });
       await page.getByRole("link", { name: "Read a random entry" }).click();
       await expect(page).toHaveURL(new RegExp(`/entries/${matching.id}$`));
     }
@@ -1579,21 +1559,19 @@ test("ranked search applies library filters before its candidate limit", async (
 test("private feeds support tag pagination, limits, and RSS", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chrome", "Feed configuration needs one browser profile");
   await signIn(page);
-  const configResponse = await page.request.get("/api/config");
-  const original = await configResponse.json() as { feed_token: string | null; feed_limit: number };
-  let token = original.feed_token;
-  let createdToken = false;
+  const prisma = new PrismaClient();
+  let token = (await prisma.userPreference.findFirst({ where: { user: { username: "test-reader" } }, select: { feedToken: true } }))?.feedToken ?? null;
+  await prisma.$disconnect();
   const unique = Date.now();
   const tag = `feed-${unique}`;
   const entries: { id: string; title: string }[] = [];
-  try {
+  try { await preservingPreferences(async () => {
     await page.goto("/entries/settings");
     const feedSection = page.locator(".settings-section", { has: page.getByRole("heading", { name: "Private feed" }) });
     if (!token) {
       await feedSection.getByRole("button", { name: "Create token" }).click();
       const path = await page.locator(".feed-code").textContent();
       token = path?.split("/")[3] ?? null;
-      createdToken = true;
     }
     expect(token).toBeTruthy();
     await feedSection.getByLabel("Entries per feed page").fill("1");
@@ -1628,15 +1606,10 @@ test("private feeds support tag pagination, limits, and RSS", async ({ page }, t
     const numericBody = await numericTag.text();
     expect(numericBody).toContain(`${numericTagPath}" rel="first" />`);
     expect(numericBody).toContain(`${numericTagPath}/2" rel="next" />`);
-  } finally {
-    await page.request.patch("/api/config", { data: { feed_limit: original.feed_limit } });
+  }); } finally {
+    // Preferences, including a feed token this test created, are restored by preservingPreferences.
     for (const entry of entries) await page.request.delete(`/api/entries/${entry.id}`);
-    await page.request.delete(`/api/tags?label=${encodeURIComponent(tag)}`);
-    await page.request.delete(`/api/tags?label=${unique}`);
-    if (createdToken) {
-      await page.goto("/entries/settings");
-      await page.getByRole("button", { name: "Revoke", exact: true }).click();
-      await expect(page.getByText("No feed token has been created.")).toBeVisible();
-    }
+    await deleteTags(page, [tag, String(unique)]);
   }
 });
+
