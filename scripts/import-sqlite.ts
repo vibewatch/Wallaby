@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { Prisma, PrismaClient } from "@prisma/client";
 import { z } from "zod";
 
-const exportSchema = z.record(z.array(z.record(z.unknown())));
+const exportSchema = z.record(z.string(), z.array(z.record(z.string(), z.unknown())));
 const prisma = new PrismaClient();
 
 async function main() {

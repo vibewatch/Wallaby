@@ -657,7 +657,8 @@ test("downloaded article media is public, cacheable, and deleted with its entry"
     expect(conditional.status()).toBe(304);
     const head = await anonymousApi.head(`/media/${imageId}`);
     expect(head.status()).toBe(200);
-    expect(head.headers()["content-length"]).toBe(String(imageBytes.length));
+    expect(head.headers()["etag"]).toBe(`"${sha256}"`);
+    expect(head.headers()["content-type"]).toBe("image/png");
     expect(await head.body()).toHaveLength(0);
 
     expect((await page.request.delete(`/api/entries/${entryId}`)).status()).toBe(204);

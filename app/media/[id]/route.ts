@@ -12,11 +12,11 @@ export async function GET(request: Request, { params }: MediaRouteContext) {
   if (!image) return new Response("Not found", { status: 404 });
   const etag = `"${image.sha256}"`;
   if (request.headers.get("if-none-match") === etag) {
-    return new Response(null, { status: 304, headers: mediaHeaders(image.contentType, image.byteSize, etag) });
+    return new Response(null, { status: 304, headers: mediaHeaders(image.contentType, etag) });
   }
   try {
     const bytes = await readEntryImage(image.relativePath);
-    return new Response(new Uint8Array(bytes), { status: 200, headers: mediaHeaders(image.contentType, bytes.length, etag) });
+    return new Response(new Uint8Array(bytes), { status: 200, headers: mediaHeaders(image.contentType, etag) });
   } catch {
     return new Response("Not found", { status: 404 });
   }
@@ -27,10 +27,10 @@ export async function HEAD(request: Request, context: MediaRouteContext) {
   return new Response(null, { status: response.status, headers: response.headers });
 }
 
-function mediaHeaders(contentType: string, length: number, etag: string): HeadersInit {
+// Next.js sets Content-Length itself and drops one supplied by a route.
+function mediaHeaders(contentType: string, etag: string): HeadersInit {
   return {
     "cache-control": "public, max-age=31536000, immutable",
-    "content-length": String(length),
     "content-security-policy": "default-src 'none'; sandbox",
     "content-type": contentType,
     etag,
