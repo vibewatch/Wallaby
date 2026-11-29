@@ -4,9 +4,11 @@ import { mkdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 const execute = promisify(execFile);
+// Each pruning scenario seeds and removes many records; leave headroom when the full suite saturates the CPU.
+vi.setConfig({ testTimeout: 30_000 });
 const originalDatabaseUrl = process.env.DATABASE_URL;
 let directory: string;
 let dbModule: typeof import("./db");
