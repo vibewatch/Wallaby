@@ -374,7 +374,6 @@ test("mobile utility navigation reaches account, portability, and administration
     await followMobileUtilityLink(page, "Import & export");
     await expect(page.getByRole("heading", { name: "Import & export", level: 1 })).toBeVisible();
     await expect(page.getByRole("button", { name: "Import entries" })).toBeVisible();
-    await expect(page.getByLabel("Source").getByRole("option", { name: "Readability JSON" })).toHaveCount(1);
     await expect(page.getByLabel("Source").getByRole("option", { name: "Shaarli bookmarks HTML" })).toHaveCount(1);
     await expect(page.getByLabel("Source").getByRole("option", { name: "Elcurator JSON" })).toHaveCount(1);
     await expectNoHorizontalOverflow(page);

@@ -3,7 +3,7 @@ import { JSDOM } from "jsdom";
 import { escapeHtml, parseTags, stripHtml } from "@/lib/text";
 
 /** Every import format, by the name the import page and the CLI both use. */
-export const importSources = ["auto", "wallaby", "wallabag", "pocket", "instapaper", "readability", "shaarli", "browser", "pinboard", "omnivore", "elcurator"] as const;
+export const importSources = ["auto", "wallaby", "wallabag", "pocket", "instapaper", "shaarli", "browser", "pinboard", "omnivore", "elcurator"] as const;
 export type ImportSource = (typeof importSources)[number];
 
 export type NormalizedImportEntry = {
@@ -36,7 +36,7 @@ export function parseImport(source: ImportSource, filename: string, input: strin
   const resolvedSource = resolveImportSource(source, filename, input);
   const records = resolvedSource === "browser" || resolvedSource === "shaarli" || (resolvedSource === "pocket" && isHtmlInput(filename, input))
     ? parseBookmarkHtml(input, resolvedSource === "pocket")
-    : resolvedSource === "wallaby" || resolvedSource === "wallabag" || resolvedSource === "pinboard" || resolvedSource === "omnivore" || resolvedSource === "readability" || resolvedSource === "elcurator"
+    : resolvedSource === "wallaby" || resolvedSource === "wallabag" || resolvedSource === "pinboard" || resolvedSource === "omnivore" || resolvedSource === "elcurator"
       ? parseJsonRecords(input)
       : parseCsv(input);
   const entries = records.map((record) => normalizeRecord(record, resolvedSource)).filter((entry): entry is NormalizedImportEntry => Boolean(entry));
@@ -49,7 +49,6 @@ function detectSource(filename: string, input: string): Exclude<ImportSource, "a
   const lower = filename.toLowerCase();
   const trimmed = input.trimStart();
   if (lower.includes("shaarli") || /shaarli export of all bookmarks/i.test(trimmed)) return "shaarli";
-  if (lower.includes("readability")) return "readability";
   if (lower.includes("elcurator")) return "elcurator";
   if (isHtmlInput(filename, input)) {
     return lower.includes("pocket") || /<a\b[^>]*\btime_added\s*=|<title[^>]*>\s*pocket\b/i.test(input) ? "pocket" : "browser";
@@ -65,7 +64,6 @@ function detectJsonSource(input: string): Exclude<ImportSource, "auto"> {
   try {
     const parsed = JSON.parse(input) as unknown;
     if (isRecord(parsed) && parsed.format === "wallaby" && Array.isArray(parsed.entries)) return "wallaby";
-    if (isRecord(parsed) && Array.isArray(parsed.bookmarks) && parsed.bookmarks.some((item) => isRecord(item) && typeof item.article__url === "string")) return "readability";
     const first = Array.isArray(parsed) ? parsed.find(isRecord) : null;
     if (first && "is_saved" in first && "created_at" in first) return "elcurator";
   } catch {
@@ -134,12 +132,12 @@ export function parseCsv(input: string): Record<string, string>[] {
 }
 
 function normalizeRecord(record: Record<string, unknown>, source: ImportSource): NormalizedImportEntry | null {
-  const rawUrl = firstString(record, ["url", "given_url", "resolved_url", "originalArticleUrl", "original_url", "article__url", "href", "URL"]);
+  const rawUrl = firstString(record, ["url", "given_url", "resolved_url", "originalArticleUrl", "original_url", "href", "URL"]);
   if (!rawUrl) return null;
   let url: string;
   try { url = new URL(rawUrl.match(/^https?:\/\//i) ? rawUrl : `https://${rawUrl}`).toString(); }
   catch { return null; }
-  const title = firstString(record, ["title", "resolved_title", "article__title", "description", "name", "Title"]);
+  const title = firstString(record, ["title", "resolved_title", "description", "name", "Title"]);
   const content = firstString(record, ["content", "html", "articleContent", "selection"]);
   const rawTags = record.tags ?? record.labels ?? record.tag_list ?? record.Tags;
   const tags = normalizeTags(rawTags);

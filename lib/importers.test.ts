@@ -62,24 +62,6 @@ describe("portable library importers", () => {
     expect(entries[0]).toMatchObject({ title: "Bookmark", tags: ["reference", "web"] });
   });
 
-  it("normalizes an upstream-shaped Readability bookmark export", () => {
-    const entries = parseImport("readability", "readability.json", JSON.stringify({ bookmarks: [{
-      article__url: "https://example.com/readability",
-      article__title: "A Readability story",
-      archive: true,
-      favorite: false,
-      date_added: "2016-08-25T12:05:00",
-    }] }));
-
-    expect(entries[0]).toMatchObject({
-      url: "https://example.com/readability",
-      title: "A Readability story",
-      archived: true,
-      starred: false,
-    });
-    expect(entries[0].createdAt?.getFullYear()).toBe(2016);
-  });
-
   it("preserves Shaarli tags and timestamps from its bookmark HTML", () => {
     const input = '<!DOCTYPE NETSCAPE-Bookmark-file-1><h1>Shaarli export of all bookmarks</h1><a href="https://example.com/shaarli" add_date="1686813518" tags="firefoxos,reference">Saved link</a>';
     const entries = parseImport("auto", "bookmarks.html", input);

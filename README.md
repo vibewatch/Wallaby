@@ -76,7 +76,7 @@ npm run images:cleanup -- --dry-run
 npm run maintenance:prune -- --dry-run
 ```
 
-Importer names match the import page: `auto`, `wallaby`, `wallabag`, `pocket`, `instapaper`, `readability`, `shaarli`, `browser`, `pinboard`, `omnivore`, and `elcurator`. Add `--mark-as-read` to archive everything imported, `--no-fetch` to keep only the content in the file, and `--queue-only` to leave the job for a worker. Exports refuse to overwrite a file unless `--force` is given. Duplicate cleanup keeps the oldest entry and merges status, tags, and annotations into it. `maintenance:prune` removes expired sign-in, two-factor, reset, and API credentials, stale throttle counters, and the item payloads of imports finished more than 30 days ago; a continuous worker runs it hourly.
+Importer names match the import page: `auto`, `wallaby`, `wallabag`, `pocket`, `instapaper`, `shaarli`, `browser`, `pinboard`, `omnivore`, and `elcurator`. Add `--mark-as-read` to archive everything imported, `--no-fetch` to keep only the content in the file, and `--queue-only` to leave the job for a worker. Exports refuse to overwrite a file unless `--force` is given. Duplicate cleanup keeps the oldest entry and merges status, tags, and annotations into it. `maintenance:prune` removes expired sign-in, two-factor, reset, and API credentials, stale throttle counters, and the item payloads of imports finished more than 30 days ago; a continuous worker runs it hourly.
 
 Local image copies are enabled under **Administration**. Point `WALLABY_MEDIA_DIR` at a persistent writable volume first. Images are re-encoded, held to instance quotas, and served from `/media/:id`; EPUB exports include them.
 
