@@ -101,6 +101,7 @@ export default async function EntryPage({ params, searchParams }: PageProps) {
             </div>
             {entry.shareToken ? <p className="share-notice"><Share2 size={14} /> Public link: <Link href={`/share/${entry.shareToken}`}>/share/{entry.shareToken.slice(0, 9)}…</Link></p> : null}
             {alreadySaved ? <p className="saved-notice" role="status">This article was already in your library — saved {entry.createdAt.toLocaleDateString("en", { dateStyle: "long" })}.</p> : null}
+            {entry.snapshotUrl ? <p className="snapshot-notice">The site would not serve this page to Wallaby, so it was saved from the Internet Archive&apos;s copy{entry.snapshotAt ? ` of ${entry.snapshotAt.toLocaleDateString("en", { dateStyle: "long" })}` : ""}. <a href={entry.snapshotUrl} target="_blank" rel="noopener noreferrer">View the snapshot</a></p> : null}
             {entry.isNotParsed ? <p className="extraction-warning">Wallaby could not isolate the full article. You can refetch it or open the original page.</p> : null}
           </header>
           {entry.previewPicture ? <div className="reader-hero" style={{ backgroundImage: cssUrl(entry.previewPicture) }} /> : null}

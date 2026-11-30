@@ -14,6 +14,9 @@
 #   WALLABY_BROWSER_RENDER  - Render still-challenged pages in headless
 #                             Chromium. Requires the image to be built with
 #                             --build-arg INSTALL_CHROMIUM=true (see below).
+#   WALLABY_ARCHIVE_FALLBACK - Read pages a site refuses or no longer has from
+#                             the Internet Archive (default "true"; "false"
+#                             sends nothing to the archive)
 #   SITE_CREDENTIALS_KEY, TWO_FACTOR_* - see .env.example
 #
 # PostgreSQL: docker build --build-arg DATABASE_PROVIDER=postgresql -t wallaby .

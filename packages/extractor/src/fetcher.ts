@@ -18,6 +18,13 @@ export interface HttpFetcherOptions {
   // When true, a still-challenged GET is finally rendered in a headless browser.
   // Requires the optional `playwright` dependency. Defaults to off.
   browserRender?: boolean;
+  // When true, a page the origin refuses, has removed, or cannot serve is read
+  // from its latest Internet Archive snapshot instead. Defaults to off.
+  archiveFallback?: boolean;
+  // Least time between two archive lookups from this process, in milliseconds (default 1000).
+  archiveSpacingMs?: number;
+  // Overrides "now" for the archive snapshot timestamp; for tests.
+  now?: () => Date;
   // Attempts after a transient network failure (default 1); 0 disables retrying.
   transientRetries?: number;
   // Pause before a retry, in milliseconds (default 750).
@@ -47,15 +54,73 @@ const defaultReferer = "http://www.google.co.uk/url?sa=t&source=web&cd=1";
 
 const transientCodes = new Set(["ECONNRESET", "EPIPE", "ETIMEDOUT", "EAI_AGAIN", "UND_ERR_SOCKET", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT"]);
 
-/** A failure worth one more attempt: a timeout or a connection-level error, found anywhere in the cause chain. */
-function isTransientNetworkError(error: unknown): boolean {
+// The origin is gone or cannot serve the page: its domain no longer resolves, nothing answers, or
+// its certificate is broken. The archive's copy, fetched from the archive over valid TLS, may still exist.
+const unreachableCodes = new Set([
+  ...transientCodes,
+  "ENOTFOUND", "ECONNREFUSED", "EHOSTUNREACH", "ENETUNREACH",
+  "CERT_HAS_EXPIRED", "ERR_TLS_CERT_ALTNAME_INVALID", "UNABLE_TO_VERIFY_LEAF_SIGNATURE", "DEPTH_ZERO_SELF_SIGNED_CERT", "SELF_SIGNED_CERT_IN_CHAIN",
+]);
+
+/**
+ * Statuses that mean the origin cannot serve the page: it was removed (404, 410), or the server or the
+ * proxy in front of it is failing (500, 502, 504, and Cloudflare's 520–530 origin errors). 503 is a
+ * challenge status, handled with the refusals.
+ */
+const UNSERVED_STATUSES = new Set([404, 410, 500, 502, 504, 520, 521, 522, 523, 524, 525, 526, 530]);
+
+const ARCHIVE_HOST = "web.archive.org";
+
+/**
+ * The archive is a shared, rate-limited public service, and an import can fail over thousands of
+ * links at once. Lookups from this process start at most once per spacing interval, and after the
+ * archive answers 429 none are made until its Retry-After (or a minute) has passed.
+ */
+const archiveGate = { queue: Promise.resolve(), nextStart: 0, pausedUntil: 0 };
+
+async function waitForArchiveTurn(spacingMs: number): Promise<boolean> {
+  const turn = archiveGate.queue.then(async () => {
+    const wait = archiveGate.nextStart - Date.now();
+    if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+    archiveGate.nextStart = Date.now() + spacingMs;
+  });
+  archiveGate.queue = turn.catch(() => undefined);
+  await turn;
+  return Date.now() >= archiveGate.pausedUntil;
+}
+
+function pauseArchive(retryAfter: string | undefined): void {
+  const seconds = Number(retryAfter);
+  const until = Number.isFinite(seconds) && seconds > 0 ? Date.now() + Math.min(seconds, 3_600) * 1_000 : Date.parse(retryAfter ?? "");
+  archiveGate.pausedUntil = Number.isFinite(until) && until > Date.now() ? Math.min(until, Date.now() + 3_600_000) : Date.now() + 60_000;
+}
+
+/** Forgets archive pacing between tests. */
+export function resetArchiveGate(): void {
+  archiveGate.queue = Promise.resolve();
+  archiveGate.nextStart = 0;
+  archiveGate.pausedUntil = 0;
+}
+
+/** Finds a timeout or one of `codes` anywhere in the cause chain. */
+function hasNetworkCode(error: unknown, codes: Set<string>, timeouts = true): boolean {
   for (let current: unknown = error, depth = 0; current && depth < 5; depth += 1) {
     if (typeof current !== "object") return false;
     const { name, code, cause } = current as { name?: string; code?: string; cause?: unknown };
-    if (name === "TimeoutError" || (code && transientCodes.has(code))) return true;
+    if ((timeouts && name === "TimeoutError") || (code && codes.has(code))) return true;
     current = cause;
   }
   return false;
+}
+
+/** A failure worth one more attempt: a timeout or a connection-level error, found anywhere in the cause chain. */
+function isTransientNetworkError(error: unknown): boolean {
+  return hasNetworkCode(error, transientCodes);
+}
+
+/** A body the server compressed incorrectly, such as gzip followed by trailing text, which browsers tolerate. */
+function isDecompressionError(error: unknown): boolean {
+  return hasNetworkCode(error, new Set(["Z_DATA_ERROR", "Z_BUF_ERROR", "ERR_BROTLI_DECOMPRESSION_FAILED"]), false);
 }
 
 export class HttpFetcher implements Fetcher {
@@ -69,42 +134,55 @@ export class HttpFetcher implements Fetcher {
     const cleanUrl = this.cleanupUrl(url);
     const baseHeaders = lowerCaseKeys(headers);
 
-    // The bot-challenge fallback chain only applies to plain GET article
-    // fetches. Login POSTs and any request carrying an explicit body/cookies or
-    // a caller-provided user-agent go straight through unchanged.
+    // The fallback chain only applies to plain GET article fetches. Login POSTs and any request
+    // carrying a body, cookies, or credentials go straight through unchanged.
     const method = request.method ?? "GET";
     const hasCredentials = Boolean(request.cookies?.length || cookieJar.getCookieStringSync(cleanUrl.toString()) || baseHeaders.cookie || baseHeaders.authorization);
-    const eligibleForChain = method === "GET" && !request.body && !hasCredentials && !baseHeaders["user-agent"] && (this.options.botProfiles || this.options.browserRender);
-    if (!eligibleForChain) {
+    const plainGet = method === "GET" && !request.body && !hasCredentials;
+    // A site config that names its own user-agent keeps it, so no other identity is tried; the archive
+    // is still asked, with none of the site's headers.
+    const chain = {
+      rotate: plainGet && !baseHeaders["user-agent"] && Boolean(this.options.botProfiles || this.options.browserRender),
+      archive: plainGet && Boolean(this.options.archiveFallback),
+    };
+    if (!chain.rotate && !chain.archive) {
       return this.request(cleanUrl, baseHeaders, request, 0, cookieJar, 0);
     }
 
-    return this.fetchWithChain(cleanUrl, baseHeaders, request, cookieJar);
+    return this.fetchWithChain(cleanUrl, baseHeaders, request, cookieJar, chain);
   }
 
-  // origin -> rotating search-bot/browser profiles -> headless browser render.
-  private async fetchWithChain(url: URL, baseHeaders: HeadersRecord, request: FetchRequestOptions, cookieJar: CookieJar): Promise<FetchResult> {
+  // origin -> rotating search-bot/browser profiles -> headless browser render -> archived copy.
+  private async fetchWithChain(url: URL, baseHeaders: HeadersRecord, request: FetchRequestOptions, cookieJar: CookieJar, chain: { rotate: boolean; archive: boolean }): Promise<FetchResult> {
     const attempts: HeadersRecord[] = [baseHeaders];
-    if (this.options.botProfiles) {
+    if (chain.rotate && this.options.botProfiles) {
       for (const profile of SEARCH_BOT_PROFILES) attempts.push({ ...baseHeaders, ...lowerCaseKeys(profile.headers) });
     }
 
     let firstChallenge: unknown = null;
+    let refusal: FetchResult | null = null;
     for (const headers of attempts) {
       try {
         const result = await this.request(url, headers, request, 0, cookieJar, 0);
         if (this.isChallengeResult(result)) {
           firstChallenge ??= new FetchHttpError(result.status || 403, url.toString());
+          refusal ??= result;
           continue;
         }
+        // Another identity cannot bring back a removed page or a failing server, but the archive may have kept it.
+        if (chain.archive && UNSERVED_STATUSES.has(result.status)) return (await this.fromArchive(url)) ?? result;
         return result;
       } catch (error) {
-        if (!isBotChallenge(error)) throw error; // genuine 404, SSRF, timeout, etc.
+        if (chain.archive && hasNetworkCode(error, unreachableCodes)) {
+          const archived = await this.fromArchive(url);
+          if (archived) return archived;
+        }
+        if (!isBotChallenge(error)) throw error; // genuine SSRF rejection, timeout, network failure, etc.
         firstChallenge ??= error;
       }
     }
 
-    if (this.options.browserRender) {
+    if (chain.rotate && this.options.browserRender) {
       const render = this.options.render ?? renderViaBrowser;
       const { status, html } = await render(url, this.options.requestTimeoutMs);
       if (status < 400 && !looksLikeBotChallenge(html, status)) {
@@ -120,7 +198,48 @@ export class HttpFetcher implements Fetcher {
       firstChallenge ??= new FetchHttpError(status || 403, url.toString());
     }
 
+    if (chain.archive) {
+      const archived = await this.fromArchive(url);
+      if (archived) return archived;
+    }
+
+    // Without the identity chain, the site's own refusal is the answer, as it is with no fallback at all.
+    if (!chain.rotate && refusal) return refusal;
     throw firstChallenge ?? new Error(`All fetch strategies failed for ${url.toString()}`);
+  }
+
+  /**
+   * The page as the Internet Archive most recently captured it, or null when it has no usable
+   * capture. The `id_` form returns the captured HTML unchanged, without the archive's toolbar, so
+   * the page keeps its own URL and the site's extraction rules still apply. Only the page address
+   * is sent: none of the site's headers or cookies.
+   */
+  private async fromArchive(url: URL): Promise<FetchResult | null> {
+    if (Date.now() < archiveGate.pausedUntil || !(await waitForArchiveTurn(this.options.archiveSpacingMs ?? 1_000))) return null;
+    const stamp = (this.options.now?.() ?? new Date()).toISOString().replace(/\D/g, "").slice(0, 14);
+    let result: FetchResult;
+    try {
+      result = await this.request(new URL(`https://${ARCHIVE_HOST}/web/${stamp}id_/${url.toString()}`), {}, { method: "GET" }, 0, new CookieJar(), 0);
+    } catch {
+      return null;
+    }
+    if (result.status === 429) {
+      pauseArchive(result.headers["retry-after"]);
+      return null;
+    }
+    const snapshot = new URL(result.url);
+    if (snapshot.hostname !== ARCHIVE_HOST || result.status >= 300 || this.isChallengeResult(result)) return null;
+    // A capture of a redirect to the site's home page is not the article.
+    const captured = /^\/web\/(\d{14})id_\/(.+)$/.exec(snapshot.pathname + snapshot.search);
+    if (!captured) return null;
+    const capturedUrl = URL.canParse(captured[2]) ? new URL(captured[2]) : null;
+    if (!capturedUrl || (capturedUrl.pathname.replace(/\/+$/, "") === "" && url.pathname.replace(/\/+$/, "") !== "")) return null;
+    return {
+      ...result,
+      url: url.toString(),
+      setCookies: undefined,
+      archive: { url: snapshot.toString(), capturedAt: archiveTimestamp(captured[1]) },
+    };
   }
 
   private isChallengeResult(result: FetchResult): boolean {
@@ -234,7 +353,18 @@ export class HttpFetcher implements Fetcher {
     const chunks: Uint8Array[] = [];
     let size = 0;
     while (true) {
-      const { done, value } = await reader.read();
+      let read: ReadableStreamReadResult<Uint8Array>;
+      try {
+        read = await reader.read();
+      } catch (error) {
+        // Some servers append text after a gzip stream; browsers ignore it, but the decoder rejects the
+        // whole body. Asking once for an uncompressed response gets the same page.
+        if (isDecompressionError(error) && headers["accept-encoding"] !== "identity" && request.method !== "POST") {
+          return this.request(url, { ...headers, "accept-encoding": "identity" }, request, redirects, cookieJar, metaRefreshes);
+        }
+        throw error;
+      }
+      const { done, value } = read;
       if (done) break;
       size += value.byteLength;
       if (size > this.options.maxResponseBytes) {
@@ -275,6 +405,14 @@ export class HttpFetcher implements Fetcher {
       setCookies: request.cookieJar ? undefined : cookieJar.getCookiesSync(responseUrl).map((cookie) => cookie.cookieString()),
     };
   }
+}
+
+/** A Wayback Machine timestamp (YYYYMMDDhhmmss, UTC) as ISO 8601. */
+function archiveTimestamp(stamp: string): string | null {
+  const [, year, month, day, hour, minute, second] = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/.exec(stamp) ?? [];
+  if (!year) return null;
+  const date = new Date(Date.UTC(+year, +month - 1, +day, +hour, +minute, +second));
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
 function lowerCaseKeys(headers: HeadersRecord): HeadersRecord {

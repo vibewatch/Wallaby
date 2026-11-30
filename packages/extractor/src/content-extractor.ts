@@ -2,6 +2,7 @@ import { Readability } from "@mozilla/readability";
 import { JSDOM, VirtualConsole } from "jsdom";
 import sanitizeHtml from "sanitize-html";
 
+import { createDom } from "./dom";
 import type { ExtractedContent } from "./types";
 import { SiteConfig } from "./types";
 import { absoluteUrl } from "./url";
@@ -36,7 +37,7 @@ const defaultLazyAttributes = ["data-src", "data-lazy-src", "data-original", "da
 export class ContentExtractor {
   hasXPathMatch(html: string, url: URL, pattern: string | null): boolean {
     if (!pattern) return false;
-    const document = new JSDOM(html, { url: url.toString(), contentType: "text/html", virtualConsole: quietConsole }).window.document;
+    const document = createDom(html, { url: url.toString(), contentType: "text/html", virtualConsole: quietConsole }).window.document;
     return evaluateNodes(document, pattern).length > 0;
   }
 
@@ -62,7 +63,7 @@ export class ContentExtractor {
     // Text laid out with <br><br> instead of paragraphs; the parser closes and reopens the paragraphs this yields.
     if (siteConfig.convert_double_br_tags) source = source.replace(/<br\b[^>]*>(?:\s|&nbsp;)*<br\b[^>]*>/gi, "</p><p>");
 
-    const dom = new JSDOM(source, { url: url.toString(), contentType: "text/html", virtualConsole: quietConsole });
+    const dom = createDom(source, { url: url.toString(), contentType: "text/html", virtualConsole: quietConsole });
     const { document } = dom.window;
     this.applyLazyImages(document, siteConfig);
     const metadata = extractMetadata(document, siteConfig);
@@ -190,7 +191,7 @@ export class ContentExtractor {
 
     const preparedBody = body ?? "";
     const cleaned = preparedBody ? cleanupHtml(preparedBody, url, options, finalTitle, siteConfig.post_strip_attr) : "";
-    const summary = excerpt(new JSDOM(cleaned, { virtualConsole: quietConsole }).window.document.body.textContent ?? "");
+    const summary = excerpt(createDom(cleaned, { virtualConsole: quietConsole }).window.document.body.textContent ?? "");
 
     return {
       title: finalTitle,
@@ -612,7 +613,7 @@ function removeLeadingTitleHeading(root: Element, title: string | null): void {
 }
 
 function cleanupHtml(html: string, base: URL, options: ContentExtractorOptions, title: string | null = null, postStripAttributes: string[] = []): string {
-  const dom = new JSDOM(`<main id="wallaby-content">${html}</main>`, { url: base.toString(), virtualConsole: quietConsole });
+  const dom = createDom(`<main id="wallaby-content">${html}</main>`, { url: base.toString(), virtualConsole: quietConsole });
   let root: Element = dom.window.document.querySelector("#wallaby-content")!;
   for (const pattern of postStripAttributes) removeAttributeNodes(dom.window.document, pattern);
   for (const element of root.querySelectorAll<HTMLElement>("[style], [srcdoc]")) {

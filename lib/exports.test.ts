@@ -47,6 +47,8 @@ const entry: ExportEntry = {
   headers: {},
   isNotParsed: false,
   extractionError: null,
+  snapshotUrl: null,
+  snapshotAt: null,
   shareToken: null,
   sharedAt: null,
   readingProgress: 0,

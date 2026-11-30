@@ -1,5 +1,5 @@
 export { ContentExtractor, type ContentExtractorOptions } from "./content-extractor";
-export { decodeBody, FetchHttpError, HttpFetcher, removeTrackers, type HttpFetcherOptions } from "./fetcher";
+export { decodeBody, FetchHttpError, HttpFetcher, removeTrackers, resetArchiveGate, type HttpFetcherOptions } from "./fetcher";
 export { BOT_CHALLENGE_STATUSES, looksLikeBotChallenge, SEARCH_BOT_PROFILES, type BotProfile } from "./bot-profiles";
 export { closeBrowser, renderViaBrowser, type BrowserFactory, type RenderContext, type RenderedPage, type RenderOptions, type RenderPage, type RenderRoute } from "./browser";
 export { Extractor } from "./extractor";
@@ -9,6 +9,7 @@ export { absoluteUrl, assertPublicUrl, normalizeUrl } from "./url";
 export { normalizeXPath } from "./xpath";
 export { SiteConfig } from "./types";
 export type {
+  ArchivedCopy,
   Content,
   ContentTypeAction,
   ExtractedContent,

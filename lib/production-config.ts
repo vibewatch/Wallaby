@@ -48,6 +48,7 @@ export function validateProductionEnvironment(env: Environment = process.env): {
   if (authUrl) validatePublicUrl(authUrl, issues);
   validateBoolean(env, "WALLABY_BOT_PROFILES", issues);
   validateBoolean(env, "WALLABY_BROWSER_RENDER", issues);
+  validateBoolean(env, "WALLABY_ARCHIVE_FALLBACK", issues);
   validateSmtp(env, issues);
 
   if (issues.length) throw new ProductionConfigurationError(issues);

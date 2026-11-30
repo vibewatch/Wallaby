@@ -1,17 +1,17 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { JSDOM } from "jsdom";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { normalizeXPath, parseSiteConfig, ContentExtractor, SiteConfig } from "../src";
+import { createDom } from "../src/dom";
 import { loadSiteConfigDirectory } from "../src/node";
 
 // Validates the ENTIRE shipped corpus, not just its counts:
 //  - every config parses without throwing
 //  - structural invariants hold (find/replace pairing, header keys, wrap tags)
 //  - every directive any config uses is implemented or deliberately not applicable
-//  - every XPath expression evaluates in JSDOM, the engine the extractor uses at
+//  - every XPath expression evaluates in the XPath engine the extractor uses at
 //    runtime, except the upstream expressions recorded as invalid XPath 1.0.
 
 const XPATH_FIELDS = [
@@ -110,7 +110,7 @@ describe("site-config corpus validity", () => {
   });
 
   it("XPath expressions are evaluable except recorded invalid upstream XPath", () => {
-    const document = new JSDOM("<html><body><article><h1>t</h1><p>p</p></article></body></html>").window.document;
+    const document = createDom("<html><body><article><h1>t</h1><p>p</p></article></body></html>").window.document;
     const anyType = document.defaultView!.XPathResult.ANY_TYPE;
 
     let total = 0;

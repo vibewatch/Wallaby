@@ -118,6 +118,7 @@ export async function createEntryWithResult(
       headers: extracted?.headers,
       isNotParsed: extracted?.isNotParsed ?? true,
       extractionError,
+      ...snapshotFields(extracted),
       createdAt: input.createdAt,
       tags: { connectOrCreate: tagConnections },
     },
@@ -168,6 +169,14 @@ export class EntryNotFoundError extends Error {
   }
 }
 
+/** Where the content came from when the site refused or no longer had the page; cleared once the site serves it again. */
+function snapshotFields(extracted: Content | undefined) {
+  return {
+    snapshotUrl: extracted?.archive?.url ?? null,
+    snapshotAt: extracted?.archive?.capturedAt ? new Date(extracted.archive.capturedAt) : null,
+  };
+}
+
 export async function reloadEntry(userId: string, entryId: string) {
   const entry = await db.entry.findFirst({ where: { id: entryId, userId } });
   if (!entry) throw new EntryNotFoundError();
@@ -195,6 +204,7 @@ export async function reloadEntry(userId: string, entryId: string) {
       headers: extracted.headers,
       isNotParsed: extracted.isNotParsed,
       extractionError: null,
+      ...snapshotFields(extracted),
     },
     include: { tags: true, annotations: true },
   });

@@ -374,8 +374,10 @@ form[aria-busy="true"] button[type="submit"], form[aria-busy="true"] button:not(
 .reader-tags details form { position: absolute; z-index: 3; top: 24px; left: 0; padding: 8px; display: flex; background: var(--white); border: 1px solid var(--line); box-shadow: 0 8px 25px var(--shadow-medium); }
 .reader-tags input { width: 155px; border: 0; padding: 6px; outline: 0; font-size: .7rem; }
 .reader-tags details button { border: 0; color: var(--on-accent); background: var(--forest); font-size: .65rem; }
-.share-notice, .extraction-warning { margin: 18px 0 0; padding: 9px 12px; display: flex; align-items: center; gap: 7px; color: var(--forest); background: var(--forest-soft); border-radius: 4px; font-size: .7rem; }
+.share-notice, .extraction-warning, .snapshot-notice { margin: 18px 0 0; padding: 9px 12px; display: flex; align-items: center; gap: 7px; color: var(--forest); background: var(--forest-soft); border-radius: 4px; font-size: .7rem; }
 .extraction-warning { color: var(--notice-ink); background: var(--notice-bg); }
+.snapshot-notice { display: block; color: var(--muted); background: var(--sunken); }
+.snapshot-notice a { color: inherit; text-decoration: underline; }
 .reader-hero { width: 100%; aspect-ratio: 16 / 8.5; margin: 0 auto 28px; background-position: center; background-size: cover; border-radius: 4px; }
 .article-content { width: min(var(--reader-width, 680px), 100%); margin: 0 auto; color: var(--reader-ink); font-family: var(--reader-font, var(--serif)); font-size: var(--reader-size, 1.12rem); line-height: var(--reader-line-height, 1.78); overflow-wrap: anywhere; }
 .reader-pager { width: min(var(--reader-width, 680px), 100%); margin: 32px auto 0; padding-top: 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; border-top: 1px solid var(--line); }

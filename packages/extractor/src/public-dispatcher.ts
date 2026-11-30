@@ -31,8 +31,11 @@ export function createPublicLookup(resolve: Resolver = systemLookup): LookupFunc
 
 let dispatcher: Agent | undefined;
 
-/** A shared connection pool that only ever connects to public addresses. */
+/**
+ * A shared connection pool that only ever connects to public addresses. Response headers may
+ * total 64 KiB, as browsers allow; some sites send more cookies and policies than undici's 16 KiB.
+ */
 export function publicDispatcher(): Agent {
-  dispatcher ??= new Agent({ connect: { lookup: createPublicLookup() } });
+  dispatcher ??= new Agent({ connect: { lookup: createPublicLookup() }, maxHeaderSize: 64 * 1024 });
   return dispatcher;
 }

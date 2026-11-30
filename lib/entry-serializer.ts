@@ -3,7 +3,7 @@ import type { Annotation, Entry, Tag } from "@prisma/client";
 type SerializableEntry = Pick<Entry,
   | "id" | "url" | "originUrl" | "title" | "summary" | "domainName" | "language" | "readingTime"
   | "previewPicture" | "publishedAt" | "publishedBy" | "archived" | "archivedAt" | "starred" | "starredAt"
-  | "readingProgress" | "isNotParsed" | "shareToken" | "createdAt" | "updatedAt"> & { content?: string; tags: Pick<Tag, "label">[] };
+  | "readingProgress" | "isNotParsed" | "snapshotUrl" | "snapshotAt" | "shareToken" | "createdAt" | "updatedAt"> & { content?: string; tags: Pick<Tag, "label">[] };
 
 /** The public JSON shape of an entry, shared by the API and library exports. */
 export function serializeEntry(entry: SerializableEntry, { content = false }: { content?: boolean } = {}) {
@@ -27,6 +27,7 @@ export function serializeEntry(entry: SerializableEntry, { content = false }: { 
     tags: entry.tags.map(({ label }) => label),
     readingProgress: entry.readingProgress,
     extractionFailed: entry.isNotParsed,
+    snapshot: entry.snapshotUrl ? { url: entry.snapshotUrl, capturedAt: entry.snapshotAt?.toISOString() ?? null } : null,
     shareUrl: entry.shareToken ? `/share/${entry.shareToken}` : null,
     createdAt: entry.createdAt.toISOString(),
     updatedAt: entry.updatedAt.toISOString(),
@@ -57,6 +58,6 @@ export function serializeExportEntry(entry: SerializableEntry & { content: strin
 export const entryApiSelect = {
   id: true, url: true, originUrl: true, title: true, summary: true, domainName: true, language: true, readingTime: true,
   previewPicture: true, publishedAt: true, publishedBy: true, archived: true, archivedAt: true, starred: true, starredAt: true,
-  readingProgress: true, isNotParsed: true, shareToken: true, createdAt: true, updatedAt: true,
+  readingProgress: true, isNotParsed: true, snapshotUrl: true, snapshotAt: true, shareToken: true, createdAt: true, updatedAt: true,
   tags: { select: { label: true }, orderBy: { label: "asc" } },
 } as const;

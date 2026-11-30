@@ -184,6 +184,19 @@ export class ConfigBuilder {
     return this.buildForHost(url.hostname);
   }
 
+  /** Whether rules written for this site, exact or one-level wildcard, apply to the host. */
+  hasSiteConfig(hostname: string): boolean {
+    const host = normalizeHost(hostname);
+    const labels = host.split(".");
+    return this.configs.has(host) || (labels.length > 1 && this.configs.has(`.${labels.slice(1).join(".")}`));
+  }
+
+  /** What a host without rules of its own gets: the global defaults and generic detection. */
+  buildGeneric(): SiteConfig {
+    const global = this.configs.get("global");
+    return global ? structuredCloneConfig(global) : new SiteConfig();
+  }
+
   buildForHost(hostname: string): SiteConfig {
     const host = normalizeHost(hostname);
     const cached = this.cache.get(host);

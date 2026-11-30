@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import { PrismaClient } from "@prisma/client";
 import { expect, test } from "@playwright/test";
 
 import { signIn } from "./helpers";
@@ -129,4 +130,28 @@ test("the manifest registers the share target and the help page offers a bookmar
   expect(href).toContain(`${new URL(page.url()).origin}/entries/new`);
   await bookmarklet.click();
   await expect(page).toHaveURL(/\/entries\/help$/);
+});
+
+test("an article read from the Internet Archive says so, with the capture date and a link to the snapshot", async ({ page }) => {
+  await signIn(page);
+  const unique = randomUUID();
+  const address = `https://refusing.example/${unique}`;
+  const created = await page.request.post("/api/entries", { data: { url: address, title: `Archived ${unique}`, content: `<article><p>${"Kept by the archive. ".repeat(40)}</p></article>` } });
+  const entry = await created.json() as { id: string };
+  const prisma = new PrismaClient();
+  try {
+    // The archive itself is never contacted in this suite, so the snapshot is recorded as an extraction would.
+    const snapshotUrl = `https://web.archive.org/web/20240302101500id_/${address}`;
+    await prisma.entry.update({ where: { id: entry.id }, data: { snapshotUrl, snapshotAt: new Date("2024-03-02T10:15:00Z") } });
+    await page.goto(`/entries/${entry.id}`);
+    const notice = page.locator(".snapshot-notice");
+    await expect(notice).toContainText("saved from the Internet Archive's copy of March 2, 2024");
+    await expect(notice.getByRole("link", { name: "View the snapshot" })).toHaveAttribute("href", snapshotUrl);
+
+    const api = await (await page.request.get(`/api/entries/${entry.id}`)).json() as { snapshot: { url: string; capturedAt: string } | null };
+    expect(api.snapshot).toEqual({ url: snapshotUrl, capturedAt: "2024-03-02T10:15:00.000Z" });
+  } finally {
+    await page.request.delete(`/api/entries/${entry.id}`);
+    await prisma.$disconnect();
+  }
 });

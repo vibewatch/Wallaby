@@ -1,6 +1,7 @@
 package com.vibewatch.wallaby.ui
 
 import com.vibewatch.wallaby.data.Entry
+import com.vibewatch.wallaby.data.Snapshot
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -16,6 +17,14 @@ class ReaderDocumentTest {
         assertTrue(html.contains("<p>Body text</p>"))
         assertTrue(html.contains("default-src 'none'"))
         assertFalse(html.contains("script-src"))
+    }
+
+    @Test fun `says when the article came from the Internet Archive`() {
+        assertFalse(readerDocument(entry, dark = false).contains("Internet Archive"))
+        val archived = entry.copy(snapshot = Snapshot("https://web.archive.org/web/20240302101500id_/https://example.com/a?x=1&y=\"2\"", "2024-03-02T10:15:00.000Z"))
+        val html = readerDocument(archived, dark = false)
+        assertTrue(html.contains("Internet Archive's copy of 2024-03-02"))
+        assertTrue(html.contains("href=\"https://web.archive.org/web/20240302101500id_/https://example.com/a?x=1&amp;y=&quot;2&quot;\""))
     }
 
     @Test fun `follows the dark theme`() {

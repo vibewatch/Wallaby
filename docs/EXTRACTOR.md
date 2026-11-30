@@ -17,9 +17,10 @@ The engine exposes these entry points:
 |---|---|---|---|
 | Human-entered URL normalization and `feed:` handling | Supported | `normalizeUrl`; protocol-less URLs default to `https://` (deliberate divergence from upstream `http://` for a modern self-hosted deployment) | Add IDN fixture matrix and PHP edge-case comparison |
 | SSRF-aware URL fetching | Supported | DNS resolution blocks private/reserved ranges before each redirect, and the connection pool's own lookup re-applies the rule to the addresses each socket uses, closing the DNS-rebinding window; userinfo blocked | Outbound proxy support; the opt-in headless-browser fallback still resolves names inside Chromium |
-| Redirect, timeout, response-size limits | Supported | Manual bounded redirects, abort timeout, streamed byte cap; one retry after a timeout or a connection-level failure (reset, hang-up, connect timeout, temporary DNS error), never for a login POST or a refused address | HTTP cache |
+| Redirect, timeout, response-size limits | Supported | Manual bounded redirects, abort timeout, streamed byte cap; one retry after a timeout or a connection-level failure (reset, hang-up, connect timeout, temporary DNS error), never for a login POST or a refused address; response headers up to 64 KiB, as browsers allow; a compressed body the server encoded wrongly (gzip followed by trailing text, which browsers ignore) is requested once more uncompressed | HTTP cache |
 | Bot-challenge fallback (search-bot profiles) | Supported (opt-in) | `botProfiles` rotates Googlebot/Bingbot then desktop/mobile browser profiles when a GET is met with a challenge status or a 200 interstitial (Cloudflare/Vercel/DataDome/PerimeterX/Akamai); `looksLikeBotChallenge` guards against flagging real articles | Per-host winning-profile memory; `Retry-After`/429 backoff |
-| Real-browser rendering | Partial (opt-in) | `browserRender` renders still-challenged GETs in headless Chromium via the optional `playwright` peer dependency (lazy-loaded); every navigation and subresource is SSRF-revalidated and heavy resources are blocked | Automatic rendering of ordinary JavaScript-only shells; reader-proxy / archival fallbacks; per-host render caching |
+| Real-browser rendering | Partial (opt-in) | `browserRender` renders still-challenged GETs in headless Chromium via the optional `playwright` peer dependency (lazy-loaded); every navigation and subresource is SSRF-revalidated and heavy resources are blocked | Automatic rendering of ordinary JavaScript-only shells; per-host render caching |
+| Internet Archive fallback | Supported (on by default) | `archiveFallback` reads a page from its latest Wayback Machine capture (the `id_` form, which returns the captured HTML unchanged) when the site refuses it, has removed it (404/410), fails to serve it (500, 502, 504, Cloudflare 520–530), or no longer answers (dead domain, refused or timed-out connection, broken certificate). The page keeps its own URL, so its site config still applies; only the address is sent, never the site's headers or cookies, and never for a login, a POST, or an address the public-address guard refused. A capture that is a redirect to the home page or a challenge page is rejected. The archive is a shared public service, so lookups from one server process start at most once a second, and after it answers 429 none are made until its `Retry-After` (or a minute) has passed; a large import therefore cannot flood it. `Content.archive` records the snapshot, which the reader shows with its capture date; `WALLABY_ARCHIVE_FALLBACK=false` turns it off | Reader-proxy services; choosing a capture closer to the save date |
 | Custom headers and user agent | Supported | Site-config headers merged into request; upstream default UA/referer, per-host `user_agents`, and `rewrite_url` map; extraction-local cookie jar honors domain, path, expiry, and Secure attributes | Persistent cookie sessions and per-site referer policy |
 | Character decoding | Supported | HTTP charset precedence, BOM detection, XML declaration and HTML meta sniffing (`http-equiv` first), `none`/`iso-8850-1` fixups, Windows-1252/UTF family decoding | Port the malformed-encoding and replacement-character fixtures |
 | Meta-refresh / Refresh header following | Supported | Follows `Refresh` header and `<meta http-equiv=refresh>` (both attribute orders), bounded by `maxRedirects` | Port `_escaped_fragment_` AJAX-crawl fixtures |
@@ -33,10 +34,10 @@ The engine exposes these entry points:
 | Fingerprint-based configs | Supported | Default Blogger (both orders), WordPress, Medium (`data-rh`), Substack, and ippen.media fingerprints plus configurable regex-to-host map | Port the complete upstream fingerprint fixture matrix |
 | OpenGraph metadata | Supported | Title, non-`data:` image (og:image → url → secure_url), locale, published-over-modified date | Fixture parity for duplicate/invalid properties |
 | JSON-LD metadata | Supported | Graph flattening, headline/name, authors, dates, images, article body; ignores `Organization\|WebSite\|Person\|VideoGame` and their names as title candidates | Match upstream graby's title conflict behavior on every fixture |
-| Site XPath title/body/author/date | Supported | JSDOM XPath evaluation with explicit string/node handling, including scalar JSON-LD body rules; zero-argument `name()` and `local-name()`, which jsdom cannot evaluate, are rewritten to the equivalent `local-name(.)`; non-node selectors are skipped safely and matched entity nodes removed from the DOM | Port upstream graby's full malformed-XPath and DOM mutation fixtures |
+| Site XPath title/body/author/date | Supported | JSDOM XPath evaluation through a vendored copy of jsdom's engine (`src/vendor/jsdom-xpath.ts`) whose document-order sort, child axis, and union are linear instead of quadratic in sibling count, so a book-length page extracts in seconds rather than tens of minutes; a test checks it selects what jsdom's own engine does. Explicit string/node handling, including scalar JSON-LD body rules; zero-argument `name()` and `local-name()`, which jsdom cannot evaluate, are rewritten to the equivalent `local-name(.)`; non-node selectors are skipped safely and matched entity nodes removed from the DOM | Port upstream graby's full malformed-XPath and DOM mutation fixtures |
 | hNews / Instapaper / Schema.org autodetection | Supported | `hentry` entry-title/entry-content/published/vcard-author, `instapaper_title`/`instapaper_body`, `itemprop=articleBody`, `rel=author`, `meta[name=author]`, `time[pubdate]` fallbacks | Port upstream microformat fixtures |
 | Language detection | Supported | `html[lang]`/`DC.language` over `og:locale`, then `Content-Language` response header | — |
-| Readability fallback | Supported | Mozilla Readability, used only for still-missing title/body | Compare scoring and pruning against `j0k3r/php-readability`; tune divergent fixtures |
+| Readability fallback | Supported | Mozilla Readability, used only for still-missing title/body. When a site's own rules yield no article at all (nothing isolated, or under 50 characters with no image or media), usually because a redesign left a strip rule removing the article or a body rule matching an empty element, the page is extracted again with the global rules alone, keeping the site's title, date, and authors; `autodetect_on_failure: no` opts a site out | Compare scoring and pruning against `j0k3r/php-readability`; tune divergent fixtures |
 | String replacement, strip, class/id strip, attribute strip, wrap | Supported | Pre- and post-extraction DOM transforms; post-strip attributes are removed after publisher selectors run; quote-stripped class/id/image-src matching | Conditional transform ordering parity corpus |
 | Lazy image promotion | Supported | Upstream default attribute set incl. `data-srcset`→`srcset`, plus WordPress `noscript` sibling restoration | Port complete source/srcset edge-case fixtures |
 | Content cleanup | Supported | Whole-body cleanup retains supplementary article sections; empty `<a>`/`<p>` removal, single-child container unwrap, leading duplicate-title heading removal, self-closing iframe placeholder | Port `normalize()`/nested-unwrap fixtures |
@@ -87,17 +88,26 @@ Four further names are upstream misspellings (`titl`, `test_rul`, `test_content`
 
 ## Live coverage
 
-`npm run site-configs:live -- --all` extracts every config's first `test_url` (and checks `test_contains` phrases where a config has them). The run on 2026-11-30, from the production VM's datacenter network:
+`npm run site-configs:live -- --all` extracts every config's first `test_url` (and checks `test_contains` phrases where a config has them), counting pages read from the Internet Archive separately; set `WALLABY_ARCHIVE_FALLBACK=false` to measure the live sites alone. Runs on 2026-11-30 from a datacenter network, before and after the fixes below:
 
-| Outcome | Sites |
-|---|---|
-| Article extracted | 1,283 of 2,085 (61.5%) |
-| Fetched but no article (consent walls, JavaScript-only pages, bot challenges served as HTTP 200) | 101 |
-| Refused by the site (HTTP 401/402/403/429: bot protection against datacenter IP addresses) | 366 |
-| Test page gone (HTTP 404/410, domain no longer resolves) | 184 |
-| Network failure or server error, after one retry | 151 |
+| Outcome | Before | After |
+|---|---|---|
+| Article extracted | 1,283 of 2,085 (61.5%) | 1,644 of 2,085 (78.8%) |
+| … from the site itself | 1,283 | 1,280 |
+| … from the Internet Archive, because the site refused, removed, or could not serve the page | — | 364 |
+| Fetched but no article (consent walls, JavaScript-only pages, challenges served as HTTP 200) | 101 | 125 |
+| Refused by the site (bot protection against datacenter addresses), with no usable capture | 366 | 140 |
+| Gone (404/410) or failing (5xx), with no usable capture | 184 | 88 |
+| Network failure, or no answer within the run's 90-second budget | 151 | 88 |
 
-Of the pages that could be fetched, 92.7% yield an article; of the sites still online, 67.5% work from a datacenter address. None of the 101 fetched-but-empty pages carry more readable text than Wallaby extracts (Mozilla Readability finds as little or less). Sites that refuse the server can still be saved from the browser companion with **Save content from this page**, which sends the article text from the reader's own copy. A user agent claiming to be a browser rescued 2 of 333 refused pages in a separate trial, and the opt-in `WALLABY_BOT_PROFILES` search-bot profiles 26.
+The fixes behind the difference, each measured on the pages it applies to:
+
+- **Internet Archive fallback**, on by default: of the 378 refused pages it read 238 from a capture (63%); of the 168 removed pages, 85; of the 140 unreachable ones, 49. Spot checks of the archived extractions found the real articles, captured between 2014 and 2026. A headless browser after search-bot profiles (`WALLABY_BROWSER_RENDER`) read 89 of the same 378 refused pages (24%), and a commercial reader proxy, as ReadWise uses, about half of the 137 left after the archive, but some of those were the sites' block pages returned as content; neither is enabled by default, and the proxy is not implemented because every saved address would be sent to a third party.
+- **Stale site rules**: 7 of the 101 fetched-but-empty pages, whose upstream rules no longer match a redesigned site, are now extracted by generic detection.
+- **Transport**: response headers up to 64 KiB (larevuedesmedias.ina.fr sends 24 KiB) and an uncompressed retry when gzip is followed by trailing text (framablog.org).
+- **XPath engine**: jsdom's engine is quadratic in sibling count. A 6.7 MB Project Gutenberg book took over fifteen minutes to extract, blocking the server, and now takes 19 seconds; the vendored engine selected exactly what jsdom's does for all 5,501 distinct corpus expressions on 30 live pages (165,030 evaluations).
+
+What remains is mostly outside the extractor: sites refusing datacenter addresses whose pages were never archived, test pages that no longer exist anywhere, and pages that render their article with JavaScript only. Sites that refuse the server can still be saved from the browser companion with **Save content from this page**, which sends the article text from the reader's own copy. Some upstream configs point at sites whose markup has changed; those are fixed upstream, in [graby-site-config](https://github.com/j0k3r/graby-site-config), and mirrored with `npm run site-configs:refresh`.
 
 ## Security boundaries
 
@@ -123,5 +133,8 @@ The test suite covers:
 - the default ZIP/audio/video actions, full-MIME precedence, custom labels, escaped link output, and configured MIME exclusions.
 - reconciliation of all 2,059 configs: 914 title rules, 2,012 body rules, 8,880 strip rules, and 48 authenticated-site definitions; every one of their 8,527 XPath expressions evaluates except three that are invalid XPath 1.0 upstream (recorded with reasons in `packages/extractor-site-config/known-issues.json`).
 - every directive any config uses is implemented or documented as not applicable; a corpus refresh that introduces an unknown directive fails the test suite.
+- the Internet Archive fallback for refused, removed, failing, and unreachable pages, its pacing and 429 pause, and that it never applies to logins, private addresses, or home-page captures;
+- the vendored XPath engine selecting what jsdom's own engine selects, and extracting an 8,000-paragraph page in linear time;
+- the generic fallback for site rules that yield no article, and its limits (image-only results and `autodetect_on_failure: no`).
 
 Full equivalence with the upstream reference implementations requires porting their fixtures and running a differential corpus that compares semantic fields and sanitized DOM output. Until those contract rows and fixtures are complete, the engine is production-useful but does not claim byte-for-byte output equivalence with any other engine.

@@ -15,6 +15,15 @@ export interface Content {
   headers: HeadersRecord;
   mimeType: string | null;
   isNotParsed: boolean;
+  /** Set when the origin refused or no longer had the page, so it was read from an archived copy. */
+  archive?: ArchivedCopy;
+}
+
+export interface ArchivedCopy {
+  /** The snapshot the content was read from. */
+  url: string;
+  /** When the archive captured it, as an ISO 8601 timestamp. */
+  capturedAt: string | null;
 }
 
 export interface ExtractedContent {
@@ -39,6 +48,7 @@ export interface FetchResult {
   headers: HeadersRecord;
   mimeType: string | null;
   setCookies?: string[];
+  archive?: ArchivedCopy;
 }
 
 export interface FetchRequestOptions {
@@ -84,6 +94,8 @@ export interface ExtractorOptions {
   rewriteUrl?: Record<string, Record<string, string>>;
   botProfiles?: boolean;
   browserRender?: boolean;
+  /** Read pages the origin refuses or no longer has from the Internet Archive. */
+  archiveFallback?: boolean;
   allowedUrls?: string[];
   blockedUrls?: string[];
   xssFilter?: boolean;

@@ -18,7 +18,11 @@ data class Entry(
     val extractionFailed: Boolean,
     val createdAt: String,
     val content: String? = null,
+    /** When the site refused or no longer had the page, the Internet Archive capture it was saved from. */
+    val snapshot: Snapshot? = null,
 )
+
+data class Snapshot(val url: String, val capturedAt: String?)
 
 data class EntryPage(val items: List<Entry>, val page: Int, val perPage: Int, val total: Int) {
     val hasMore: Boolean get() = page * perPage < total
@@ -50,6 +54,9 @@ internal fun entryFrom(json: JSONObject): Entry = Entry(
     extractionFailed = json.optBoolean("extractionFailed"),
     createdAt = json.optString("createdAt"),
     content = json.optNullableString("content"),
+    snapshot = json.optJSONObject("snapshot")?.let { snapshot ->
+        snapshot.optNullableString("url")?.let { Snapshot(it, snapshot.optNullableString("capturedAt")) }
+    },
 )
 
 internal fun pageFrom(json: JSONObject): EntryPage {

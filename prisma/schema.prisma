@@ -109,6 +109,9 @@ model Entry {
   headers        Json?
   isNotParsed    Boolean  @default(false)
   extractionError String?
+  /// The Internet Archive snapshot the content was read from, when the site refused or no longer had the page.
+  snapshotUrl    String?
+  snapshotAt     DateTime?
   shareToken     String?  @unique
   sharedAt       DateTime?
   readingProgress   Float     @default(0)

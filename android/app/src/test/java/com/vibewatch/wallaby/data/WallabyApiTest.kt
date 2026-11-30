@@ -37,6 +37,12 @@ class WallabyApiTest {
         assertEquals("https://wallaby.example.com/api/entries?view=all&page=1&perPage=30&q=slow%20web", requests.single().url)
     }
 
+    @Test fun `reads where an archived copy came from`() = runTest {
+        assertEquals(null, api(200, entryJson).entry("e1").snapshot)
+        val archived = entryJson.replace("}", ""","snapshot":{"url":"https://web.archive.org/web/20240302101500id_/https://example.com/a","capturedAt":"2024-03-02T10:15:00.000Z"}}""")
+        assertEquals(Snapshot("https://web.archive.org/web/20240302101500id_/https://example.com/a", "2024-03-02T10:15:00.000Z"), api(200, archived).entry("e1").snapshot)
+    }
+
     @Test fun `tells a new save from a known link`() = runTest {
         val requests = mutableListOf<Request>()
         assertTrue(api(201, entryJson, requests).save("https://example.com/a", listOf("later")).created)

@@ -21,6 +21,7 @@ const commonRuntimeEnvironment = [
   "--env", "WALLABY_MEDIA_DIR=/app/storage/media",
   "--env", "WALLABY_BOT_PROFILES=false",
   "--env", "WALLABY_BROWSER_RENDER=false",
+  "--env", "WALLABY_ARCHIVE_FALLBACK=false",
 ];
 const runtimeEnvironment = ["--env", `AUTH_SECRET=${testSecret}`, ...commonRuntimeEnvironment];
 

@@ -53,6 +53,7 @@ An entry:
   "tags": ["essays"],
   "readingProgress": 0.4,
   "extractionFailed": false,
+  "snapshot": null,
   "shareUrl": null,
   "createdAt": "2026-01-03T09:00:00.000Z",
   "updatedAt": "2026-01-03T09:00:00.000Z"
@@ -60,6 +61,8 @@ An entry:
 ```
 
 Add `include=content` to any entry request to receive the sanitized article HTML as `content`.
+
+`snapshot` is set when the site refused Wallaby, had removed the page, or no longer answered, and the article was read from the Internet Archive instead: `{ "url": "https://web.archive.org/web/20240302101500id_/https://example.com/story", "capturedAt": "2024-03-02T10:15:00.000Z" }`. Refetching the entry clears it once the site serves the page again.
 
 ### `GET /api/entries`
 

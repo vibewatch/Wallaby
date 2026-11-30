@@ -30,6 +30,7 @@ const defaults = {
   rewriteUrl: {} as Record<string, Record<string, string>>,
   botProfiles: false,
   browserRender: false,
+  archiveFallback: false,
   allowedUrls: [] as string[],
   blockedUrls: [] as string[],
   xssFilter: true,
@@ -78,6 +79,7 @@ export class Extractor {
         userAgents: this.options.userAgents,
         botProfiles: this.options.botProfiles,
         browserRender: this.options.browserRender,
+        archiveFallback: this.options.archiveFallback,
       });
   }
 
@@ -179,6 +181,7 @@ export class Extractor {
       return this.mimeContent(fetched, "Download", `<a href="${escaped}">Download file</a>`);
     }
 
+    let hasSiteRules = false;
     if (prefetched !== null) {
       siteConfig = new SiteConfig();
       siteConfig.body = ["//body"];
@@ -187,9 +190,21 @@ export class Extractor {
     } else if (siteConfig.autodetectOnFailure()) {
       const fingerprintHost = this.extractor.findHostUsingFingerprints(fetched.body, this.options.fingerprints);
       if (fingerprintHost) siteConfig = mergeSiteConfig(siteConfig, this.configBuilder.buildForHost(fingerprintHost));
+      hasSiteRules = Boolean(fingerprintHost) || this.configBuilder.hasSiteConfig(effectiveUrl.hostname);
     }
 
     let extracted = this.extractor.process(fetched.body, effectiveUrl, siteConfig, this.extractorOptions());
+    // A site's rules can go stale when it is redesigned: a strip rule that now removes the article, or a body
+    // rule that now matches only an empty element. When they yield no article at all, generic detection
+    // still might, as graby falls back when a body rule matches nothing. The site's title, date, and
+    // authors are kept when found.
+    if (hasSiteRules && isEmptyArticle(extracted)) {
+      const generic = this.extractor.process(fetched.body, effectiveUrl, this.configBuilder.buildGeneric(), this.extractorOptions());
+      if (!isEmptyArticle(generic)) {
+        this.logger.info("extractor.site_config.empty", { host: effectiveUrl.hostname });
+        extracted = { ...generic, title: extracted.title ?? generic.title, date: extracted.date ?? generic.date, authors: extracted.authors.length ? extracted.authors : generic.authors };
+      }
+    }
     if (prefetched === null && this.options.singlePage && extracted.singlePageUrl && normalizeUrl(extracted.singlePageUrl).toString() !== effectiveUrl.toString()) {
       const singleUrl = normalizeUrl(extracted.singlePageUrl);
       fetched = await this.fetchWithCookies(singleUrl, this.configBuilder.buildFromUrl(singleUrl).http_header, cookies);
@@ -219,6 +234,7 @@ export class Extractor {
       headers: fetched.headers,
       mimeType: fetched.mimeType,
       isNotParsed: !extracted.isSuccess,
+      ...("archive" in fetched && fetched.archive ? { archive: fetched.archive } : {}),
     };
     this.logger.info("extractor.fetch.complete", { host: effectiveUrl.hostname, status: fetched.status, mimeType: fetched.mimeType, parsed: extracted.isSuccess });
     return content;
@@ -399,6 +415,13 @@ function escapeHtml(value: string): string {
 
 function escapeAttribute(value: string): string {
   return escapeHtml(value);
+}
+
+/** No article: nothing was isolated, or only a heading-length fragment with no image or media. */
+function isEmptyArticle(extracted: ExtractedContent): boolean {
+  if (!extracted.isSuccess) return true;
+  if (/<(?:img|picture|video|audio|iframe|object|embed|svg)\b/i.test(extracted.html)) return false;
+  return extracted.html.replace(/<[^>]*>/g, " ").replace(/&[a-z#0-9]+;/gi, " ").replace(/\s+/g, " ").trim().length < 50;
 }
 
 function downloadLink(escapedUrl: string, name: string): string {

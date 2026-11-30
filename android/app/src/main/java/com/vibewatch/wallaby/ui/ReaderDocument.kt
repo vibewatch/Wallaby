@@ -26,11 +26,20 @@ fun readerDocument(entry: Entry, dark: Boolean): String {
           pre, code { font-family: ui-monospace, monospace; font-size: 14px; } pre { overflow-x: auto; padding: 12px; background: rgba(127,127,127,.12); border-radius: 6px; }
           blockquote { margin: 20px 0; padding-left: 16px; border-left: 3px solid $accent; color: $muted; }
           a { color: $accent; } table { display: block; overflow-x: auto; border-collapse: collapse; }
+          p.snapshot { margin: 14px 0 0; color: $muted; font: 13px/1.5 system-ui, sans-serif; }
         </style></head><body>
-        <header><p>${escape(byline)}</p><h1 class="title">${escape(entry.title)}</h1></header>
+        <header><p>${escape(byline)}</p><h1 class="title">${escape(entry.title)}</h1>${snapshotNotice(entry)}</header>
         <article>${entry.content.orEmpty()}</article>
         </body></html>
     """.trimIndent()
+}
+
+/** Says the article was read from the Internet Archive, and when it was captured, as the web reader does. */
+private fun snapshotNotice(entry: Entry): String {
+    val snapshot = entry.snapshot ?: return ""
+    val date = snapshot.capturedAt?.take(10)?.let { " of $it" }.orEmpty()
+    return "<p class=\"snapshot\">The site would not serve this page to Wallaby, so it was saved from the Internet Archive's copy$date. " +
+        "<a href=\"${escape(snapshot.url)}\">View the snapshot</a></p>"
 }
 
 private fun escape(value: String): String = value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")

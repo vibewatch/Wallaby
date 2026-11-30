@@ -20,4 +20,6 @@ export const e2eEnvironment: Record<string, string> = {
   TWO_FACTOR_SMTP_PORT: String(e2eMailPort),
   TWO_FACTOR_SMTP_SECURITY: "none",
   TWO_FACTOR_EMAIL_FROM: "Wallaby <wallaby@example.test>",
+  // The browser suite stays offline: an unreachable test address must not send a lookup to the Internet Archive.
+  WALLABY_ARCHIVE_FALLBACK: "false",
 };

@@ -12,5 +12,7 @@ export default defineConfig({
   test: {
     include: ["packages/**/*.test.ts", "lib/**/*.test.ts"],
     exclude: ["e2e/**", "node_modules/**", ".next/**"],
+    // Unit tests never reach the Internet Archive; the fallback has its own stubbed tests.
+    env: { WALLABY_ARCHIVE_FALLBACK: "false" },
   },
 });
