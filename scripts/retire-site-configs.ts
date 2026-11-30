@@ -23,10 +23,9 @@
  * and configs that are not websites (global.txt, fingerprint.*) are never
  * checked. One page being gone never retires a site.
  *
- * `--write` deletes the config files and records each in
- * packages/extractor-site-config/retired.json with its evidence, so
- * `npm run site-configs:refresh` does not bring them back. A site that comes
- * back can be restored by deleting its entry and refreshing.
+ * `--write` deletes the configs of the sites confirmed gone and updates the
+ * file count in SOURCE.md. `npm run site-configs:refresh` mirrors upstream as
+ * it is, so run this again after a refresh.
  */
 import { lookup, Resolver } from "node:dns/promises";
 import { readdir, readFile, unlink, writeFile } from "node:fs/promises";
@@ -35,10 +34,12 @@ import { join } from "node:path";
 import { HttpFetcher, looksLikeBotChallenge } from "@wallaby/extractor";
 
 import { parseCliArgs } from "./cli-args";
-import { configDirectory, readRetired, type Retirement, updateSourceCounts, writeRetired } from "./site-config-retirement";
 
-type Reason = Retirement["reason"];
+type Reason = "domain" | "unreachable" | "parked";
 type HostCheck = { host: string; reason: Reason | null; evidence: string };
+
+const packageRoot = join(process.cwd(), "packages", "extractor-site-config");
+const configDirectory = join(packageRoot, "configs");
 
 const publicResolver = new Resolver({ timeout: 5_000, tries: 2 });
 publicResolver.setServers(["1.1.1.1", "1.0.0.1"]);
@@ -177,7 +178,6 @@ async function main() {
   const only = args.options.get("only") ? new Set(args.options.get("only")!.split(",").map((host) => host.trim().replace(/^\./, ""))) : null;
   const intervalMs = Number(args.options.get("interval") ?? 10) * 60_000;
   const rounds = Number(args.options.get("rounds") ?? 3);
-  const retired = await readRetired();
 
   let candidates = (await readdir(configDirectory))
     // global.txt and fingerprint.* configs are not websites: they hold defaults and platform rules.
@@ -221,12 +221,11 @@ async function main() {
   await writeFile(join(process.cwd(), ".tmp", "site-configs-retire.json"), JSON.stringify(report, null, 2));
 
   if (args.flags.has("write") && gone.length) {
-    for (const [name, { reason, evidence }] of gone) {
-      retired[name] = { reason, checked, evidence };
-      await unlink(join(configDirectory, name)).catch(() => undefined);
-    }
-    await writeRetired(retired);
-    await updateSourceCounts();
+    for (const [name] of gone) await unlink(join(configDirectory, name));
+    // SOURCE.md's file count, which the corpus test checks, follows what ships.
+    const shipped = (await readdir(configDirectory)).filter((name) => name.endsWith(".txt")).length;
+    const sourceFile = join(packageRoot, "SOURCE.md");
+    await writeFile(sourceFile, (await readFile(sourceFile, "utf8")).replace(/^- Files: .*$/m, `- Files: ${shipped.toLocaleString("en-US")} \`.txt\` host configurations`));
   }
   const byReason = gone.reduce<Record<string, number>>((counts, [, { reason }]) => ({ ...counts, [reason]: (counts[reason] ?? 0) + 1 }), {});
   console.log(JSON.stringify({ checked: total, gone: gone.length, byReason, keptAsReachableElsewhere: Object.keys(kept).length, written: args.flags.has("write"), report: ".tmp/site-configs-retire.json" }));

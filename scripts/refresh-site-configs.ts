@@ -6,23 +6,21 @@
  *   npm run site-configs:refresh -- --ref=<sha>  # a specific commit
  *
  * Only the top-level `.txt` rule files are copied, byte for byte; nothing in
- * the fetched checkout is executed. Configs retired because their sites no
- * longer exist (`retired.json`, see `npm run site-configs:retire`) are not
- * copied back. Review the printed summary and the git diff, then run
- * `npm run test:site-configs` before committing.
+ * the fetched checkout is executed. Review the printed summary and the git
+ * diff, then run `npm run test:site-configs` before committing.
  */
 import { execFile } from "node:child_process";
-import { copyFile, mkdtemp, readdir, readFile, rm, unlink } from "node:fs/promises";
+import { copyFile, mkdtemp, readdir, readFile, rm, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
 import { parseCliArgs } from "./cli-args";
-import { readRetired, updateSourceCounts, writeRetired } from "./site-config-retirement";
 
 const execute = promisify(execFile);
 const repository = "https://github.com/j0k3r/graby-site-config.git";
 const destination = join(process.cwd(), "packages", "extractor-site-config", "configs");
+const sourceFile = join(process.cwd(), "packages", "extractor-site-config", "SOURCE.md");
 
 async function main() {
   const args = parseCliArgs();
@@ -43,27 +41,25 @@ async function main() {
     const current = await rules(destination);
     if (upstream.size < 1_000) throw new Error(`Upstream returned only ${upstream.size} rule files; refusing to replace the corpus`);
 
-    // Upstream may delete a config Wallaby retired; then there is nothing left to keep out.
-    const retired = await readRetired();
-    const stillRetired = Object.fromEntries(Object.entries(retired).filter(([name]) => upstream.has(name)));
-    const retiredUpstream = Object.keys(retired).filter((name) => !upstream.has(name)).sort();
-
     const added: string[] = [];
     const updated: string[] = [];
     for (const name of [...upstream].sort()) {
-      if (name in stillRetired) continue;
       const incoming = await readFile(join(checkout, name));
       if (!current.has(name)) added.push(name);
       else if (!incoming.equals(await readFile(join(destination, name)))) updated.push(name);
       await copyFile(join(checkout, name), join(destination, name));
     }
-    const removed = [...current].filter((name) => !upstream.has(name) || name in stillRetired).sort();
+    const removed = [...current].filter((name) => !upstream.has(name)).sort();
     for (const name of removed) await unlink(join(destination, name));
 
-    await writeRetired(stillRetired);
-    await updateSourceCounts({ commit: `\`${commit}\` (${date}, \`${subject.replaceAll("`", "'")}\`)`, imported: new Date().toISOString().slice(0, 10) });
+    const source = await readFile(sourceFile, "utf8");
+    const imported = new Date().toISOString().slice(0, 10);
+    await writeFile(sourceFile, source
+      .replace(/^- Commit: .*$/m, `- Commit: \`${commit}\` (${date}, \`${subject.replaceAll("`", "'")}\`)`)
+      .replace(/^- Imported: .*$/m, `- Imported: ${imported}`)
+      .replace(/^- Files: .*$/m, `- Files: ${upstream.size.toLocaleString("en-US")} \`.txt\` host configurations`));
 
-    console.log(JSON.stringify({ commit, date, files: upstream.size, added, updated, removed, keptRetired: Object.keys(stillRetired).length, retiredUpstreamToo: retiredUpstream }, null, 2));
+    console.log(JSON.stringify({ commit, date, files: upstream.size, added, updated, removed }, null, 2));
   } finally {
     await rm(checkout, { recursive: true, force: true });
   }
