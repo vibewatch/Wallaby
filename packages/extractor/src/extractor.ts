@@ -24,7 +24,7 @@ const defaults = {
   maxRedirects: 5,
   maxResponseBytes: 10 * 1024 * 1024,
   requestTimeoutMs: 15_000,
-  userAgent: "Wallaby/0.1 (+https://github.com/wallaby/wallaby)",
+  userAgent: "Wallaby/0.1 (+https://github.com/vibewatch/Wallaby)",
   defaultReferer: "http://www.google.co.uk/url?sa=t&source=web&cd=1",
   userAgents: {} as Record<string, string>,
   rewriteUrl: {} as Record<string, Record<string, string>>,

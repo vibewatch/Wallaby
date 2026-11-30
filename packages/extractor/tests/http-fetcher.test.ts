@@ -55,6 +55,44 @@ const options = { maxRedirects: 5, maxResponseBytes: 1_000_000, requestTimeoutMs
 describe("HttpFetcher", () => {
   afterEach(() => vi.unstubAllGlobals());
 
+  it("retries once after a transient connection failure, but not a login POST or a refused address", async () => {
+    const reset = () => Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error("other side closed"), { code: "UND_ERR_SOCKET" }) });
+    const retrying = { ...options, retryDelayMs: 1 };
+    let calls = 0;
+    vi.stubGlobal("fetch", async (input: URL | string) => {
+      calls += 1;
+      if (calls === 1) throw reset();
+      return makeResponse(input.toString(), { headers: { "content-type": "text/html" }, body: "<p>second try</p>" });
+    });
+    expect((await new HttpFetcher(retrying).fetch(new URL("https://93.184.216.34/flaky"))).status).toBe(200);
+    expect(calls).toBe(2);
+
+    calls = 0;
+    vi.stubGlobal("fetch", async () => { calls += 1; throw reset(); });
+    await expect(new HttpFetcher(retrying).fetch(new URL("https://93.184.216.34/login"), {}, { method: "POST", body: "user=a" })).rejects.toThrow("fetch failed");
+    expect(calls).toBe(1);
+    await expect(new HttpFetcher(retrying).fetch(new URL("https://93.184.216.34/down"))).rejects.toThrow("fetch failed");
+    expect(calls).toBe(3);
+
+    calls = 0;
+    vi.stubGlobal("fetch", async () => { calls += 1; throw new TypeError("fetch failed", { cause: new TypeError("URL resolves to a non-public address: 10.0.0.1") }); });
+    await expect(new HttpFetcher(retrying).fetch(new URL("https://93.184.216.34/rebound"))).rejects.toThrow("fetch failed");
+    expect(calls).toBe(1);
+  });
+
+  it("retries a timed-out request and can be told not to retry", async () => {
+    let calls = 0;
+    vi.stubGlobal("fetch", async (input: URL | string) => {
+      calls += 1;
+      if (calls === 1) throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+      return makeResponse(input.toString(), { headers: { "content-type": "text/html" }, body: "<p>ok</p>" });
+    });
+    expect((await new HttpFetcher({ ...options, retryDelayMs: 1 }).fetch(new URL("https://93.184.216.34/slow"))).status).toBe(200);
+    calls = 0;
+    await expect(new HttpFetcher({ ...options, transientRetries: 0 }).fetch(new URL("https://93.184.216.34/slow"))).rejects.toThrow("timeout");
+    expect(calls).toBe(1);
+  });
+
   it("returns decoded body, mime type, and status from a direct 200", async () => {
     installFetch(() => ({ status: 200, headers: { "content-type": "text/html; charset=utf-8" }, body: "<p>hi</p>" }));
     const result = await new HttpFetcher(options).fetch(new URL("https://93.184.216.34/a"));

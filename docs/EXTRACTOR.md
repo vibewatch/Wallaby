@@ -17,7 +17,7 @@ The engine exposes these entry points:
 |---|---|---|---|
 | Human-entered URL normalization and `feed:` handling | Supported | `normalizeUrl`; protocol-less URLs default to `https://` (deliberate divergence from upstream `http://` for a modern self-hosted deployment) | Add IDN fixture matrix and PHP edge-case comparison |
 | SSRF-aware URL fetching | Supported | DNS resolution blocks private/reserved ranges before each redirect, and the connection pool's own lookup re-applies the rule to the addresses each socket uses, closing the DNS-rebinding window; userinfo blocked | Outbound proxy support; the opt-in headless-browser fallback still resolves names inside Chromium |
-| Redirect, timeout, response-size limits | Supported | Manual bounded redirects, abort timeout, streamed byte cap | Retry policy and HTTP cache |
+| Redirect, timeout, response-size limits | Supported | Manual bounded redirects, abort timeout, streamed byte cap; one retry after a timeout or a connection-level failure (reset, hang-up, connect timeout, temporary DNS error), never for a login POST or a refused address | HTTP cache |
 | Bot-challenge fallback (search-bot profiles) | Supported (opt-in) | `botProfiles` rotates Googlebot/Bingbot then desktop/mobile browser profiles when a GET is met with a challenge status or a 200 interstitial (Cloudflare/Vercel/DataDome/PerimeterX/Akamai); `looksLikeBotChallenge` guards against flagging real articles | Per-host winning-profile memory; `Retry-After`/429 backoff |
 | Real-browser rendering | Partial (opt-in) | `browserRender` renders still-challenged GETs in headless Chromium via the optional `playwright` peer dependency (lazy-loaded); every navigation and subresource is SSRF-revalidated and heavy resources are blocked | Automatic rendering of ordinary JavaScript-only shells; reader-proxy / archival fallbacks; per-host render caching |
 | Custom headers and user agent | Supported | Site-config headers merged into request; upstream default UA/referer, per-host `user_agents`, and `rewrite_url` map; extraction-local cookie jar honors domain, path, expiry, and Secure attributes | Persistent cookie sessions and per-site referer policy |
@@ -84,6 +84,20 @@ These directives are used by configs but change nothing in Wallaby, as in graby:
 | `single_page_link_in_feed` | 1 | Applies only to Full-Text RSS feeds |
 
 Four further names are upstream misspellings (`titl`, `test_rul`, `test_content`, `test`), and three `https` lines are stray URLs rather than directives.
+
+## Live coverage
+
+`npm run site-configs:live -- --all` extracts every config's first `test_url` (and checks `test_contains` phrases where a config has them). The run on 2026-11-30, from the production VM's datacenter network:
+
+| Outcome | Sites |
+|---|---|
+| Article extracted | 1,283 of 2,085 (61.5%) |
+| Fetched but no article (consent walls, JavaScript-only pages, bot challenges served as HTTP 200) | 101 |
+| Refused by the site (HTTP 401/402/403/429: bot protection against datacenter IP addresses) | 366 |
+| Test page gone (HTTP 404/410, domain no longer resolves) | 184 |
+| Network failure or server error, after one retry | 151 |
+
+Of the pages that could be fetched, 92.7% yield an article; of the sites still online, 67.5% work from a datacenter address. None of the 101 fetched-but-empty pages carry more readable text than Wallaby extracts (Mozilla Readability finds as little or less). Sites that refuse the server can still be saved from the browser companion with **Save content from this page**, which sends the article text from the reader's own copy. A user agent claiming to be a browser rescued 2 of 333 refused pages in a separate trial, and the opt-in `WALLABY_BOT_PROFILES` search-bot profiles 26.
 
 ## Security boundaries
 

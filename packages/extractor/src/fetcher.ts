@@ -18,6 +18,10 @@ export interface HttpFetcherOptions {
   // When true, a still-challenged GET is finally rendered in a headless browser.
   // Requires the optional `playwright` dependency. Defaults to off.
   browserRender?: boolean;
+  // Attempts after a transient network failure (default 1); 0 disables retrying.
+  transientRetries?: number;
+  // Pause before a retry, in milliseconds (default 750).
+  retryDelayMs?: number;
   // Injectable browser render hook (defaults to the Playwright renderer); lets
   // tests exercise the fallback without launching real Chromium.
   render?: (url: URL, timeoutMs: number, options?: RenderOptions) => Promise<{ status: number; html: string }>;
@@ -40,6 +44,19 @@ const defaultRewriteUrl: Record<string, Record<string, string>> = {
 };
 
 const defaultReferer = "http://www.google.co.uk/url?sa=t&source=web&cd=1";
+
+const transientCodes = new Set(["ECONNRESET", "EPIPE", "ETIMEDOUT", "EAI_AGAIN", "UND_ERR_SOCKET", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT"]);
+
+/** A failure worth one more attempt: a timeout or a connection-level error, found anywhere in the cause chain. */
+function isTransientNetworkError(error: unknown): boolean {
+  for (let current: unknown = error, depth = 0; current && depth < 5; depth += 1) {
+    if (typeof current !== "object") return false;
+    const { name, code, cause } = current as { name?: string; code?: string; cause?: unknown };
+    if (name === "TimeoutError" || (code && transientCodes.has(code))) return true;
+    current = cause;
+  }
+  return false;
+}
 
 export class HttpFetcher implements Fetcher {
   constructor(private readonly options: HttpFetcherOptions) {}
@@ -147,7 +164,8 @@ export class HttpFetcher implements Fetcher {
     await assertPublicUrl(url);
     const cookies = cookieJar.getCookieStringSync(url.toString());
 
-    const response = await fetch(url, {
+    // Each attempt gets its own timeout signal.
+    const send = () => fetch(url, {
       headers: {
         accept: "text/html,application/xhtml+xml,text/plain,application/pdf,image/*;q=0.8,*/*;q=0.5",
         "accept-language": "en,*;q=0.5",
@@ -162,6 +180,19 @@ export class HttpFetcher implements Fetcher {
       signal: AbortSignal.timeout(this.options.requestTimeoutMs),
       dispatcher: publicDispatcher(),
     } as RequestInit);
+
+    // Connections that reset, hang, or time out often succeed a moment later. A login POST is never
+    // replayed, and neither is a connection the public-address guard refused.
+    let response: Response;
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        response = await send();
+        break;
+      } catch (error) {
+        if (request.method === "POST" || attempt >= (this.options.transientRetries ?? 1) || !isTransientNetworkError(error)) throw error;
+        await new Promise((resolve) => setTimeout(resolve, this.options.retryDelayMs ?? 750));
+      }
+    }
 
     const responseCookies = (response.headers as Headers & { getSetCookie?: () => string[] }).getSetCookie?.() ?? [];
     for (const cookie of responseCookies) cookieJar.setCookieSync(cookie, url.toString(), { ignoreError: true });
