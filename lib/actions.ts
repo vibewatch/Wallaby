@@ -3,6 +3,7 @@
 import { createHash, randomBytes } from "node:crypto";
 
 import { compare, hash } from "bcryptjs";
+import QRCode from "qrcode";
 import { AuthError } from "next-auth";
 import { revalidatePath } from "next/cache";
 import { cookies, headers } from "next/headers";
@@ -572,7 +573,7 @@ export async function updateFeedLimit(formData: FormData) {
   revalidatePath("/entries/settings");
 }
 
-export type TokenState = { token?: string; error?: string };
+export type TokenState = { token?: string; connectQr?: string; error?: string };
 
 export async function createApiToken(_state: TokenState, formData: FormData): Promise<TokenState> {
   const user = await requireUser();
@@ -583,7 +584,19 @@ export async function createApiToken(_state: TokenState, formData: FormData): Pr
     data: { userId: user.id, name: name.data, tokenHash: createHash("sha256").update(token).digest("hex") },
   });
   revalidatePath("/entries/settings");
-  return { token };
+  return { token, connectQr: await appConnectionQr(token) };
+}
+
+/**
+ * A QR code the Android app understands: wallaby://connect?url=…&token=…. The
+ * address is the configured public origin, never one taken from the request.
+ * It is shown once, beside the token it encodes.
+ */
+async function appConnectionQr(token: string): Promise<string | undefined> {
+  const origin = process.env.AUTH_URL?.trim();
+  if (!origin) return undefined;
+  const link = `wallaby://connect?url=${encodeURIComponent(new URL(origin).origin)}&token=${encodeURIComponent(token)}`;
+  return QRCode.toDataURL(link, { errorCorrectionLevel: "M", margin: 1, width: 200 });
 }
 
 export async function revokeApiToken(tokenId: string) {

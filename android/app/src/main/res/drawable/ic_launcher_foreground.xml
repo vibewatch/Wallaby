@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- An open book, as in Wallaby's web icon, centred in the adaptive-icon safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#00000000" android:strokeColor="#FFFFFF" android:strokeWidth="3.5"
+        android:strokeLineJoin="round" android:strokeLineCap="round"
+        android:pathData="M54,40 C48,36 40,35 32,36 L32,70 C40,69 48,70 54,74 C60,70 68,69 76,70 L76,36 C68,35 60,36 54,40 Z M54,40 L54,74" />
+    <path android:fillColor="#00000000" android:strokeColor="#FFFFFF" android:strokeWidth="2.5" android:strokeLineCap="round"
+        android:pathData="M39,47 L47,48 M39,55 L47,56 M61,48 L69,47 M61,56 L69,55" />
+</vector>

@@ -1,0 +1,95 @@
+package com.vibewatch.wallaby.ui
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.vibewatch.wallaby.data.Entry
+import com.vibewatch.wallaby.data.LibraryView
+import com.vibewatch.wallaby.data.WallabyApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class LibraryState(
+    val view: LibraryView = LibraryView.Unread,
+    val query: String = "",
+    val items: List<Entry> = emptyList(),
+    val page: Int = 0,
+    val total: Int = 0,
+    val hasMore: Boolean = true,
+    val loading: Boolean = false,
+    val refreshing: Boolean = false,
+    val error: String? = null,
+)
+
+class LibraryViewModel(private val api: WallabyApi) : ViewModel() {
+    private val mutableState = MutableStateFlow(LibraryState())
+    val state: StateFlow<LibraryState> = mutableState
+
+    // Each new list request supersedes the previous one; a late response for an old view is dropped.
+    private var generation = 0
+
+    init { reload() }
+
+    fun select(view: LibraryView) {
+        if (view == mutableState.value.view && mutableState.value.query.isEmpty()) return
+        mutableState.update { it.copy(view = view, query = "") }
+        reload()
+    }
+
+    fun search(query: String) {
+        mutableState.update { it.copy(query = query) }
+        reload()
+    }
+
+    fun refresh() = reload(refreshing = true)
+
+    fun loadMore() {
+        val current = mutableState.value
+        if (current.loading || current.refreshing || !current.hasMore) return
+        fetch(page = current.page + 1, refreshing = false, request = generation)
+    }
+
+    /** Reflects a change made in the reader without refetching the list. */
+    fun replace(entry: Entry) {
+        mutableState.update { state ->
+            val stillListed = when (state.view) {
+                LibraryView.Unread -> !entry.archived
+                LibraryView.Archive -> entry.archived
+                LibraryView.Starred -> entry.starred
+                LibraryView.All -> true
+            } || state.query.isNotEmpty()
+            val items = if (stillListed) state.items.map { if (it.id == entry.id) entry.copy(content = null) else it } else state.items.filterNot { it.id == entry.id }
+            state.copy(items = items, total = state.total - (state.items.size - items.size))
+        }
+    }
+
+    fun remove(id: String) {
+        mutableState.update { state -> state.copy(items = state.items.filterNot { it.id == id }, total = (state.total - 1).coerceAtLeast(0)) }
+    }
+
+    private fun reload(refreshing: Boolean = false) {
+        generation += 1
+        if (!refreshing) mutableState.update { it.copy(items = emptyList(), page = 0, total = 0, hasMore = true) }
+        fetch(page = 1, refreshing = refreshing, request = generation)
+    }
+
+    private fun fetch(page: Int, refreshing: Boolean, request: Int) {
+        mutableState.update { it.copy(loading = !refreshing, refreshing = refreshing, error = null) }
+        val view = mutableState.value.view
+        val query = mutableState.value.query
+        viewModelScope.launch {
+            try {
+                val result = api.entries(view, query, page)
+                if (request != generation) return@launch
+                mutableState.update { state ->
+                    val items = if (page == 1) result.items else state.items + result.items.filter { new -> state.items.none { it.id == new.id } }
+                    state.copy(items = items, page = result.page, total = result.total, hasMore = result.hasMore, loading = false, refreshing = false)
+                }
+            } catch (error: Exception) {
+                if (request != generation) return@launch
+                mutableState.update { it.copy(loading = false, refreshing = false, error = error.message ?: "The library could not load.") }
+            }
+        }
+    }
+}

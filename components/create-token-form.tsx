@@ -13,7 +13,13 @@ export function CreateTokenForm() {
         <button className="primary-button" disabled={pending}>{pending ? "Creating…" : "Create token"}</button>
       </form>
       {state.error ? <p className="form-error">{state.error}</p> : null}
-      {state.token ? <div className="token-secret"><strong>Copy this token now. It will not be shown again.</strong><code>{state.token}</code></div> : null}
+      {state.token ? <div className="token-secret"><strong>Copy this token now. It will not be shown again.</strong><code>{state.token}</code>
+        {state.connectQr ? <figure className="token-qr">
+          {/* eslint-disable-next-line @next/next/no-img-element -- an inline data URL, not an optimizable asset */}
+          <img src={state.connectQr} alt="QR code that connects the Wallaby Android app with this token" width={200} height={200} />
+          <figcaption>Using the Android app? Scan this with your phone&apos;s camera to connect in one step.</figcaption>
+        </figure> : null}
+      </div> : null}
     </div>
   );
 }

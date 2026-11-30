@@ -492,6 +492,9 @@ form[aria-busy="true"] button[type="submit"], form[aria-busy="true"] button:not(
 .token-creator form { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
 .token-secret { margin-top: 10px; padding: 12px; display: grid; gap: 8px; background: var(--notice-bg); border: 1px solid var(--notice-line); border-radius: 4px; font-size: .66rem; }
 .token-secret code { overflow-wrap: anywhere; color: var(--notice-ink-strong); user-select: all; }
+.token-qr { margin: 4px 0 0; display: flex; align-items: center; gap: 12px; }
+.token-qr img { flex: none; padding: 6px; background: #fff; border-radius: 4px; }
+.token-qr figcaption { color: var(--muted); line-height: 1.5; }
 .token-list { margin-top: 18px; display: grid; gap: 7px; }
 .token-list > div { padding: 11px; display: grid; grid-template-columns: 20px 1fr auto; align-items: center; gap: 8px; color: var(--muted); background: var(--white); border: 1px solid var(--line); border-radius: 4px; }
 .token-list span { display: grid; gap: 2px; }

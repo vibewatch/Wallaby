@@ -6,7 +6,7 @@ Coming from wallabag, Pocket, Instapaper, Omnivore, Pinboard, or browser bookmar
 
 ## What it does
 
-- Save a URL from the library, a bookmarklet, the installed app's share sheet, or the Chrome and Firefox [browser companion](extensions/README.md); Wallaby fetches it safely, extracts a readable copy, and saving a known URL merges its new tags instead of duplicating it
+- Save a URL from the library, a bookmarklet, the installed app's share sheet, the [Android app](android/README.md), or the Chrome and Firefox [browser companion](extensions/README.md); Wallaby fetches it safely, extracts a readable copy, and saving a known URL merges its new tags instead of duplicating it
 - Unread, archive, starred, all, annotated, tag, and untagged views, sortable by saved date, title, reading time, or publication date, in a one-click list or grid layout
 - Ranked full-text search with prefix and quoted-phrase matching, highlighted snippets, and advanced filters for reading time, dates, domain, language, and extraction state
 - A responsive reader with typography preferences, reading progress and resume, highlights with notes, previous/next stepping through the list it was opened from, and public share links
@@ -118,6 +118,7 @@ It ships all 2,059 CC0 site configs from [graby-site-config](https://github.com/
 - `packages/extractor/` — the framework-independent extraction engine
 - `packages/extractor-site-config/` — host extraction definitions from the CC0 corpus
 - `extensions/` — the Chrome and Firefox companion
+- `android/` — the native Android client, built with Kotlin and Jetpack Compose
 - `docs/` — API reference, extraction map, and operations guides
 
 The interface uses Mona Sans, Noto Sans SC, and JetBrains Mono, self-hosted through Fontsource under the SIL Open Font License, so readers never contact a font CDN. License texts ship in [public/font-licenses.txt](public/font-licenses.txt).

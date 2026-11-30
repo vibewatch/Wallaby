@@ -769,6 +769,8 @@ test("a one-time bearer token authenticates without a browser session", async ({
   await page.locator(".token-creator").getByRole("button", { name: "Create token" }).click();
   const token = await page.locator(".token-secret code").textContent();
   expect(token).toMatch(/^wby_/);
+  // The same token, as a QR code the Android app opens to connect in one step.
+  await expect(page.getByAltText("QR code that connects the Wallaby Android app with this token")).toHaveAttribute("src", /^data:image\/png;base64,/);
 
   const anonymousApi = await apiRequest.newContext({ baseURL: e2eBaseUrl });
   const response = await anonymousApi.get("/api/entries?perPage=1", { headers: { authorization: `Bearer ${token}` } });
