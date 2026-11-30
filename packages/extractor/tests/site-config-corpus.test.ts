@@ -28,6 +28,7 @@ const XPATH_FIELDS = [
 ] as const;
 
 const packageRoot = join(process.cwd(), "packages", "extractor-site-config");
+const retired = JSON.parse(readFileSync(join(packageRoot, "retired.json"), "utf8")) as Record<string, { reason: string; checked: string; evidence: string }>;
 const knownIssues = JSON.parse(readFileSync(join(packageRoot, "known-issues.json"), "utf8")) as {
   invalidXPath: Record<string, string>;
   misspelledDirectives: Record<string, string>;
@@ -65,12 +66,29 @@ beforeAll(() => {
 });
 
 describe("site-config corpus validity", () => {
-  it("ships the full corpus with required anchors present", () => {
-    const recorded = /^- Files: ([\d,]+) /m.exec(readFileSync(join(packageRoot, "SOURCE.md"), "utf8"))?.[1];
-    expect(Object.keys(corpus)).toHaveLength(Number(recorded?.replaceAll(",", "")));
+  it("ships the upstream corpus, less the configs for sites that no longer exist, with required anchors present", () => {
+    const filesLine = /^- Files: ([\d,]+) .*$/m.exec(readFileSync(join(packageRoot, "SOURCE.md"), "utf8"));
+    const count = (value: string | undefined) => Number(value?.replaceAll(",", ""));
+    expect(Object.keys(corpus)).toHaveLength(count(filesLine?.[1]));
+    const upstream = /\(([\d,]+) upstream, less ([\d,]+) retired/.exec(filesLine?.[0] ?? "");
+    const retiredNames = Object.keys(retired);
+    if (retiredNames.length) {
+      expect(count(upstream?.[2])).toBe(retiredNames.length);
+      expect(count(upstream?.[1])).toBe(Object.keys(corpus).length + retiredNames.length);
+    }
     for (const required of ["global.txt", ".wikipedia.org.txt", ".wordpress.com.txt", "medium.com.txt"]) {
       expect(corpus).toHaveProperty(required);
     }
+  });
+
+  it("records why each retired config's site is gone, and ships none of them", () => {
+    for (const [name, retirement] of Object.entries(retired)) {
+      expect(corpus, name).not.toHaveProperty(name);
+      expect(["domain", "unreachable", "parked"], name).toContain(retirement.reason);
+      expect(retirement.checked, name).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(retirement.evidence.length, name).toBeGreaterThan(10);
+    }
+    expect(retired).not.toHaveProperty("global.txt");
   });
 
   it("every config parses to a SiteConfig without throwing", () => {

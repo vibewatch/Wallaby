@@ -1,0 +1,112 @@
+{
+  "articles.washingtonpost.com.txt": {
+    "reason": "unreachable",
+    "checked": "2026-11-30",
+    "evidence": "articles.washingtonpost.com: https: UND_ERR_CONNECT_TIMEOUT; http: UND_ERR_CONNECT_TIMEOUT | www.articles.washingtonpost.com does not resolve | not archived working in the last year"
+  },
+  "bobbyromeo.com.txt": {
+    "reason": "domain",
+    "checked": "2026-11-30",
+    "evidence": "bobbyromeo.com does not resolve | www.bobbyromeo.com does not resolve"
+  },
+  "cfclrk.com.txt": {
+    "reason": "domain",
+    "checked": "2026-11-30",
+    "evidence": "cfclrk.com does not resolve | www.cfclrk.com does not resolve"
+  },
+  "code.activestate.com.txt": {
+    "reason": "domain",
+    "checked": "2026-11-30",
+    "evidence": "code.activestate.com does not resolve | www.code.activestate.com does not resolve"
+  },
+  "codinghorror.com.txt": {
+    "reason": "unreachable",
+    "checked": "2026-11-30",
+    "evidence": "codinghorror.com: https: no response within 20 seconds; http: HTTP 522 (origin down) | www.codinghorror.com does not resolve | not archived working in the last year"
+  },
+  "commentarymagazine.com.txt": {
+    "reason": "unreachable",
+    "checked": "2026-11-30",
+    "evidence": "commentarymagazine.com: https: UND_ERR_CONNECT_TIMEOUT; http: HTTP 523 (origin down) | www.commentarymagazine.com: https: HTTP 523 (origin down); http: HTTP 523 (origin down) | not archived working in the last year"
+  },
+  "composer.spitfireaudio.com.txt": {
+    "reason": "unreachable",
+    "checked": "2026-11-30",
+    "evidence": "composer.spitfireaudio.com: https: UND_ERR_CONNECT_TIMEOUT; http: UND_ERR_CONNECT_TIMEOUT | www.composer.spitfireaudio.com does not resolve | not archived working in the last year"
+  },
+  "cooper.com.txt": {
+    "reason": "parked",
+    "checked": "2026-11-30",
+    "evidence": "cooper.com: https://cooper.com/ redirects to www.atom.com | www.cooper.com: https://www.cooper.com/ redirects to www.atom.com"
+  },
+  "expresso.sapo.pt.txt": {
+    "reason": "unreachable",
+    "checked": "2026-11-30",
+    "evidence": "expresso.sapo.pt: https: UND_ERR_CONNECT_TIMEOUT; http: ECONNREFUSED | www.expresso.sapo.pt: https: ECONNREFUSED; http: ECONNREFUSED | not archived working in the last year"
+  },
+  "focus-numerique.com.txt": {
+    "reason": "unreachable",
+    "checked": "2026-11-30",
+    "evidence": "focus-numerique.com: https: UND_ERR_CONNECT_TIMEOUT; http: UND_ERR_CONNECT_TIMEOUT | www.focus-numerique.com: https: UND_ERR_CONNECT_TIMEOUT; http: UND_ERR_CONNECT_TIMEOUT | not archived working in the last year"
+  },
+  "gizmologia.com.txt": {
+    "reason": "unreachable",
+    "checked": "2026-11-30",
+    "evidence": "gizmologia.com: https: EAI_AGAIN; http: EAI_AGAIN | www.gizmologia.com: https: EAI_AGAIN; http: EAI_AGAIN | not archived working in the last year"
+  },
+  "goodfil.ms.txt": {
+    "reason": "unreachable",
+    "checked": "2026-11-30",
+    "evidence": "goodfil.ms: https: UND_ERR_CONNECT_TIMEOUT; http: UND_ERR_CONNECT_TIMEOUT | www.goodfil.ms: https: UND_ERR_CONNECT_TIMEOUT; http: UND_ERR_CONNECT_TIMEOUT | not archived working in the last year"
+  },
+  "kenfm.de.txt": {
+    "reason": "unreachable",
+    "checked": "2026-11-30",
+    "evidence": "kenfm.de: https: UND_ERR_CONNECT_TIMEOUT; http: UND_ERR_CONNECT_TIMEOUT | www.kenfm.de: https: UND_ERR_CONNECT_TIMEOUT; http: UND_ERR_CONNECT_TIMEOUT | not archived working in the last year"
+  },
+  "kingz.fr.txt": {
+    "reason": "parked",
+    "checked": "2026-11-30",
+    "evidence": "kingz.fr: https://kingz.fr/ shows \"Buy this domain\" | www.kingz.fr: https://www.kingz.fr/ shows \"Buy this domain\""
+  },
+  "labs.bishopfox.com.txt": {
+    "reason": "domain",
+    "checked": "2026-11-30",
+    "evidence": "labs.bishopfox.com does not resolve | www.labs.bishopfox.com does not resolve"
+  },
+  "mactalk.com.au.txt": {
+    "reason": "parked",
+    "checked": "2026-11-30",
+    "evidence": "mactalk.com.au: https://mactalk.com.au/ shows \"This domain may be for sale\" | www.mactalk.com.au: https://www.mactalk.com.au/ shows \"This domain may be for sale\""
+  },
+  "missnumerique.com.txt": {
+    "reason": "unreachable",
+    "checked": "2026-11-30",
+    "evidence": "missnumerique.com: https: UND_ERR_CONNECT_TIMEOUT; http: UND_ERR_CONNECT_TIMEOUT | www.missnumerique.com: https: UND_ERR_CONNECT_TIMEOUT; http: UND_ERR_CONNECT_TIMEOUT | not archived working in the last year"
+  },
+  "mithatkonar.com.txt": {
+    "reason": "unreachable",
+    "checked": "2026-11-30",
+    "evidence": "mithatkonar.com: https: UND_ERR_CONNECT_TIMEOUT; http: UND_ERR_CONNECT_TIMEOUT | www.mithatkonar.com: https: UND_ERR_CONNECT_TIMEOUT; http: UND_ERR_CONNECT_TIMEOUT | not archived working in the last year"
+  },
+  "onlinewelten.com.txt": {
+    "reason": "unreachable",
+    "checked": "2026-11-30",
+    "evidence": "onlinewelten.com: https: UND_ERR_CONNECT_TIMEOUT; http: UND_ERR_CONNECT_TIMEOUT | www.onlinewelten.com: https: UND_ERR_CONNECT_TIMEOUT; http: UND_ERR_CONNECT_TIMEOUT | not archived working in the last year"
+  },
+  "ostprog.de.txt": {
+    "reason": "domain",
+    "checked": "2026-11-30",
+    "evidence": "ostprog.de does not resolve | www.ostprog.de does not resolve"
+  },
+  "rodrigo.sharpcube.com.txt": {
+    "reason": "domain",
+    "checked": "2026-11-30",
+    "evidence": "rodrigo.sharpcube.com does not resolve | www.rodrigo.sharpcube.com does not resolve"
+  },
+  "uk.xbox360.ign.com.txt": {
+    "reason": "domain",
+    "checked": "2026-11-30",
+    "evidence": "uk.xbox360.ign.com does not resolve | www.uk.xbox360.ign.com does not resolve"
+  }
+}

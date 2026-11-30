@@ -30,7 +30,7 @@ The engine exposes these entry points:
 | One-level wildcard config | Supported | `.example.com` lookup | Mirror every invalid-host/cache nuance |
 | Global config merge | Supported | Arrays, scalar fallback, headers, replacements | Full `if_page_contains` merge behavior for next-page rules |
 | Site-config parser | Supported | Every directive graby reads, with the same parsing, plus the Full-Text RSS directives `dissolve`, `move_into(target)`, `convert_double_br_tags`, and `skip_id_or_class` that graby ignores; see [Directive coverage](#directive-coverage) | — |
-| Site-config corpus | Supported | All 2,059 CC0 configs from `j0k3r/graby-site-config` at `7bdaa90`, byte for byte, loaded once per server process; `npm run site-configs:refresh` mirrors any upstream commit and reports added, updated, and removed files | — |
+| Site-config corpus | Supported | The CC0 configs from `j0k3r/graby-site-config` at `7bdaa90`, byte for byte, loaded once per server process: 2,037 of its 2,059, because configs for sites that no longer exist are retired. `npm run site-configs:retire` checks every config's hosts three times, ten minutes apart, and retires a config only when its domain no longer exists, nothing answers and the Internet Archive has no working capture of it from the last year, or a parking or for-sale page answers instead of a site; `retired.json` records each with its evidence. `npm run site-configs:refresh` mirrors any upstream commit, reports added, updated, and removed files, and does not bring retired configs back | — |
 | Fingerprint-based configs | Supported | Default Blogger (both orders), WordPress, Medium (`data-rh`), Substack, and ippen.media fingerprints plus configurable regex-to-host map | Port the complete upstream fingerprint fixture matrix |
 | OpenGraph metadata | Supported | Title, non-`data:` image (og:image → url → secure_url), locale, published-over-modified date | Fixture parity for duplicate/invalid properties |
 | JSON-LD metadata | Supported | Graph flattening, headline/name, authors, dates, images, article body; ignores `Organization\|WebSite\|Person\|VideoGame` and their names as title candidates | Match upstream graby's title conflict behavior on every fixture |
@@ -107,6 +107,8 @@ The fixes behind the difference, each measured on the pages it applies to:
 - **Transport**: response headers up to 64 KiB (larevuedesmedias.ina.fr sends 24 KiB) and an uncompressed retry when gzip is followed by trailing text (framablog.org).
 - **XPath engine**: jsdom's engine is quadratic in sibling count. A 6.7 MB Project Gutenberg book took over fifteen minutes to extract, blocking the server, and now takes 19 seconds; the vendored engine selected exactly what jsdom's does for all 5,501 distinct corpus expressions on 30 live pages (165,030 evaluations).
 
+These runs predate retiring the 22 configs whose sites no longer exist; their 22 test pages are among the 2,085, and 7 of them were read from archived copies, which generic detection extracts as fully without the retired rules.
+
 What remains is mostly outside the extractor: sites refusing datacenter addresses whose pages were never archived, test pages that no longer exist anywhere, and pages that render their article with JavaScript only. Sites that refuse the server can still be saved from the browser companion with **Save content from this page**, which sends the article text from the reader's own copy. Some upstream configs point at sites whose markup has changed; those are fixed upstream, in [graby-site-config](https://github.com/j0k3r/graby-site-config), and mirrored with `npm run site-configs:refresh`.
 
 ## Security boundaries
@@ -131,8 +133,9 @@ The test suite covers:
 - fingerprint config selection plus bounded single-page and multipage retrieval.
 - static and dynamic authenticated form fields, XPath/regex token discovery, login cookies, and protected article retrieval through an injected transport.
 - the default ZIP/audio/video actions, full-MIME precedence, custom labels, escaped link output, and configured MIME exclusions.
-- reconciliation of all 2,059 configs: 914 title rules, 2,012 body rules, 8,880 strip rules, and 48 authenticated-site definitions; every one of their 8,527 XPath expressions evaluates except three that are invalid XPath 1.0 upstream (recorded with reasons in `packages/extractor-site-config/known-issues.json`).
+- reconciliation of all 2,037 shipped configs: 910 title rules, 1,992 body rules, 8,843 strip rules, and 48 authenticated-site definitions; every one of their 8,476 XPath expressions evaluates except three that are invalid XPath 1.0 upstream (recorded with reasons in `packages/extractor-site-config/known-issues.json`).
 - every directive any config uses is implemented or documented as not applicable; a corpus refresh that introduces an unknown directive fails the test suite.
+- that no retired config ships, that each records why its site is gone, and that the shipped and retired counts add up to the upstream snapshot;
 - the Internet Archive fallback for refused, removed, failing, and unreachable pages, its pacing and 429 pause, and that it never applies to logins, private addresses, or home-page captures;
 - the vendored XPath engine selecting what jsdom's own engine selects, and extracting an 8,000-paragraph page in linear time;
 - the generic fallback for site rules that yield no article, and its limits (image-only results and `autodetect_on_failure: no`).

@@ -56,5 +56,6 @@ describe("real instance setup", () => {
     await run("prisma/seed.ts");
     expect(await prisma.user.count()).toBe(1);
     expect((await prisma.user.findUniqueOrThrow({ where: { id: admin.id } })).passwordHash).toBe(admin.passwordHash);
-  });
+    // Three script processes, each starting tsx and hashing a password, outgrow the default 5 seconds on a busy machine.
+  }, 30_000);
 });
