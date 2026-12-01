@@ -14,8 +14,12 @@ export async function authenticateApiRequest(request: Request): Promise<string |
   const rawToken = authorization.slice(7).trim();
   const hash = createHash("sha256").update(rawToken).digest("hex");
   const token = await db.apiToken.findUnique({ where: { tokenHash: hash } });
-  if (!token || (token.expiresAt && token.expiresAt < new Date())) return null;
-  await db.apiToken.update({ where: { id: token.id }, data: { lastUsedAt: new Date() } });
+  const now = new Date();
+  if (!token || (token.expiresAt && token.expiresAt < now)) return null;
+  // Settings shows the day a token was last used; a client making many requests should not make each a database write.
+  if (!token.lastUsedAt || now.getTime() - token.lastUsedAt.getTime() > 60_000) {
+    await db.apiToken.update({ where: { id: token.id }, data: { lastUsedAt: now } });
+  }
   return token.userId;
 }
 
