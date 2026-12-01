@@ -1,4 +1,4 @@
-import { createHash, randomInt } from "node:crypto";
+import { createHash, randomInt, timingSafeEqual } from "node:crypto";
 
 import { hash } from "bcryptjs";
 
@@ -55,6 +55,15 @@ export type SetupResult = "created" | "invalid" | "taken" | "limited" | "complet
 export async function completeSetup(code: string, input: AdministratorInput, headers?: HeaderSource, now = new Date()): Promise<SetupResult> {
   if ((await checkAuthThrottle(THROTTLE_IDENTITY, headers, now)).limited) return "limited";
   if (!await needsSetup()) return "complete";
+  // A wrong code is turned away before the password is hashed, so guessing costs the server no bcrypt work.
+  // The transaction below claims the code again, so this check cannot let two attempts both succeed.
+  const offered = Buffer.from(digest(normalizeSetupCode(code)));
+  const issued = await db.instanceConfiguration.findUnique({ where: { id: "default" }, select: { setupCodeHash: true, setupCodeExpiresAt: true } });
+  const expected = Buffer.from(issued?.setupCodeHash ?? "");
+  if (!issued?.setupCodeExpiresAt || issued.setupCodeExpiresAt <= now || expected.length !== offered.length || !timingSafeEqual(expected, offered)) {
+    await recordAuthFailure(THROTTLE_IDENTITY, headers, now);
+    return "invalid";
+  }
   const passwordHash = await hash(input.password, 12);
   const outcome = await db.$transaction(async (transaction): Promise<"created" | "invalid" | "taken"> => {
     const claimed = await transaction.instanceConfiguration.updateMany({
