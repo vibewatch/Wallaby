@@ -15,6 +15,7 @@ data class LibraryState(
     val query: String = "",
     val items: List<Entry> = emptyList(),
     val page: Int = 0,
+    val perPage: Int = 30,
     val total: Int = 0,
     val hasMore: Boolean = true,
     val loading: Boolean = false,
@@ -47,7 +48,10 @@ class LibraryViewModel(private val api: WallabyApi) : ViewModel() {
     fun loadMore() {
         val current = mutableState.value
         if (current.loading || current.refreshing || !current.hasMore) return
-        fetch(page = current.page + 1, refreshing = false, request = generation)
+        // The page is worked out from what is already listed, not counted up: archiving or deleting an
+        // entry moves every later one up a place on the server, and the next page would skip one.
+        // Entries already listed are filtered out of the answer.
+        fetch(page = current.items.size / current.perPage + 1, refreshing = false, request = generation)
     }
 
     /** Reflects a change made in the reader without refetching the list. */
@@ -84,7 +88,7 @@ class LibraryViewModel(private val api: WallabyApi) : ViewModel() {
                 if (request != generation) return@launch
                 mutableState.update { state ->
                     val items = if (page == 1) result.items else state.items + result.items.filter { new -> state.items.none { it.id == new.id } }
-                    state.copy(items = items, page = result.page, total = result.total, hasMore = result.hasMore, loading = false, refreshing = false)
+                    state.copy(items = items, page = result.page, perPage = result.perPage, total = result.total, hasMore = result.hasMore, loading = false, refreshing = false)
                 }
             } catch (error: Exception) {
                 if (request != generation) return@launch
