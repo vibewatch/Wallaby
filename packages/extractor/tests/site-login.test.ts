@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { Extractor, type Fetcher } from "../src";
+import { Extractor, type Fetcher, type FetchResult } from "../src";
 
 describe("site logins", () => {
   it("send the reader's credentials only to the site they belong to, even when the article redirects elsewhere", async () => {
     const posts: string[] = [];
     const fetcher: Fetcher = {
-      async fetch(url, _headers, request) {
+      async fetch(url, _headers, request): Promise<FetchResult> {
         if (request?.method === "POST") { posts.push(url.toString()); return { body: "", url: url.toString(), status: 200, headers: {}, mimeType: "text/html" }; }
         // The article redirects to another host whose page looks logged out.
         return { body: `<html><body><div id="login">Sign in</div><article><p>${"Text. ".repeat(60)}</p></article></body></html>`, url: "https://1.1.1.1/landing", status: 200, headers: { "content-type": "text/html" }, mimeType: "text/html" };
