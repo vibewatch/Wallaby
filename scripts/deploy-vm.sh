@@ -247,7 +247,13 @@ prune_backups() {
 }
 prune_backups '*.tar.gz' || true
 prune_backups 'postgresql-*.dump' || true
-docker images --no-trunc --format '{{.Repository}}@{{.Digest}}' ghcr.io/vibewatch/wallaby \
-  | grep -vxF -e "$image" -e "${previous_image:-none}" | xargs -r docker rmi >/dev/null 2>&1 || true
+# With the containerd image store an image's ID is the manifest digest the deployment pins and its Digest
+# is empty; with the classic store it is the other way round. An image is kept if either matches.
+keep=" ${image#*@} ${previous_image#*@} "
+{
+  docker images --no-trunc --format '{{.ID}} {{.Digest}}' ghcr.io/vibewatch/wallaby | while read -r id digest; do
+    [[ "$keep" == *" $id "* || ( -n "$digest" && "$keep" == *" $digest "* ) ]] || docker rmi "$id" >/dev/null 2>&1 || true
+  done
+} || true
 
 printf '\nWALLABY_DEPLOY_OK %s\n' "$commit"
