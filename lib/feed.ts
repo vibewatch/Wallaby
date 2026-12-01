@@ -2,6 +2,7 @@ import type { Prisma } from "@prisma/client";
 
 import { db } from "@/lib/db";
 import { pageNumber } from "@/lib/pagination";
+import { escapeXml, xmlCdata } from "@/lib/text";
 
 export async function renderPrivateFeed(request: Request, input: { username: string; token: string; view?: string; tag?: string; page?: string }) {
   const user = await db.user.findUnique({ where: { username: input.username }, include: { preference: true } });
@@ -42,29 +43,21 @@ function atomResponse(entries: FeedEntry[], title: string, url: URL, page: numbe
     return next.toString();
   };
   const links = [
-    `<link href="${xml(url.toString())}" rel="self" />`,
-    `<link href="${xml(pageUrl(1))}" rel="first" />`,
-    `<link href="${xml(pageUrl(pages))}" rel="last" />`,
-    page > 1 ? `<link href="${xml(pageUrl(page - 1))}" rel="previous" />` : "",
-    page < pages ? `<link href="${xml(pageUrl(page + 1))}" rel="next" />` : "",
+    `<link href="${escapeXml(url.toString())}" rel="self" />`,
+    `<link href="${escapeXml(pageUrl(1))}" rel="first" />`,
+    `<link href="${escapeXml(pageUrl(pages))}" rel="last" />`,
+    page > 1 ? `<link href="${escapeXml(pageUrl(page - 1))}" rel="previous" />` : "",
+    page < pages ? `<link href="${escapeXml(pageUrl(page + 1))}" rel="next" />` : "",
   ].join("");
-  const items = entries.map((entry) => `<entry><id>${xml(entry.uid ?? entry.id)}</id><title>${xml(entry.title)}</title><link href="${xml(entry.url)}" rel="alternate" /><published>${entry.createdAt.toISOString()}</published><updated>${entry.updatedAt.toISOString()}</updated><summary>${xml(entry.summary ?? "")}</summary><content type="html"><![CDATA[${cdata(entry.content)}]]></content></entry>`).join("");
-  return xmlResponse(`<?xml version="1.0" encoding="utf-8"?><feed xmlns="http://www.w3.org/2005/Atom"><id>${xml(pageUrl(1))}</id><title>${xml(title)}</title><updated>${updated.toISOString()}</updated><generator>Wallaby</generator>${links}${items}</feed>`, "application/atom+xml");
+  const items = entries.map((entry) => `<entry><id>${escapeXml(entry.uid ?? entry.id)}</id><title>${escapeXml(entry.title)}</title><link href="${escapeXml(entry.url)}" rel="alternate" /><published>${entry.createdAt.toISOString()}</published><updated>${entry.updatedAt.toISOString()}</updated><summary>${escapeXml(entry.summary ?? "")}</summary><content type="html"><![CDATA[${xmlCdata(entry.content)}]]></content></entry>`).join("");
+  return xmlResponse(`<?xml version="1.0" encoding="utf-8"?><feed xmlns="http://www.w3.org/2005/Atom"><id>${escapeXml(pageUrl(1))}</id><title>${escapeXml(title)}</title><updated>${updated.toISOString()}</updated><generator>Wallaby</generator>${links}${items}</feed>`, "application/atom+xml");
 }
 
 function rssResponse(entries: FeedEntry[], title: string, url: URL): Response {
-  const items = entries.map((entry) => `<item><guid isPermaLink="false">${xml(entry.uid ?? entry.id)}</guid><title>${xml(entry.title)}</title><link>${xml(entry.url)}</link><pubDate>${entry.createdAt.toUTCString()}</pubDate><description><![CDATA[${cdata(entry.content)}]]></description></item>`).join("");
-  return xmlResponse(`<?xml version="1.0" encoding="utf-8"?><rss version="2.0"><channel><title>${xml(title)}</title><link>${xml(url.toString())}</link><description>${xml(title)} private reading feed</description>${items}</channel></rss>`, "application/rss+xml");
+  const items = entries.map((entry) => `<item><guid isPermaLink="false">${escapeXml(entry.uid ?? entry.id)}</guid><title>${escapeXml(entry.title)}</title><link>${escapeXml(entry.url)}</link><pubDate>${entry.createdAt.toUTCString()}</pubDate><description><![CDATA[${xmlCdata(entry.content)}]]></description></item>`).join("");
+  return xmlResponse(`<?xml version="1.0" encoding="utf-8"?><rss version="2.0"><channel><title>${escapeXml(title)}</title><link>${escapeXml(url.toString())}</link><description>${escapeXml(title)} private reading feed</description>${items}</channel></rss>`, "application/rss+xml");
 }
 
 function xmlResponse(body: string, contentType: string): Response {
   return new Response(body, { headers: { "content-type": `${contentType}; charset=utf-8`, "cache-control": "private, max-age=60", "x-content-type-options": "nosniff" } });
-}
-
-function cdata(value: string): string {
-  return value.replace(/]]>/g, "]]]]><![CDATA[>");
-}
-
-function xml(value: string): string {
-  return value.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[character]!);
 }

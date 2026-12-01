@@ -9,6 +9,7 @@ import sharp from "sharp";
 
 import { readEntryImage } from "@/lib/article-images";
 import type { ExportEntry } from "@/lib/exports";
+import { escapeXml } from "@/lib/text";
 
 export type BinaryExportFormat = "epub" | "pdf";
 export type BinaryExportEntry = ExportEntry & {
@@ -44,7 +45,6 @@ const BLOCK_TAGS = new Set([
   "address", "article", "aside", "blockquote", "dd", "details", "div", "dl", "dt", "figcaption", "figure", "footer", "h1", "h2",
   "h3", "h4", "h5", "h6", "header", "hr", "li", "main", "nav", "ol", "p", "pre", "section", "summary", "table", "tr", "ul",
 ]);
-const INVALID_XML = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g;
 const wordSegmenter = new Intl.Segmenter(undefined, { granularity: "word" });
 
 export async function renderBinaryExport(entries: BinaryExportEntry[], format: BinaryExportFormat): Promise<BinaryExport> {
@@ -381,7 +381,7 @@ function safeUrl(value: string | null, allowFragment: boolean): string | null {
 }
 
 function xml(value: string): string {
-  return value.replace(INVALID_XML, "").replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[character]!);
+  return escapeXml(value);
 }
 
 function loadFontBytes(): Promise<Uint8Array> {

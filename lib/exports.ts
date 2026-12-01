@@ -1,7 +1,7 @@
 import type { Annotation, Entry, Tag } from "@prisma/client";
 
 import { serializeExportEntry } from "@/lib/entry-serializer";
-import { stripHtml } from "@/lib/text";
+import { escapeXml, stripHtml, xmlCdata } from "@/lib/text";
 
 export type TextExportFormat = "json" | "csv" | "xml" | "txt" | "md";
 export type ExportEntry = Entry & { tags: Tag[]; annotations: Annotation[] };
@@ -61,14 +61,14 @@ const layouts: Record<Exclude<TextExportFormat, "json">, ExportLayout> = {
     contentType: "application/xml; charset=utf-8",
     open: '<?xml version="1.0" encoding="UTF-8"?>\n<wallaby>',
     entry: (entry) => `
-  <entry id="${xml(entry.id)}">
-    <title>${xml(entry.title)}</title>
-    <url>${xml(entry.url)}</url>
+  <entry id="${escapeXml(entry.id)}">
+    <title>${escapeXml(entry.title)}</title>
+    <url>${escapeXml(entry.url)}</url>
     <createdAt>${entry.createdAt.toISOString()}</createdAt>
     <archived>${entry.archived}</archived>
     <starred>${entry.starred}</starred>
-    <tags>${entry.tags.map((tag) => `<tag>${xml(tag.label)}</tag>`).join("")}</tags>
-    <content><![CDATA[${entry.content.replace(/]]>/g, "]]]]><![CDATA[>")}]]></content>
+    <tags>${entry.tags.map((tag) => `<tag>${escapeXml(tag.label)}</tag>`).join("")}</tags>
+    <content><![CDATA[${xmlCdata(entry.content)}]]></content>
   </entry>`,
     separator: "",
     close: "\n</wallaby>",
@@ -155,6 +155,3 @@ function csv(value: string): string {
   return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
 
-function xml(value: string): string {
-  return value.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[character]!);
-}

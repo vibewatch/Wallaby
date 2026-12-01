@@ -21,3 +21,22 @@ export function escapeHtml(value: string): string {
 export function cssUrl(value: string): string {
   return `url("${value.replace(/["\\\n\r\f]/g, (character) => `\\${character.charCodeAt(0).toString(16)} `)}")`;
 }
+
+/**
+ * Text that XML 1.0 can carry. Scraped pages contain control characters and unpaired surrogates that it
+ * forbids, and one of them makes a whole feed or export unreadable, so they are dropped or replaced.
+ */
+export function xmlSafe(value: string): string {
+  return value
+    .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "\uFFFD")
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, "");
+}
+
+export function escapeXml(value: string): string {
+  return xmlSafe(value).replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[character]!);
+}
+
+/** A CDATA section's text, split around any `]]>` that would end it early. */
+export function xmlCdata(value: string): string {
+  return xmlSafe(value).replace(/]]>/g, "]]]]><![CDATA[>");
+}
