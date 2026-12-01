@@ -38,7 +38,7 @@ fun readerDocument(entry: Entry, dark: Boolean): String {
 private fun snapshotNotice(entry: Entry): String {
     val snapshot = entry.snapshot ?: return ""
     val date = snapshot.capturedAt?.take(10)?.let { " of $it" }.orEmpty()
-    return "<p class=\"snapshot\">The site would not serve this page to Wallaby, so it was saved from the Internet Archive's copy$date. " +
+    return "<p class=\"snapshot\">Wallaby could not get this page from its site, so it was saved from the Internet Archive's copy$date. " +
         "<a href=\"${escape(snapshot.url)}\">View the snapshot</a></p>"
 }
 
