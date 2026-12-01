@@ -17,7 +17,9 @@ server of its own.
 1. In Wallaby, open **Settings → API access** and create a token for this phone.
 2. Scan the QR code shown next to the new token with the phone's camera. It opens
    the app with a `wallaby://connect` link carrying the instance address and the
-   token, and the app verifies both before saving them.
+   token. The app shows which instance the link points to and connects only
+   once you confirm, since any web page can open such a link; it then verifies
+   the address and token before saving them.
 
 Or type the instance's address (`https://read.example.com`) and paste the token
 on the app's connect screen.

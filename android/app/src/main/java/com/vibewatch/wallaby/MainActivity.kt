@@ -5,7 +5,11 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import android.widget.Toast
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,16 +35,20 @@ class MainActivity : ComponentActivity() {
     private val connection = mutableStateOf<Connection?>(null)
     private val linkError = mutableStateOf<String?>(null)
     private val lastAddress = mutableStateOf("")
+    // A connection link waiting for the reader to confirm it.
+    private val pendingLink = mutableStateOf<Connection?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val store = ConnectionStore(this)
         connection.value = store.load()
-        handleConnectionLink(intent, store)
+        // After a rotation the activity is recreated with the same intent; its link was already handled.
+        if (savedInstanceState == null) handleConnectionLink(intent)
         setContent {
             WallabyTheme {
                 Surface {
+                    pendingLink.value?.let { candidate -> ConfirmConnection(candidate, connection.value, store) }
                     val current = connection.value
                     if (current == null) {
                         ConnectScreen(notice = linkError.value, initialAddress = lastAddress.value, onConnected = { store.save(it); linkError.value = null; connection.value = it })
@@ -58,19 +66,44 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handleConnectionLink(intent, ConnectionStore(this))
+        handleConnectionLink(intent)
     }
 
-    /** A wallaby://connect link from the QR code in Wallaby's settings connects without typing the token. */
-    private fun handleConnectionLink(intent: Intent?, store: ConnectionStore) {
+    /**
+     * A wallaby://connect link from the QR code in Wallaby's settings connects without typing the token.
+     * Any web page can open such a link, so it only connects once the reader confirms the instance.
+     */
+    private fun handleConnectionLink(intent: Intent?) {
         val data = intent?.data ?: return
         val (baseUrl, token) = runCatching { connectionLink(URI(data.toString())) }.getOrNull() ?: return
-        val candidate = Connection(baseUrl, token)
-        lifecycleScope.launch {
-            runCatching { WallabyApi(candidate).verify() }
-                .onSuccess { store.save(candidate); connection.value = candidate }
-                .onFailure { linkError.value = it.message }
-        }
+        pendingLink.value = Connection(baseUrl, token)
+    }
+
+    @androidx.compose.runtime.Composable
+    private fun ConfirmConnection(candidate: Connection, current: Connection?, store: ConnectionStore) {
+        val host = URI(candidate.baseUrl).host
+        AlertDialog(
+            onDismissRequest = { pendingLink.value = null },
+            title = { Text("Connect to $host?") },
+            text = {
+                val replaces = current?.let { if (it.baseUrl == candidate.baseUrl) " It replaces this phone's current token for it." else " It replaces your connection to ${URI(it.baseUrl).host}." }.orEmpty()
+                Text("This link connects Wallaby to $host with a new API token.$replaces Continue only if you created it in your own Wallaby's settings.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingLink.value = null
+                    lifecycleScope.launch {
+                        runCatching { WallabyApi(candidate).verify() }
+                            .onSuccess { store.save(candidate); linkError.value = null; connection.value = candidate }
+                            .onFailure { problem ->
+                                if (connection.value == null) linkError.value = problem.message
+                                else Toast.makeText(this@MainActivity, problem.message ?: "Could not connect.", Toast.LENGTH_LONG).show()
+                            }
+                    }
+                }) { Text("Connect") }
+            },
+            dismissButton = { TextButton(onClick = { pendingLink.value = null }) { Text("Cancel") } },
+        )
     }
 
     @androidx.compose.runtime.Composable
