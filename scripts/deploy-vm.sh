@@ -130,7 +130,8 @@ PY
 export DOCKER_CONFIG="$payload/docker"
 install -d -m 0700 "$DOCKER_CONFIG"
 docker login ghcr.io --username "$(cat "$payload/registry-user")" --password-stdin < "$payload/registry-token" >/dev/null
-docker pull "$image"
+# A registry that stops responding must fail the deployment, not hold the VM's run-command slot for its full 90 minutes.
+timeout 900 docker pull "$image"
 docker run --rm --network webstack-apps --entrypoint npm --env-file "$payload/staged.env" "$image" run config:validate
 
 compose() {
@@ -185,8 +186,10 @@ rollback() {
 }
 trap rollback ERR
 
+previous_image=""
 if [[ -f "$app/image.env" ]]; then
   old_image=true
+  previous_image=$(sed -n 's/^APP_IMAGE=//p' "$app/image.env")
   compose stop
   backup="$backup_root/$(date -u +%Y%m%dT%H%M%SZ)-$commit.tar.gz"
   tar -czf "$backup.tmp" -C "$app" storage app.env image.env compose.yml app.json
@@ -235,4 +238,16 @@ install -m 0644 "$payload/wallaby.caddy" "$site"
 caddy validate --config /etc/caddy/Caddyfile
 systemctl reload caddy
 trap - ERR
+
+# Every deployment adds a backup pair and an image. Keep the ten newest backups of each kind, and only
+# the running and previous Wallaby images, so the disks do not fill over time. Pruning never fails a
+# deployment that is already healthy.
+prune_backups() {
+  find "$backup_root" -maxdepth 1 -type f -name "$1" -printf '%T@ %p\n' | sort -rn | tail -n +11 | cut -d' ' -f2- | xargs -r -d '\n' rm -f --
+}
+prune_backups '*.tar.gz' || true
+prune_backups 'postgresql-*.dump' || true
+docker images --no-trunc --format '{{.Repository}}@{{.Digest}}' ghcr.io/vibewatch/wallaby \
+  | grep -vxF -e "$image" -e "${previous_image:-none}" | xargs -r docker rmi >/dev/null 2>&1 || true
+
 printf '\nWALLABY_DEPLOY_OK %s\n' "$commit"

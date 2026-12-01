@@ -72,7 +72,9 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # The VM may wait 10 minutes for its deployment lock and 15 for the image pull; a cancelled job would
+    # leave the VM's script running unobserved, so the job outlasts both.
+    timeout-minutes: 40
     environment:
       name: production
       url: https://wallaby.genisisiq.com
