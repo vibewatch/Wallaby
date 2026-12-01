@@ -691,7 +691,10 @@ test("two-factor authentication supports TOTP, trusted devices, recovery, and di
     const recoveryCodes = (await section.locator(".recovery-code-panel pre").textContent())!.trim().split(/\s+/);
     expect(secret).toMatch(/^[A-Z2-7]{32}$/);
     expect(recoveryCodes).toHaveLength(10);
-    await section.getByLabel("Current six-digit code").fill(generateTotp(secret));
+    // Each authenticator code is accepted once, and only codes newer than the last one used, so the codes
+    // this test enters step forward: the previous step's at setup, then the current and the next one at the
+    // two sign-ins. Each is within the allowed drift and newer than the last, however long the test takes.
+    await section.getByLabel("Current six-digit code").fill(generateTotp(secret, Date.now() - 30_000));
     await section.getByRole("button", { name: "Enable authenticator codes" }).click();
     await expect(page).toHaveURL(/\/auth\/signin/);
 
@@ -710,7 +713,7 @@ test("two-factor authentication supports TOTP, trusted devices, recovery, and di
     await page.getByLabel("Password").fill(password);
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect(page).toHaveURL(/\/auth\/two-factor/);
-    await page.getByLabel("Authenticator or recovery code").fill(generateTotp(secret));
+    await page.getByLabel("Authenticator or recovery code").fill(generateTotp(secret, Date.now()));
     await page.getByLabel("Trust this device for 15 days").check();
     await page.getByRole("button", { name: "Complete sign in" }).click();
     await expect(page).toHaveURL(/\/entries/);
@@ -740,7 +743,7 @@ test("two-factor authentication supports TOTP, trusted devices, recovery, and di
     await page.getByLabel("Authenticator or recovery code").fill(recoveryCodes[0]);
     await page.getByRole("button", { name: "Complete sign in" }).click();
     await expect(page.locator(".two-factor-challenge-form .form-error")).toHaveText("That authentication code is invalid.");
-    await page.getByLabel("Authenticator or recovery code").fill(generateTotp(secret));
+    await page.getByLabel("Authenticator or recovery code").fill(generateTotp(secret, Date.now() + 30_000));
     await page.getByRole("button", { name: "Complete sign in" }).click();
     await expect(page).toHaveURL(/\/entries/);
 
