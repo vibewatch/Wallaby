@@ -17,7 +17,7 @@ import { requireAdmin, requireUser } from "@/lib/auth-user";
 import { applyBulkEntryAction, bulkEntryActions } from "@/lib/bulk";
 import { ownedEntryIds, startBulkRefetch } from "@/lib/bulk-refetch";
 import { db } from "@/lib/db";
-import { connectTags, createEntryWithResult, EntryNotFoundError, mergeIntoExistingEntry, parseTags, reloadEntry, tagSlug } from "@/lib/entries";
+import { connectTags, createEntryWithResult, EntryNotFoundError, mergeIntoExistingEntry, parseTags, reloadEntry, SavedCopyKeptError, tagSlug } from "@/lib/entries";
 import { afterArchiveChoices, entryHref, findListNeighbours, libraryHref, parseAfterArchive, readListParam } from "@/lib/entry-list";
 import { InvalidEntryUrlError } from "@/lib/entry-url";
 import { validateIgnoreOriginRule } from "@/lib/ignore-origin";
@@ -397,6 +397,7 @@ export async function refetchEntry(entryId: string): Promise<ActionResult> {
       : { message: "Fetched a fresh copy", tone: "success" };
   } catch (error) {
     if (error instanceof EntryNotFoundError) return { message: "That entry is no longer in your library", tone: "danger" };
+    if (error instanceof SavedCopyKeptError) return { message: `Kept your saved copy: ${error.message}`, tone: "danger" };
     return { message: `The article could not be fetched: ${fetchFailureReason(error)}`, tone: "danger" };
   }
 }

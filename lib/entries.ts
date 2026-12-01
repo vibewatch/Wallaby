@@ -177,12 +177,28 @@ function snapshotFields(extracted: Content | undefined) {
   };
 }
 
+/** A refetch that found nothing better than the saved copy, which is kept as it was. */
+export class SavedCopyKeptError extends Error {
+  constructor(reason: string) {
+    super(reason);
+    this.name = "SavedCopyKeptError";
+  }
+}
+
 export async function reloadEntry(userId: string, entryId: string) {
   const entry = await db.entry.findFirst({ where: { id: entryId, userId } });
   if (!entry) throw new EntryNotFoundError();
   const url = new URL(entry.givenUrl);
   const credential = await findSiteCredential(userId, url.hostname);
   const extracted = await getExtractor().fetchContent(url, undefined, credential);
+  // A readable saved copy is replaced only by another readable one: never by an error page or a
+  // placeholder, and never by an archived capture when the copy came from the site itself.
+  if (!entry.isNotParsed) {
+    if (extracted.isNotParsed || extracted.status >= 400) {
+      throw new SavedCopyKeptError(extracted.status >= 400 ? `the site answered HTTP ${extracted.status}` : "the article could not be isolated");
+    }
+    if (extracted.archive && !entry.snapshotUrl) throw new SavedCopyKeptError("the site would not serve it, and the archive's copy may be older than yours");
+  }
   const plainText = stripHtml(extracted.html);
   const resolvedUrl = await resolveEntryRedirect(userId, entry.url, extracted.url, entry.originUrl);
   await db.entry.update({
