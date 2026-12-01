@@ -38,7 +38,8 @@ export async function assertPublicUrl(url: URL): Promise<void> {
 /** The single rule for which resolved addresses Wallaby may connect to. */
 export function assertPublicAddress(address: string): void {
   if (ipaddr.parse(address).range() !== PUBLIC_RANGE) {
-    throw new TypeError(`URL resolves to a non-public address: ${address}`);
+    // The address stays out of the message: it reaches readers, and would tell them where an internal name points.
+    throw new TypeError("URL resolves to a non-public address");
   }
 }
 

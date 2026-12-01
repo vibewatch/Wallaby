@@ -93,3 +93,9 @@ describe("assertPublicUrl SSRF guard", () => {
     await expect(assertPublicUrl(new URL(url))).rejects.toThrow(/Private hostname is not allowed/);
   });
 });
+
+describe("assertPublicUrl messages", () => {
+  it("never reveal the private address a name resolved to", async () => {
+    await expect(assertPublicUrl(new URL("http://10.20.30.40/"))).rejects.toThrow(/^URL resolves to a non-public address$/);
+  });
+});

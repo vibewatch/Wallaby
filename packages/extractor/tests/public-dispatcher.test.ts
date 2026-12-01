@@ -22,8 +22,8 @@ function lookupWith(addresses: { address: string; family: number }[], all = true
 
 describe("createPublicLookup", () => {
   it("refuses a connection when the hostname now resolves to a private address", async () => {
-    expect((await lookupWith([{ address: "127.0.0.1", family: 4 }])).error?.message).toMatch(/non-public address: 127\.0\.0\.1/);
-    expect((await lookupWith([{ address: "93.184.216.34", family: 4 }, { address: "169.254.169.254", family: 4 }])).error?.message).toMatch(/169\.254\.169\.254/);
+    expect((await lookupWith([{ address: "127.0.0.1", family: 4 }])).error?.message).toBe("URL resolves to a non-public address");
+    expect((await lookupWith([{ address: "93.184.216.34", family: 4 }, { address: "169.254.169.254", family: 4 }])).error?.message).toBe("URL resolves to a non-public address");
     expect((await lookupWith([{ address: "::ffff:10.0.0.1", family: 6 }])).error?.message).toMatch(/non-public/);
     expect((await lookupWith([])).error?.message).toMatch(/did not resolve/);
   });
@@ -55,6 +55,6 @@ describe("publicDispatcher", () => {
 
   it("guards HttpFetcher requests even after the hostname passed its pre-request check", async () => {
     const fetcher = new HttpFetcher({ maxRedirects: 3, maxResponseBytes: 100_000, requestTimeoutMs: 5_000, userAgent: "test" });
-    await expect(fetcher.fetch(new URL(url))).rejects.toMatchObject({ cause: { message: expect.stringMatching(/^URL resolves to a non-public address: (127\.0\.0\.1|::1)$/) } });
+    await expect(fetcher.fetch(new URL(url))).rejects.toMatchObject({ cause: { message: "URL resolves to a non-public address" } });
   });
 });
