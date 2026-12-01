@@ -94,6 +94,12 @@ describe("library exports", () => {
 
   it("escapes CSV and safely splits XML CDATA terminators", () => {
     expect(renderExport([entry], "csv").body).toContain('"A title, with ""quotes"""');
+    // A page title or tag that a spreadsheet would run as a formula is kept as text.
+    for (const title of ['=HYPERLINK("https://evil.example","Open")', "+1+1", "-2+3", "@SUM(A1)"]) {
+      const row = renderExport([{ ...entry, title, tags: [{ id: "t", label: "=cmd", slug: "cmd" }] as typeof entry.tags }], "csv").body.split("\n")[1];
+      expect(row.startsWith(`'${title.slice(0, 1)}`) || row.startsWith(`"'${title.slice(0, 1)}`)).toBe(true);
+      expect(row).not.toMatch(/,=cmd/);
+    }
     const xml = renderExport([entry], "xml").body;
     expect(xml).toContain("https://example.com/story?a=1&amp;b=2");
     expect(xml).toContain("]]]]><![CDATA[>");

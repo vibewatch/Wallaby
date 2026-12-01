@@ -145,8 +145,14 @@ function renderMarkdown(entry: ExportEntry): string {
   return `# ${entry.title}\n\nSource: ${entry.url}\nSaved: ${entry.createdAt.toISOString()}${tags ? `\nTags: ${tags}` : ""}\n\n${stripHtml(entry.content)}`;
 }
 
+/**
+ * A CSV cell. Titles and tags come from the saved pages, and a spreadsheet runs a cell beginning with
+ * =, +, -, @, a tab, or a carriage return as a formula; a leading apostrophe keeps it text (OWASP's
+ * advice for CSV injection), which spreadsheets show without the apostrophe.
+ */
 function csv(value: string): string {
-  return /[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
+  const text = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
 
 function xml(value: string): string {
