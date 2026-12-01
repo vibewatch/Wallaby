@@ -42,7 +42,6 @@ function isCacheableAsset(url) {
 function isPrivate(url) {
   return url.pathname.startsWith("/api/")
     || url.pathname.startsWith("/auth/")
-    || url.pathname.startsWith("/oauth/")
     || url.pathname.startsWith("/media/")
     || url.pathname.startsWith("/feed/")
     || url.pathname.startsWith("/export/");
