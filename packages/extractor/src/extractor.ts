@@ -1,4 +1,5 @@
 import { ConfigBuilder, mergeSiteConfig } from "./site-config";
+import { createDom } from "./dom";
 import { ContentExtractor, type ContentExtractorOptions } from "./content-extractor";
 import { HttpFetcher } from "./fetcher";
 import { evaluateLoginExpression } from "./login-expression";
@@ -219,6 +220,11 @@ export class Extractor {
     if (prefetched === null && this.options.multiPage && extracted.nextPageUrl) {
       extracted = await this.fetchRemainingPages(extracted, fetched.url, cookies);
     }
+    const archive = "archive" in fetched ? fetched.archive : undefined;
+    // A site that no longer answers cannot serve its own images either; the same capture usually holds them.
+    if (archive?.reason === "unreachable" && extracted.isSuccess) {
+      extracted = { ...extracted, html: archivedSiteImages(extracted.html, effectiveUrl, archive.url), image: extracted.image && archivedSiteUrl(extracted.image, effectiveUrl, archive.url) };
+    }
     const content = {
       title: extracted.title ?? this.options.errorMessageTitle,
       html: extracted.isSuccess ? extracted.html : this.options.errorMessage,
@@ -234,7 +240,7 @@ export class Extractor {
       headers: fetched.headers,
       mimeType: fetched.mimeType,
       isNotParsed: !extracted.isSuccess,
-      ...("archive" in fetched && fetched.archive ? { archive: fetched.archive } : {}),
+      ...(archive ? { archive } : {}),
     };
     this.logger.info("extractor.fetch.complete", { host: effectiveUrl.hostname, status: fetched.status, mimeType: fetched.mimeType, parsed: extracted.isSuccess });
     return content;
@@ -415,6 +421,28 @@ function escapeHtml(value: string): string {
 
 function escapeAttribute(value: string): string {
   return escapeHtml(value);
+}
+
+/** An image on the page's own site, as the archive captured it alongside the page; any other URL unchanged. */
+function archivedSiteUrl(value: string, page: URL, snapshot: string): string {
+  const stamp = /\/web\/(\d{14})id_\//.exec(snapshot)?.[1];
+  const site = page.hostname.replace(/^www\./, "");
+  if (!stamp || !URL.canParse(value)) return value;
+  const host = new URL(value).hostname;
+  return host === site || host.endsWith(`.${site}`) ? `https://web.archive.org/web/${stamp}im_/${value}` : value;
+}
+
+function archivedSiteImages(html: string, page: URL, snapshot: string): string {
+  const document = createDom(`<body>${html}</body>`).window.document;
+  for (const image of document.querySelectorAll("img[src]")) image.setAttribute("src", archivedSiteUrl(image.getAttribute("src")!, page, snapshot));
+  for (const element of document.querySelectorAll("img[srcset], source[srcset]")) {
+    const candidates = element.getAttribute("srcset")!.split(",").map((candidate) => {
+      const [url, ...descriptor] = candidate.trim().split(/\s+/);
+      return [archivedSiteUrl(url, page, snapshot), ...descriptor].join(" ");
+    });
+    element.setAttribute("srcset", candidates.join(", "));
+  }
+  return document.body.innerHTML;
 }
 
 /** No article: nothing was isolated, or only a heading-length fragment with no image or media. */

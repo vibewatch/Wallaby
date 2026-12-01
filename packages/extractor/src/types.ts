@@ -24,6 +24,8 @@ export interface ArchivedCopy {
   url: string;
   /** When the archive captured it, as an ISO 8601 timestamp. */
   capturedAt: string | null;
+  /** Why the site's own copy was not used: it refused it, no longer serves it, or did not answer at all. */
+  reason: "refused" | "unserved" | "unreachable";
 }
 
 export interface ExtractedContent {

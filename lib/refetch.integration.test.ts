@@ -66,7 +66,7 @@ describe("refetching a saved entry", () => {
 
   it("keeps a copy from the site itself rather than an archived capture that may be older", async () => {
     const entry = await savedEntry();
-    next = { archive: { url: "https://web.archive.org/web/20200101000000id_/https://93.184.216.34/story", capturedAt: "2020-01-01T00:00:00.000Z" } };
+    next = { archive: { url: "https://web.archive.org/web/20200101000000id_/https://93.184.216.34/story", capturedAt: "2020-01-01T00:00:00.000Z", reason: "refused" } };
     await expect(entries.reloadEntry(userId, entry.id)).rejects.toThrow(/archive's copy may be older/);
     expect(await contentOf(entry.id)).toBe("<p>The copy the reader saved.</p>");
   });
@@ -78,7 +78,7 @@ describe("refetching a saved entry", () => {
     expect(await contentOf(readable.id)).toBe("<p>Fetched again.</p>");
 
     const archived = await savedEntry({ snapshotUrl: "https://web.archive.org/web/20200101000000id_/https://93.184.216.34/old" });
-    next = { archive: { url: "https://web.archive.org/web/20260101000000id_/https://93.184.216.34/old", capturedAt: "2026-01-01T00:00:00.000Z" } };
+    next = { archive: { url: "https://web.archive.org/web/20260101000000id_/https://93.184.216.34/old", capturedAt: "2026-01-01T00:00:00.000Z", reason: "refused" } };
     await entries.reloadEntry(userId, archived.id);
     expect((await dbModule.db.entry.findUniqueOrThrow({ where: { id: archived.id } })).snapshotAt?.toISOString()).toBe("2026-01-01T00:00:00.000Z");
 

@@ -63,7 +63,7 @@ describe("HttpFetcher archive fallback", () => {
     const result = await new HttpFetcher(options).fetch(new URL(`${ORIGIN}/story`), { "x-site-header": "for the site only" });
     expect(result.body).toContain("The archived article text");
     expect(result.url).toBe(`${ORIGIN}/story`);
-    expect(result.archive).toEqual({ url: snapshot(`${ORIGIN}/story`), capturedAt: "2024-03-02T10:15:00.000Z" });
+    expect(result.archive).toEqual({ url: snapshot(`${ORIGIN}/story`), capturedAt: "2024-03-02T10:15:00.000Z", reason: "refused" });
     // The site's own headers stay with the site.
     for (const request of requests.filter(({ url }) => url.startsWith("https://web.archive.org/"))) expect(request.headers["x-site-header"]).toBeUndefined();
   });
@@ -193,5 +193,32 @@ describe("HttpFetcher archive pacing", () => {
     expect(started).toHaveLength(3);
     expect(started[1] - started[0]).toBeGreaterThanOrEqual(110);
     expect(started[2] - started[1]).toBeGreaterThanOrEqual(110);
+  });
+});
+
+describe("archived copies of sites that no longer answer", () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); resetArchiveGate(); });
+
+  const page = `<html><body><article><p>${"Archived paragraph. ".repeat(20)}</p><img src="${ORIGIN}/photo.jpg" srcset="${ORIGIN}/photo-2x.jpg 2x, https://cdn.example/photo-3x.jpg 3x"><img src="https://cdn.example/elsewhere.png"></article></body></html>`;
+
+  async function extract(origin: Stub) {
+    installFetch((url) => archive(url, { body: page }) ?? origin);
+    vi.useFakeTimers({ now: NOW(), toFake: ["Date"] });
+    return new Extractor({ siteConfigs: { "93.184.216.34.txt": "body: //article" }, archiveFallback: true }).fetchContent(`${ORIGIN}/story`);
+  }
+
+  it("show the site's own images from the same capture, and leave other hosts' images alone", async () => {
+    const dead = Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error("getaddrinfo ENOTFOUND"), { code: "ENOTFOUND" }) });
+    const content = await extract({ error: dead });
+    expect(content.archive?.reason).toBe("unreachable");
+    expect(content.html).toContain(`src="https://web.archive.org/web/20240302101500im_/${ORIGIN}/photo.jpg"`);
+    expect(content.html).toContain(`https://web.archive.org/web/20240302101500im_/${ORIGIN}/photo-2x.jpg 2x, https://cdn.example/photo-3x.jpg 3x`);
+    expect(content.html).toContain('src="https://cdn.example/elsewhere.png"');
+  });
+
+  it("keep the site's image addresses when the site only refused Wallaby, since readers' browsers can still load them", async () => {
+    const content = await extract({ status: 403, body: CHALLENGE });
+    expect(content.archive?.reason).toBe("refused");
+    expect(content.html).toContain(`src="${ORIGIN}/photo.jpg"`);
   });
 });

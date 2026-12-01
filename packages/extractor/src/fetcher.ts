@@ -1,4 +1,4 @@
-import type { Fetcher, FetchRequestOptions, FetchResult, HeadersRecord } from "./types";
+import type { ArchivedCopy, Fetcher, FetchRequestOptions, FetchResult, HeadersRecord } from "./types";
 import { publicDispatcher } from "./public-dispatcher";
 import { assertPublicUrl } from "./url";
 import { BOT_CHALLENGE_STATUSES, looksLikeBotChallenge, SEARCH_BOT_PROFILES } from "./bot-profiles";
@@ -170,11 +170,11 @@ export class HttpFetcher implements Fetcher {
           continue;
         }
         // Another identity cannot bring back a removed page or a failing server, but the archive may have kept it.
-        if (chain.archive && UNSERVED_STATUSES.has(result.status)) return (await this.fromArchive(url)) ?? result;
+        if (chain.archive && UNSERVED_STATUSES.has(result.status)) return (await this.fromArchive(url, "unserved")) ?? result;
         return result;
       } catch (error) {
         if (chain.archive && hasNetworkCode(error, unreachableCodes)) {
-          const archived = await this.fromArchive(url);
+          const archived = await this.fromArchive(url, "unreachable");
           if (archived) return archived;
         }
         if (!isBotChallenge(error)) throw error; // genuine SSRF rejection, timeout, network failure, etc.
@@ -199,7 +199,7 @@ export class HttpFetcher implements Fetcher {
     }
 
     if (chain.archive) {
-      const archived = await this.fromArchive(url);
+      const archived = await this.fromArchive(url, "refused");
       if (archived) return archived;
     }
 
@@ -214,7 +214,7 @@ export class HttpFetcher implements Fetcher {
    * the page keeps its own URL and the site's extraction rules still apply. Only the page address
    * is sent: none of the site's headers or cookies.
    */
-  private async fromArchive(url: URL): Promise<FetchResult | null> {
+  private async fromArchive(url: URL, reason: ArchivedCopy["reason"]): Promise<FetchResult | null> {
     if (Date.now() < archiveGate.pausedUntil || !(await waitForArchiveTurn(this.options.archiveSpacingMs ?? 1_000))) return null;
     const stamp = (this.options.now?.() ?? new Date()).toISOString().replace(/\D/g, "").slice(0, 14);
     let result: FetchResult;
@@ -238,7 +238,7 @@ export class HttpFetcher implements Fetcher {
       ...result,
       url: url.toString(),
       setCookies: undefined,
-      archive: { url: snapshot.toString(), capturedAt: archiveTimestamp(captured[1]) },
+      archive: { url: snapshot.toString(), capturedAt: archiveTimestamp(captured[1]), reason },
     };
   }
 
