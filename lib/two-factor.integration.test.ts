@@ -65,7 +65,8 @@ describe("email challenges and trusted devices", () => {
 describe("authenticator codes", () => {
   afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); });
 
-  it("accept each code once, so one seen over a shoulder or relayed by a phishing page cannot be replayed", async () => {
+  // Setup hashes recovery codes, and each refused code is also checked against them, with bcrypt.
+  it("accept each code once, so one seen over a shoulder or relayed by a phishing page cannot be replayed", { timeout: 30_000 }, async () => {
     vi.stubEnv("TWO_FACTOR_KEY", Buffer.alloc(32, 7).toString("base64"));
     const { db } = dbModule;
     const start = Date.parse("2030-01-01T00:00:10Z");
