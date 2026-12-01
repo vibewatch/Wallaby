@@ -64,9 +64,17 @@ export function generateTotp(secret: string, now = Date.now()): string {
 }
 
 export function verifyTotp(secret: string, candidate: string, now = Date.now()): boolean {
+  return totpStep(secret, candidate, now) !== null;
+}
+
+/** The 30-second time step a code belongs to, allowing one step of clock drift either way, or null. */
+export function totpStep(secret: string, candidate: string, now = Date.now()): number | null {
   const normalized = candidate.replace(/[\s-]+/g, "");
-  if (!/^\d{6}$/.test(normalized)) return false;
-  return [-1, 0, 1].some((offset) => safeEqual(generateTotp(secret, now + offset * 30_000), normalized));
+  if (!/^\d{6}$/.test(normalized)) return null;
+  for (const offset of [-1, 0, 1]) {
+    if (safeEqual(generateTotp(secret, now + offset * 30_000), normalized)) return Math.floor((now + offset * 30_000) / 30_000);
+  }
+  return null;
 }
 
 export async function createTotpSetup(userId: string): Promise<{
@@ -110,13 +118,15 @@ export async function confirmTotpSetup(userId: string, code: string): Promise<{ 
     if (setup) await db.twoFactorSetup.deleteMany({ where: { id: setup.id } });
     return { ok: false, error: "The authenticator setup expired. Start again." };
   }
-  if (!verifyTotp(decryptTwoFactorSecret(setup.encryptedSecret), code)) {
+  const step = totpStep(decryptTwoFactorSecret(setup.encryptedSecret), code);
+  if (step === null) {
     await recordSetupFailure(setup.id, setup.attempts);
     return { ok: false, error: setup.attempts + 1 >= maximumAttempts ? "Too many invalid codes. Start again." : "That authenticator code is invalid." };
   }
   const recoveryCodeHashes = jsonStringArray(setup.recoveryCodeHashes);
   const operations: Prisma.PrismaPromise<unknown>[] = [
-    db.user.update({ where: { id: userId }, data: { twoFactorMethod: "TOTP", twoFactorSecret: setup.encryptedSecret, sessionVersion: { increment: 1 } } }),
+    // The code that confirmed setup is spent too, so it cannot then complete a sign-in.
+    db.user.update({ where: { id: userId }, data: { twoFactorMethod: "TOTP", twoFactorSecret: setup.encryptedSecret, twoFactorLastStep: step, sessionVersion: { increment: 1 } } }),
     db.recoveryCode.deleteMany({ where: { userId } }),
     db.trustedDevice.deleteMany({ where: { userId } }),
     db.twoFactorChallenge.deleteMany({ where: { userId } }),
@@ -260,8 +270,11 @@ export async function verifyLoginChallenge(token: string, code: string): Promise
 
   let valid = false;
   let recoveryCodeId: string | null = null;
+  let step: number | null = null;
   if (challenge.method === "TOTP" && challenge.user.twoFactorSecret) {
-    valid = verifyTotp(decryptTwoFactorSecret(challenge.user.twoFactorSecret), code);
+    step = totpStep(decryptTwoFactorSecret(challenge.user.twoFactorSecret), code);
+    // A code already used, or older than the last one used, is not accepted again (RFC 6238 §5.2).
+    valid = step !== null && (challenge.user.twoFactorLastStep === null || step > challenge.user.twoFactorLastStep);
     if (!valid) {
       const normalized = normalizeRecoveryCode(code);
       for (const recoveryCode of challenge.user.recoveryCodes) {
@@ -291,6 +304,13 @@ export async function verifyLoginChallenge(token: string, code: string): Promise
       if (recoveryCodeId) {
         const recovery = await transaction.recoveryCode.deleteMany({ where: { id: recoveryCodeId, userId: challenge.userId } });
         if (recovery.count !== 1) throw new Error("Recovery code was already used");
+      } else if (step !== null) {
+        // Claiming the step is atomic, so of two sign-ins racing with the same code only one succeeds.
+        const claimed = await transaction.user.updateMany({
+          where: { id: challenge.userId, OR: [{ twoFactorLastStep: null }, { twoFactorLastStep: { lt: step } }] },
+          data: { twoFactorLastStep: step },
+        });
+        if (claimed.count !== 1) throw new Error("Authenticator code was already used");
       }
       await transaction.signInGrant.create({ data: {
         userId: challenge.userId,
