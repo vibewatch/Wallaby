@@ -62,7 +62,7 @@ let configs: Map<string, SiteConfig>;
 beforeAll(() => {
   corpus = loadSiteConfigDirectory(join(process.cwd(), "packages", "extractor-site-config", "configs"));
   configs = new Map(Object.entries(corpus).map(([name, source]) => [name, parseSiteConfig(source)]));
-});
+}, 30_000);
 
 describe("site-config corpus validity", () => {
   it("ships the full corpus with required anchors present", () => {
@@ -73,7 +73,8 @@ describe("site-config corpus validity", () => {
     }
   });
 
-  it("every config parses to a SiteConfig without throwing", () => {
+  // Parsing two thousand configs is plain CPU work that a busy machine can stretch past the default 5 seconds.
+  it("every config parses to a SiteConfig without throwing", { timeout: 30_000 }, () => {
     for (const [name, source] of Object.entries(corpus)) {
       expect(() => parseSiteConfig(source), name).not.toThrow();
     }

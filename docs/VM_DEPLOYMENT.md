@@ -116,8 +116,9 @@ encrypted credentials unreadable.
 
 The optional `VM_APP_ENV` **production environment secret** accepts literal,
 unquoted `KEY=value` lines for `AUTH_SECRET`, dedicated encryption keys,
-`WALLABY_BOT_PROFILES`, and the `TWO_FACTOR_SMTP_*` / `TWO_FACTOR_EMAIL_FROM`
-settings. Do not rotate existing keys inadvertently. Managed database, origin,
+`WALLABY_BOT_PROFILES`, `WALLABY_ARCHIVE_FALLBACK` (set `false` to never
+contact the Internet Archive), and the `TWO_FACTOR_SMTP_*` /
+`TWO_FACTOR_EMAIL_FROM` settings. Do not rotate existing keys inadvertently. Managed database, origin,
 media, browser-rendering, and release-version settings cannot be overridden.
 There is no need to copy EduLoop's application secrets.
 

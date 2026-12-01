@@ -103,7 +103,7 @@ for path in (current, incoming):
             raise SystemExit("Application environment contains an invalid line")
         allowed = {
             "AUTH_SECRET", "SITE_CREDENTIALS_KEY", "TWO_FACTOR_KEY",
-            "WALLABY_BOT_PROFILES", "TWO_FACTOR_SMTP_HOST", "TWO_FACTOR_SMTP_PORT",
+            "WALLABY_BOT_PROFILES", "WALLABY_ARCHIVE_FALLBACK", "TWO_FACTOR_SMTP_HOST", "TWO_FACTOR_SMTP_PORT",
             "TWO_FACTOR_SMTP_SECURITY", "TWO_FACTOR_SMTP_USER", "TWO_FACTOR_SMTP_PASSWORD",
             "TWO_FACTOR_EMAIL_FROM",
         }
