@@ -17,6 +17,7 @@ import { requireAdmin, requireUser } from "@/lib/auth-user";
 import { applyBulkEntryAction, bulkEntryActions } from "@/lib/bulk";
 import { ownedEntryIds, startBulkRefetch } from "@/lib/bulk-refetch";
 import { db } from "@/lib/db";
+import { safeSignInRedirect } from "@/lib/sign-in-redirect";
 import { connectTags, createEntryWithResult, EntryNotFoundError, mergeIntoExistingEntry, parseTags, reloadEntry, SavedCopyKeptError, tagSlug } from "@/lib/entries";
 import { afterArchiveChoices, entryHref, findListNeighbours, libraryHref, parseAfterArchive, readListParam } from "@/lib/entry-list";
 import { InvalidEntryUrlError } from "@/lib/entry-url";
@@ -1016,11 +1017,3 @@ function secureCookie(lifetime: { maxAge?: number; expires?: Date }) {
   };
 }
 
-function safeSignInRedirect(value: string | undefined): string {
-  if (!value) return "/entries";
-  try {
-    const url = new URL(value, "http://wallaby.local");
-    if (url.origin !== "http://wallaby.local" || !url.pathname.startsWith("/")) return "/entries";
-    return `${url.pathname}${url.search}${url.hash}`;
-  } catch { return "/entries"; }
-}
