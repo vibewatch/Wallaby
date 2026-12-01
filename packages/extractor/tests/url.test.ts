@@ -61,6 +61,7 @@ describe("absoluteUrl", () => {
 describe("assertPublicUrl SSRF guard", () => {
   it("allows a public IP literal without a DNS lookup", async () => {
     await expect(assertPublicUrl(new URL("http://93.184.216.34/"))).resolves.toBeUndefined();
+    await expect(assertPublicUrl(new URL("http://[2606:4700:4700::1111]/"))).resolves.toBeUndefined();
   });
 
   it.each([
@@ -71,6 +72,14 @@ describe("assertPublicUrl SSRF guard", () => {
     ["carrier-grade NAT", "http://100.64.0.1/"],
     ["link-local cloud metadata", "http://169.254.169.254/latest/meta-data/"],
     ["unique local IPv6", "http://[fd00::1]/"],
+    // Special-use IPv6 ranges that a list of blocked names missed: only public unicast addresses pass.
+    ["deprecated site-local IPv6", "http://[fec0::1]/"],
+    ["local-use NAT64, which can reach IPv4 inside the network", "http://[64:ff9b:1::a9fe:a9fe]/"],
+    ["well-known NAT64 of the metadata address", "http://[64:ff9b::a9fe:a9fe]/"],
+    ["IPv4-mapped loopback", "http://[::ffff:127.0.0.1]/"],
+    ["IPv6 documentation", "http://[2001:db8::1]/"],
+    ["IPv6 segment routing", "http://[5f00::1]/"],
+    ["IPv4 benchmarking", "http://198.18.0.1/"],
   ])("blocks %s", async (_label, url) => {
     await expect(assertPublicUrl(new URL(url))).rejects.toThrow(/non-public address/);
   });

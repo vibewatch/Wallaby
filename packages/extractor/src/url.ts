@@ -3,22 +3,9 @@ import { lookup } from "node:dns/promises";
 import ipaddr from "ipaddr.js";
 
 const blockedHostnames = new Set(["localhost", "localhost.localdomain", "metadata.google.internal"]);
-const blockedRanges = new Set([
-  "unspecified",
-  "broadcast",
-  "multicast",
-  "linkLocal",
-  "loopback",
-  "private",
-  "reserved",
-  "carrierGradeNat",
-  "uniqueLocal",
-  "ipv4Mapped",
-  "rfc6145",
-  "rfc6052",
-  "6to4",
-  "teredo",
-]);
+// Only public unicast addresses may be fetched. Every other range ipaddr.js names (private, loopback,
+// link-local, reserved, documentation, NAT64 and other IPv4-embedding forms, and any it adds later) is refused.
+const PUBLIC_RANGE = "unicast";
 
 export function normalizeUrl(input: string | URL): URL {
   if (input instanceof URL) return new URL(input);
@@ -50,7 +37,7 @@ export async function assertPublicUrl(url: URL): Promise<void> {
 
 /** The single rule for which resolved addresses Wallaby may connect to. */
 export function assertPublicAddress(address: string): void {
-  if (blockedRanges.has(ipaddr.parse(address).range())) {
+  if (ipaddr.parse(address).range() !== PUBLIC_RANGE) {
     throw new TypeError(`URL resolves to a non-public address: ${address}`);
   }
 }
