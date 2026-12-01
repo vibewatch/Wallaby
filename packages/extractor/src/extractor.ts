@@ -123,7 +123,9 @@ export class Extractor {
       siteConfig.requires_login &&
       this.extractor.hasXPathMatch(fetched.body, effectiveUrl, siteConfig.not_logged_in_xpath)
     ) {
-      await this.login(effectiveUrl, siteConfig, credential, cookies);
+      // The login resolves against the site the credential belongs to, never where the page redirected:
+      // a relative login_uri on another host would receive the reader's username and password.
+      await this.login(requestedUrl, siteConfig, credential, cookies);
       fetched = await this.fetchWithCookies(effectiveUrl, siteConfig.http_header, cookies);
       effectiveUrl = normalizeUrl(fetched.url);
     }
