@@ -262,7 +262,8 @@ function sanitizeSuppliedContent(html: string, url: URL): string {
 }
 
 export function readingTime(text: string, wordsPerMinute = 200): number {
-  const words = text.match(/[\p{L}\p{N}]+/gu)?.length ?? 0;
+  // A combining mark (a vowel sign in Hindi or Bengali, a decomposed accent) is part of its word, not a break.
+  const words = text.match(/[\p{L}\p{M}\p{N}]+/gu)?.length ?? 0;
   return words ? Math.max(1, Math.ceil(words / wordsPerMinute)) : 0;
 }
 

@@ -23,6 +23,9 @@ describe("tokenizeSearch", () => {
 
   it("keeps non-Latin words the unicode tokenizer would index", () => {
     expect(tokenizeSearch("中文 русский")).toEqual({ terms: ["中文", "русский"], phrases: [] });
+    // Vowel signs and viramas are combining marks; they must not split a word into fragments.
+    expect(tokenizeSearch("हिन्दी समाचार বাংলা தமிழ்")).toEqual({ terms: ["हिन्दी", "समाचार", "বাংলা", "தமிழ்"], phrases: [] });
+    expect(tokenizeSearch("cafe\u0301")).toEqual({ terms: ["cafe\u0301"], phrases: [] });
   });
 
   it("removes duplicates and bounds token count and length", () => {

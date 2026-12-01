@@ -268,8 +268,10 @@ export function searchSnippet(content: string, tokens: SearchTokens, width = 180
   return parts;
 }
 
+// Combining marks (\p{M}) belong to their word: vowel signs and viramas in Devanagari, Bengali, Tamil, and
+// other scripts, and decomposed accents in Latin ones.
 function splitWords(value: string): string[] {
-  return (value.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? []).map((word) => word.slice(0, MAX_TOKEN_LENGTH));
+  return (value.toLowerCase().match(/[\p{L}\p{M}\p{N}_]+/gu) ?? []).map((word) => word.slice(0, MAX_TOKEN_LENGTH));
 }
 
 /** Nudges an offset to the nearest word gap so a snippet never starts mid-word. */
