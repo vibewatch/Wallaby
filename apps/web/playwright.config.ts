@@ -23,7 +23,8 @@ export default defineConfig({
     { name: "mobile-chrome", use: { ...devices["Pixel 7"] } },
   ],
   webServer: {
-    command: `npm run build && npm run start -- --hostname 127.0.0.1 --port ${e2ePort}`,
+    // A fresh checkout has no Prisma client yet; generate it so the build can type check.
+    command: `npm run db:generate && npm run build && npm run start -- --hostname 127.0.0.1 --port ${e2ePort}`,
     cwd: webRoot,
     env: e2eEnvironment,
     // Liveness needs no database; global setup creates it after the server starts.
