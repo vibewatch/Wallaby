@@ -2,16 +2,19 @@ import { ImageDown, Save, Shield, Trash2, UserPlus } from "lucide-react";
 import type { Metadata } from "next";
 
 import { createInstanceOriginRule, createManagedUser, deleteInstanceOriginRule, deleteManagedUser, resetManagedUserPassword, updateImageDownloadSettings, updateInstanceOriginRule, updateManagedUser } from "@/lib/actions";
+import { ActionForm } from "@/components/action-form";
 import { getImageDownloadConfiguration } from "@/lib/article-images";
 import { requireAdmin } from "@/lib/auth-user";
+import { planIds, plans } from "@/lib/billing/plans";
 import { db } from "@/lib/db";
+import { setUserPlan } from "@/lib/studio-actions";
 
 export const metadata: Metadata = { title: "Administration" };
 
 export default async function AdminPage() {
   const admin = await requireAdmin();
   const [users, instanceRules, imageConfiguration] = await Promise.all([
-    db.user.findMany({ include: { _count: { select: { entries: true, annotations: true, apiTokens: true } } }, orderBy: { createdAt: "asc" } }),
+    db.user.findMany({ include: { _count: { select: { entries: true, annotations: true, apiTokens: true } }, subscription: { select: { plan: true, source: true, status: true } } }, orderBy: { createdAt: "asc" } }),
     db.ignoreOriginInstanceRule.findMany({ orderBy: { createdAt: "asc" } }),
     getImageDownloadConfiguration(),
   ]);
@@ -53,6 +56,12 @@ export default async function AdminPage() {
             </form>
             <p>{user._count.entries} entries · {user._count.annotations} annotations · {user._count.apiTokens} API tokens · joined {user.createdAt.toLocaleDateString()}</p>
             <div className="admin-user-actions">
+              {user.subscription?.source === "stripe" ? <small>{plans[user.subscription.plan as keyof typeof plans]?.name ?? user.subscription.plan} via Stripe ({user.subscription.status})</small> : (
+                <ActionForm action={setUserPlan.bind(null, user.id)} className="admin-plan-form">
+                  <select key={user.subscription?.plan ?? "free"} name="plan" defaultValue={user.subscription?.plan ?? "free"} aria-label={`Studio plan for ${user.username}`}>{planIds.map((id) => <option key={id} value={id}>{plans[id].name}</option>)}</select>
+                  <button className="secondary-button">Set plan</button>
+                </ActionForm>
+              )}
               <details><summary>Reset password</summary><form action={resetManagedUserPassword.bind(null, user.id)}><input name="password" required type="password" minLength={8} maxLength={200} placeholder="New password" aria-label={`New password for ${user.username}`} /><button className="secondary-button">Reset</button></form></details>
               {user.id !== admin.id ? <form action={deleteManagedUser.bind(null, user.id)}><button className="text-danger" aria-label={`Delete user ${user.username}`}><Trash2 size={13} /> Delete</button></form> : <small>Current account</small>}
             </div>

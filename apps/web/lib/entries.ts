@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 
 import type { Prisma } from "@prisma/client";
-import type { Content } from "@wallaby/extractor";
+import { FetchHttpError, type Content } from "@wallaby/extractor";
 
 import { localizeEntryImages } from "@/lib/article-images";
 import { db } from "@/lib/db";
@@ -81,8 +81,12 @@ export async function createEntryWithResult(
     const credential = input.content ? undefined : await findSiteCredential(userId, normalized.hostname);
     extracted = await getExtractor().fetchContent(normalized, input.content ?? undefined, credential);
   } catch (error) {
+    // Every identity and the archive were refused: what the site would show is an error, not the article.
+    if (error instanceof FetchHttpError) throw new PageUnavailableError(error.status);
     extractionError = error instanceof Error ? error.message : "Unknown extraction error";
   }
+  // An error page is not the article, even when it parses as one. Supplied content is the reader's own copy.
+  if (extracted && !input.content && extracted.status >= 400) throw new PageUnavailableError(extracted.status);
 
   const effectiveUrl = extracted?.url ?? givenUrl;
   const resolvedUrl = await resolveEntryRedirect(userId, givenUrl, effectiveUrl, input.originUrl ?? null);
@@ -177,6 +181,30 @@ function snapshotFields(extracted: Content | undefined) {
   };
 }
 
+/**
+ * The site answered with an HTTP error, after the other identities and the Internet Archive were
+ * tried, so there is no article to save. Error pages are never stored as entries.
+ */
+export class PageUnavailableError extends Error {
+  constructor(readonly status: number) {
+    super(pageUnavailableMessage(status));
+    this.name = "PageUnavailableError";
+  }
+
+  /** Whether the same address could succeed later: rate limits, timeouts, and server errors. */
+  get transient(): boolean {
+    return this.status === 408 || this.status === 425 || this.status === 429 || this.status >= 500;
+  }
+}
+
+function pageUnavailableMessage(status: number): string {
+  if (status === 404 || status === 410) return `The page does not exist (HTTP ${status}). Nothing was saved.`;
+  if (status === 401 || status === 403 || status === 451) return `The site refused to serve this page (HTTP ${status}). Nothing was saved; save it from the browser companion with "Save content from this page" instead.`;
+  if (status === 429) return "The site is limiting requests (HTTP 429). Nothing was saved; try again later.";
+  if (status >= 500) return `The site is failing (HTTP ${status}). Nothing was saved; try again later.`;
+  return `The site answered HTTP ${status} instead of the article. Nothing was saved.`;
+}
+
 /** A refetch that found nothing better than the saved copy, which is kept as it was. */
 export class SavedCopyKeptError extends Error {
   constructor(reason: string) {
@@ -193,10 +221,12 @@ export async function reloadEntry(userId: string, entryId: string) {
   const extracted = await getExtractor().fetchContent(url, undefined, credential);
   // A readable saved copy is replaced only by another readable one: never by an error page or a
   // placeholder, and never by an archived capture when the copy came from the site itself.
+  if (extracted.status >= 400) {
+    if (entry.isNotParsed) throw new PageUnavailableError(extracted.status);
+    throw new SavedCopyKeptError(`the site answered HTTP ${extracted.status}`);
+  }
   if (!entry.isNotParsed) {
-    if (extracted.isNotParsed || extracted.status >= 400) {
-      throw new SavedCopyKeptError(extracted.status >= 400 ? `the site answered HTTP ${extracted.status}` : "the article could not be isolated");
-    }
+    if (extracted.isNotParsed) throw new SavedCopyKeptError("the article could not be isolated");
     if (extracted.archive && !entry.snapshotUrl) throw new SavedCopyKeptError("the site would not serve it, and the archive's copy may be older than yours");
   }
   const plainText = stripHtml(extracted.html);

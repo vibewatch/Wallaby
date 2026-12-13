@@ -87,7 +87,7 @@ Returns `{ "items": [entry], "page", "perPage", "total" }`.
 { "url": "https://example.com/story", "title": "Optional", "tags": ["essays"], "starred": true, "archived": false, "content": "<article>Optional HTML</article>" }
 ```
 
-Only `url` is required. Wallaby fetches and extracts the article unless `content` is supplied, which is sanitized like any saved HTML. Returns `201` with the new entry, or `200` with the existing one when the URL is already saved; its new tags are merged, and `archived`, `starred`, and `content` are applied when given.
+Only `url` is required. Wallaby fetches and extracts the article unless `content` is supplied, which is sanitized like any saved HTML. Returns `201` with the new entry, or `200` with the existing one when the URL is already saved; its new tags are merged, and `archived`, `starred`, and `content` are applied when given. When Wallaby fetches the page and it answers with an HTTP error (`404`, `410`, `403`, `500`, and so on), after the Internet Archive fallback when it is enabled, nothing is saved and the response is `422` with code `page_unavailable`, an explanation in `message`, and the site's status in `details.status`. Supplied `content` is never checked this way.
 
 ### `GET /api/entries/:id`, `PATCH /api/entries/:id`, `DELETE /api/entries/:id`
 
@@ -123,6 +123,10 @@ A rule tags matching entries automatically when they are saved or imported, for 
 - `POST /api/tagging-rules` creates one and returns `201`.
 - `PATCH /api/tagging-rules/:id` replaces its rule and tags.
 - `DELETE /api/tagging-rules/:id` returns `204`.
+
+## Studio
+
+Summaries, questions, narration, Studio documents, audio overviews, and illustrations are under `/api/ai/*` and `/api/entries/:id/summary`, with the reader's plan and credits applied. A feature outside the reader's plan answers `402` with `plan_required`, spent credits `402` with `credits_exhausted`, and a provider that is not set up `503`. See [Wallaby Studio](AI_STUDIO.md#api).
 
 ## Health
 

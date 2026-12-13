@@ -3,7 +3,7 @@ import { z } from "zod";
 import { authenticateApiRequest, unauthorized } from "@/lib/api-auth";
 import { apiError, invalidRequest, readJson } from "@/lib/api";
 import { db } from "@/lib/db";
-import { createEntryWithResult, hashUrl, mergeIntoExistingEntry, parseTags } from "@/lib/entries";
+import { createEntryWithResult, hashUrl, mergeIntoExistingEntry, PageUnavailableError, parseTags } from "@/lib/entries";
 import { entryApiSelect, serializeEntry } from "@/lib/entry-serializer";
 import { parseEntryFilters } from "@/lib/entry-filters";
 import { entryOrderBy, parseEntrySort } from "@/lib/entry-sort";
@@ -92,6 +92,7 @@ export async function POST(request: Request) {
     });
   } catch (error) {
     if (error instanceof InvalidEntryUrlError) return apiError(400, "invalid_url", error.message);
+    if (error instanceof PageUnavailableError) return apiError(422, "page_unavailable", error.message, { status: error.status });
     throw error;
   }
   if (!result.created) {

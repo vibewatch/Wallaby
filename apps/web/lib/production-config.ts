@@ -50,6 +50,7 @@ export function validateProductionEnvironment(env: Environment = process.env): {
   validateBoolean(env, "WALLABY_BROWSER_RENDER", issues);
   validateBoolean(env, "WALLABY_ARCHIVE_FALLBACK", issues);
   validateSmtp(env, issues);
+  validateStudio(env, issues, warnings);
 
   if (issues.length) throw new ProductionConfigurationError(issues);
   return { warnings };
@@ -102,4 +103,31 @@ function looksLikePlaceholder(input: string): boolean {
 
 function value(env: Environment, name: string): string | undefined {
   return env[name]?.trim() || undefined;
+}
+
+/** Wallaby Studio's providers are optional, but each one is either set up completely or not at all. */
+function validateStudio(env: Environment, issues: string[], warnings: string[]): void {
+  validateBoolean(env, "WALLABY_AI_FALLBACKS", issues);
+  const stripeKey = value(env, "STRIPE_SECRET_KEY");
+  const webhookSecret = value(env, "STRIPE_WEBHOOK_SECRET");
+  if (Boolean(stripeKey) !== Boolean(webhookSecret)) issues.push("STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET must be provided together");
+  if (stripeKey) {
+    if (!value(env, "STRIPE_PRICE_PLUS") && !value(env, "STRIPE_PRICE_PRO")) warnings.push("Stripe is configured without STRIPE_PRICE_PLUS or STRIPE_PRICE_PRO, so no plan can be bought");
+    if (stripeKey.startsWith("sk_test_")) warnings.push("STRIPE_SECRET_KEY is a test-mode key; payments are not real");
+    if (!value(env, "AUTH_URL")) warnings.push("Set AUTH_URL so Stripe checkout returns readers to the public address");
+  }
+  const speechSettings = ["AZURE_SPEECH_KEY", "AZURE_SPEECH_RESOURCE_ID"].some((name) => value(env, name));
+  if (value(env, "AZURE_SPEECH_REGION") && !speechSettings) issues.push("AZURE_SPEECH_REGION needs AZURE_SPEECH_KEY or AZURE_SPEECH_RESOURCE_ID");
+  if (speechSettings && !value(env, "AZURE_SPEECH_REGION")) issues.push("AZURE_SPEECH_KEY or AZURE_SPEECH_RESOURCE_ID needs AZURE_SPEECH_REGION");
+  const imageEndpoint = value(env, "WALLABY_IMAGE_ENDPOINT");
+  if (imageEndpoint) {
+    let url: URL | null = null;
+    try { url = new URL(imageEndpoint); } catch { /* reported below */ }
+    if (url?.protocol !== "https:") issues.push("WALLABY_IMAGE_ENDPOINT must be an HTTPS URL");
+    if (!value(env, "WALLABY_IMAGE_MODEL")) issues.push("WALLABY_IMAGE_ENDPOINT needs WALLABY_IMAGE_MODEL");
+  }
+  const imageSize = value(env, "WALLABY_IMAGE_SIZE");
+  if (imageSize && !/^\d{3,4}x\d{3,4}$/.test(imageSize)) issues.push("WALLABY_IMAGE_SIZE must look like 1536x1024");
+  const studioWanted = speechSettings || imageEndpoint || stripeKey;
+  if (studioWanted && !value(env, "ANTHROPIC_API_KEY") && !value(env, "ANTHROPIC_AUTH_TOKEN")) warnings.push("Wallaby Studio's summaries, questions, and documents need ANTHROPIC_API_KEY");
 }

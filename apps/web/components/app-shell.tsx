@@ -1,4 +1,4 @@
-import { Archive, BookOpenText, CircleHelp, CircleUserRound, Clock3, Highlighter, Import, Library, LogOut, Plus, Search, Settings, Shield, Star, Tags } from "lucide-react";
+import { Archive, BookOpenText, CircleHelp, CircleUserRound, Clock3, Highlighter, Import, Library, LogOut, Plus, Search, Settings, Shield, Star, Tags, NotebookPen, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { Suspense } from "react";
 
@@ -51,6 +51,11 @@ export function AppShell({ children, user, theme, counts, tags, tagCount }: AppS
                 ))}
                 <NavLink href="/entries?focus=search" label="Search"><Search size={17} /><span>Search</span></NavLink>
                 <NavLink href="/entries/import" label="Import & export"><Import size={17} /><span>Import & export</span></NavLink>
+              </nav>
+              <nav className="sidebar-nav studio-nav" aria-label="Studio">
+                <p className="nav-heading">Studio</p>
+                <NavLink href="/entries/notebooks" label="Notebooks"><NotebookPen size={17} /><span>Notebooks</span></NavLink>
+                <NavLink href="/entries/plans" label="Plans"><Sparkles size={17} /><span>Plans</span></NavLink>
               </nav>
               <nav className="sidebar-nav tag-nav" aria-label="Tags">
                 <p className="nav-heading"><span>Tags</span><Tags size={14} /></p>

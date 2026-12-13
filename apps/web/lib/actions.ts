@@ -18,7 +18,7 @@ import { applyBulkEntryAction, bulkEntryActions } from "@/lib/bulk";
 import { ownedEntryIds, startBulkRefetch } from "@/lib/bulk-refetch";
 import { db } from "@/lib/db";
 import { safeSignInRedirect } from "@/lib/sign-in-redirect";
-import { connectTags, createEntryWithResult, EntryNotFoundError, mergeIntoExistingEntry, parseTags, reloadEntry, SavedCopyKeptError, tagSlug } from "@/lib/entries";
+import { connectTags, createEntryWithResult, EntryNotFoundError, mergeIntoExistingEntry, PageUnavailableError, parseTags, reloadEntry, SavedCopyKeptError, tagSlug } from "@/lib/entries";
 import { afterArchiveChoices, entryHref, findListNeighbours, libraryHref, parseAfterArchive, readListParam } from "@/lib/entry-list";
 import { InvalidEntryUrlError } from "@wallaby/shared";
 import { validateIgnoreOriginRule } from "@/lib/ignore-origin";
@@ -204,7 +204,7 @@ export async function addEntry(_state: AddEntryState, formData: FormData): Promi
   try {
     result = await createEntryWithResult(user.id, { url, tags, fallbackTitle });
   } catch (error) {
-    if (error instanceof InvalidEntryUrlError) return { error: error.message, url, tags: tagInput };
+    if (error instanceof InvalidEntryUrlError || error instanceof PageUnavailableError) return { error: error.message, url, tags: tagInput };
     throw error;
   }
   if (!result.created) await mergeIntoExistingEntry(user.id, result.entry.id, { tags });
@@ -399,6 +399,7 @@ export async function refetchEntry(entryId: string): Promise<ActionResult> {
   } catch (error) {
     if (error instanceof EntryNotFoundError) return { message: "That entry is no longer in your library", tone: "danger" };
     if (error instanceof SavedCopyKeptError) return { message: `Kept your saved copy: ${error.message}`, tone: "danger" };
+    if (error instanceof PageUnavailableError) return { message: `The article could not be fetched: the site answered HTTP ${error.status}`, tone: "danger" };
     return { message: `The article could not be fetched: ${fetchFailureReason(error)}`, tone: "danger" };
   }
 }

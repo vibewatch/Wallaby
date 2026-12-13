@@ -1,4 +1,4 @@
-import { Archive, ArrowLeft, ArrowRight, ExternalLink, Highlighter, RefreshCw, Share2, Star, Trash2, X } from "lucide-react";
+import { Archive, ArrowLeft, ArrowRight, ExternalLink, RefreshCw, Share2, Star, Trash2, X } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -8,6 +8,8 @@ import { ArticleAnnotator } from "@/components/article-annotator";
 import { ActionForm } from "@/components/action-form";
 import { ConfirmForm } from "@/components/confirm-form";
 import { ReadingProgress } from "@/components/reading-progress";
+import { ListenBar } from "@/components/studio/listen-bar";
+import { ReaderAssistant } from "@/components/studio/reader-assistant";
 import { TagInput } from "@/components/tag-input";
 import {
   addAnnotation,
@@ -23,6 +25,9 @@ import {
   updateEntryTitle,
 } from "@/lib/actions";
 import { requireUser } from "@/lib/auth-user";
+import { serializeArtifact } from "@/lib/ai/serialize";
+import { studioArtifacts, studioContext, studioOptions, threadMessages } from "@/lib/ai/studio-view";
+import { featureCredits, narrationCredits } from "@/lib/billing/plans";
 import { db } from "@/lib/db";
 import { tagSuggestions } from "@/lib/entries";
 import { entryHref, findListNeighbours, libraryHref, readListParam } from "@/lib/entry-list";
@@ -54,7 +59,17 @@ export default async function EntryPage({ params, searchParams }: PageProps) {
     tagSuggestions(user.id),
   ]);
   if (!entry) notFound();
-  const neighbours = list ? await findListNeighbours(user.id, list, entry, preference?.readingSpeed ?? 200) : null;
+  const target = { entryId: entry.id };
+  const [neighbours, studio, messages, artifacts, latest, notebooks] = await Promise.all([
+    list ? findListNeighbours(user.id, list, entry, preference?.readingSpeed ?? 200) : null,
+    studioContext(user.id),
+    threadMessages(user.id, target),
+    studioArtifacts(user.id, target, ["briefing", "study_guide", "faq", "timeline", "mind_map", "audio_overview", "illustration"]),
+    db.aiArtifact.findMany({ where: { userId: user.id, entryId: entry.id, notebookId: null, kind: { in: ["summary", "narration"] }, status: { not: "failed" } }, orderBy: { createdAt: "desc" } }),
+    db.notebook.findMany({ where: { userId: user.id }, orderBy: { updatedAt: "desc" }, select: { id: true, title: true }, take: 50 }),
+  ]);
+  const summary = latest.find((artifact) => artifact.kind === "summary");
+  const narration = latest.find((artifact) => artifact.kind === "narration");
 
   const authors = Array.isArray(entry.publishedBy) ? entry.publishedBy.filter((value): value is string => typeof value === "string") : [];
   const readerStyle = {
@@ -92,6 +107,13 @@ export default async function EntryPage({ params, searchParams }: PageProps) {
               {authors.length ? <span>By {authors.join(", ")}</span> : null}
               {entry.publishedAt ? <span>{entry.publishedAt.toLocaleDateString("en", { dateStyle: "long" })}</span> : null}
               <span>{readingTime} min read</span>
+              <ListenBar
+                entryId={entry.id}
+                language={entry.language}
+                narration={narration ? serializeArtifact(narration) : null}
+                naturalAccess={studio.access.narration}
+                narrationCredits={narrationCredits(entry.content.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").length)}
+              />
             </div>
             <div className="reader-tags">
               {entry.tags.map((tag) => (
@@ -122,32 +144,45 @@ export default async function EntryPage({ params, searchParams }: PageProps) {
           ) : null}
         </article>
 
-        <aside className="annotations-panel">
-          <div className="annotations-heading"><Highlighter size={17} /><span>Notes</span><small>{entry.annotations.length}</small></div>
-          <form action={addAnnotation.bind(null, entry.id)} className="annotation-form">
-            <textarea name="quote" placeholder="Optional quote from the article" rows={2} />
-            <textarea name="text" placeholder="Capture a thought…" rows={4} required />
-            <button className="primary-button">Add note</button>
-          </form>
-          <div className="annotation-list">
-            {entry.annotations.map((annotation) => (
-              <article key={annotation.id}>
-                {annotation.quote ? <blockquote>{annotation.quote}</blockquote> : null}
-                <p>{annotation.text}</p>
-                {/* Keyed on the edit time so a saved edit closes and shows the new text. */}
-                <details className="annotation-edit" key={annotation.updatedAt.toISOString()}>
-                  <summary>Edit note</summary>
-                  <form action={updateAnnotation.bind(null, entry.id, annotation.id)}>
-                    <textarea name="text" defaultValue={annotation.text} rows={4} required maxLength={10_000} aria-label="Note text" />
-                    <button className="secondary-button">Save note</button>
-                  </form>
-                </details>
-                <footer><time>{annotation.createdAt.toLocaleDateString()}</time><form action={deleteAnnotation.bind(null, entry.id, annotation.id)}><button>Delete</button></form></footer>
-              </article>
-            ))}
-            {!entry.annotations.length ? <p className="annotation-empty">Notes and highlights help ideas survive beyond the reading session.</p> : null}
-          </div>
-        </aside>
+        <ReaderAssistant
+          entryId={entry.id}
+          noteCount={entry.annotations.length}
+          summary={summary ? serializeArtifact(summary) : null}
+          summaryAccess={studio.access.summary}
+          summaryCredits={featureCredits.summary}
+          askAccess={studio.access.ask}
+          messages={messages}
+          studioOptions={studioOptions(studio.access)}
+          artifacts={artifacts}
+          notebooks={notebooks}
+          notes={(
+            <>
+              <form action={addAnnotation.bind(null, entry.id)} className="annotation-form">
+                <textarea name="quote" placeholder="Optional quote from the article" rows={2} />
+                <textarea name="text" placeholder="Capture a thought…" rows={4} required />
+                <button className="primary-button">Add note</button>
+              </form>
+              <div className="annotation-list">
+                {entry.annotations.map((annotation) => (
+                  <article key={annotation.id}>
+                    {annotation.quote ? <blockquote>{annotation.quote}</blockquote> : null}
+                    <p>{annotation.text}</p>
+                    {/* Keyed on the edit time so a saved edit closes and shows the new text. */}
+                    <details className="annotation-edit" key={annotation.updatedAt.toISOString()}>
+                      <summary>Edit note</summary>
+                      <form action={updateAnnotation.bind(null, entry.id, annotation.id)}>
+                        <textarea name="text" defaultValue={annotation.text} rows={4} required maxLength={10_000} aria-label="Note text" />
+                        <button className="secondary-button">Save note</button>
+                      </form>
+                    </details>
+                    <footer><time>{annotation.createdAt.toLocaleDateString()}</time><form action={deleteAnnotation.bind(null, entry.id, annotation.id)}><button>Delete</button></form></footer>
+                  </article>
+                ))}
+                {!entry.annotations.length ? <p className="annotation-empty">Notes and highlights help ideas survive beyond the reading session.</p> : null}
+              </div>
+            </>
+          )}
+        />
       </div>
     </div>
   );

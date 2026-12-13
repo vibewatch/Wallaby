@@ -1,3 +1,4 @@
+import { runAiWorker } from "../lib/ai/artifacts";
 import { db } from "../lib/db";
 import { runImportWorker } from "../lib/import-queue";
 import { pruneExpiredRecords } from "../lib/maintenance";
@@ -35,8 +36,12 @@ async function main(): Promise<void> {
     timer.unref();
   }
   try {
-    const processed = await runImportWorker({ once, signal: controller.signal });
-    if (once) console.info(`Processed ${processed} import job${processed === 1 ? "" : "s"}.`);
+    // Imports and Wallaby Studio's queued work (narration, audio overviews, documents) share the worker.
+    const [processed, generated] = await Promise.all([
+      runImportWorker({ once, signal: controller.signal }),
+      runAiWorker({ once, signal: controller.signal }),
+    ]);
+    if (once) console.info(`Processed ${processed} import job${processed === 1 ? "" : "s"} and ${generated} Studio item${generated === 1 ? "" : "s"}.`);
   } finally {
     clearInterval(timer);
     await db.$disconnect();

@@ -7,6 +7,7 @@ import { parseTheme, THEME_COOKIE, themeAttribute, themeBootstrapScript } from "
 
 import "@fontsource-variable/noto-sans-sc/wght.css";
 import "./globals.css";
+import "./studio.css";
 
 const mona = localFont({
   src: [

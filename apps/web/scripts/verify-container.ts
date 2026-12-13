@@ -194,7 +194,7 @@ async function main(): Promise<void> {
       ...runtimeEnvironment,
       image, "npm", "run", "import:worker:once",
     ]);
-    if (!workerOutput.includes("Processed 0 import jobs.")) {
+    if (!workerOutput.includes("Processed 0 import jobs and 0 Studio items.")) {
       throw new Error(`worker smoke check returned unexpected output: ${workerOutput}`);
     }
     await docker([

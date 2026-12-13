@@ -15,6 +15,17 @@ describe("production configuration", () => {
     expect(() => validateProductionEnvironment({ ...postgres, DATABASE_PROVIDER: "sqlite" })).toThrow(/does not match/);
     expect(() => validateProductionEnvironment({ ...valid, DATABASE_PROVIDER: "postgresql" })).toThrow(/does not match/);
   });
+  it("requires each Studio provider to be set up completely", () => {
+    const studio = { ...valid, ANTHROPIC_API_KEY: "key", AUTH_URL: "https://wallaby.example", AZURE_SPEECH_REGION: "eastus2", AZURE_SPEECH_RESOURCE_ID: "/subscriptions/x", WALLABY_IMAGE_ENDPOINT: "https://images.example/mai/v1/images/generations", WALLABY_IMAGE_MODEL: "MAI", STRIPE_SECRET_KEY: "sk_live_x", STRIPE_WEBHOOK_SECRET: "whsec_x", STRIPE_PRICE_PLUS: "price_1" };
+    expect(validateProductionEnvironment(studio)).toEqual({ warnings: [] });
+    expect(validateProductionEnvironment({ ...studio, STRIPE_SECRET_KEY: "sk_test_x" }).warnings).toEqual([expect.stringMatching(/test-mode/)]);
+    expect(() => validateProductionEnvironment({ ...studio, STRIPE_WEBHOOK_SECRET: "" })).toThrow(/provided together/);
+    expect(() => validateProductionEnvironment({ ...studio, AZURE_SPEECH_RESOURCE_ID: "" })).toThrow(/AZURE_SPEECH_REGION needs/);
+    expect(() => validateProductionEnvironment({ ...studio, WALLABY_IMAGE_ENDPOINT: "http://images.example" })).toThrow(/HTTPS/);
+    expect(() => validateProductionEnvironment({ ...studio, WALLABY_IMAGE_SIZE: "big" })).toThrow(/1536x1024/);
+    expect(validateProductionEnvironment({ ...studio, ANTHROPIC_API_KEY: "" }).warnings).toEqual([expect.stringMatching(/ANTHROPIC_API_KEY/)]);
+  });
+
   it("accepts a minimal durable production configuration", () => {
     expect(validateProductionEnvironment(valid)).toEqual({ warnings: [] });
   });

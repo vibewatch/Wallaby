@@ -13,40 +13,45 @@ enum Role {
 }
 
 model User {
-  id            String    @id @default(cuid())
-  name          String?
-  username      String    @unique
-  email         String?   @unique
-  emailVerified DateTime?
-  image         String?
-  passwordHash  String?
-  role          Role      @default(USER)
-  sessionVersion Int      @default(0)
-  twoFactorMethod String   @default("NONE")
-  twoFactorSecret String?
+  id                String    @id @default(cuid())
+  name              String?
+  username          String    @unique
+  email             String?   @unique
+  emailVerified     DateTime?
+  image             String?
+  passwordHash      String?
+  role              Role      @default(USER)
+  sessionVersion    Int       @default(0)
+  twoFactorMethod   String    @default("NONE")
+  twoFactorSecret   String?
   /// The last TOTP time step accepted, so a code cannot be used twice (RFC 6238 §5.2).
   twoFactorLastStep Int?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
 
-  accounts         Account[]
-  sessions         Session[]
-  entries          Entry[]
-  tags             Tag[]
-  annotations      Annotation[]
-  preference       UserPreference?
-  siteCredentials  SiteCredential[]
-  taggingRules     TaggingRule[]
-  ignoreOriginRules IgnoreOriginRule[]
-  apiTokens        ApiToken[]
-  imports          ImportJob[]
-  entryImages      EntryImage[]
-  twoFactorSetup   TwoFactorSetup?
+  accounts            Account[]
+  sessions            Session[]
+  entries             Entry[]
+  tags                Tag[]
+  annotations         Annotation[]
+  preference          UserPreference?
+  siteCredentials     SiteCredential[]
+  taggingRules        TaggingRule[]
+  ignoreOriginRules   IgnoreOriginRule[]
+  apiTokens           ApiToken[]
+  imports             ImportJob[]
+  entryImages         EntryImage[]
+  twoFactorSetup      TwoFactorSetup?
   twoFactorChallenges TwoFactorChallenge[]
-  trustedDevices   TrustedDevice[]
-  recoveryCodes    RecoveryCode[]
-  signInGrants     SignInGrant[]
+  trustedDevices      TrustedDevice[]
+  recoveryCodes       RecoveryCode[]
+  signInGrants        SignInGrant[]
   passwordResetTokens PasswordResetToken[]
+  subscription        Subscription?
+  aiUsage             AiUsage[]
+  notebooks           Notebook[]
+  aiThreads           AiThread[]
+  aiArtifacts         AiArtifact[]
 }
 
 model Account {
@@ -86,45 +91,48 @@ model VerificationToken {
 }
 
 model Entry {
-  id             String   @id @default(cuid())
-  userId         String
-  uid            String?  @unique
-  title          String
-  url            String
-  givenUrl       String
-  urlHash        String
-  originUrl      String?
-  content        String
-  summary        String?
-  archived       Boolean  @default(false)
-  archivedAt     DateTime?
-  starred        Boolean  @default(false)
-  starredAt      DateTime?
-  publishedAt    DateTime?
-  publishedBy    Json?
-  mimeType       String?
-  language       String?
-  readingTime    Int      @default(0)
-  domainName     String?
-  previewPicture String?
-  httpStatus     Int?
-  headers        Json?
-  isNotParsed    Boolean  @default(false)
-  extractionError String?
+  id                String    @id @default(cuid())
+  userId            String
+  uid               String?   @unique
+  title             String
+  url               String
+  givenUrl          String
+  urlHash           String
+  originUrl         String?
+  content           String
+  summary           String?
+  archived          Boolean   @default(false)
+  archivedAt        DateTime?
+  starred           Boolean   @default(false)
+  starredAt         DateTime?
+  publishedAt       DateTime?
+  publishedBy       Json?
+  mimeType          String?
+  language          String?
+  readingTime       Int       @default(0)
+  domainName        String?
+  previewPicture    String?
+  httpStatus        Int?
+  headers           Json?
+  isNotParsed       Boolean   @default(false)
+  extractionError   String?
   /// The Internet Archive snapshot the content was read from, when the site refused or no longer had the page.
-  snapshotUrl    String?
-  snapshotAt     DateTime?
-  shareToken     String?  @unique
-  sharedAt       DateTime?
+  snapshotUrl       String?
+  snapshotAt        DateTime?
+  shareToken        String?   @unique
+  sharedAt          DateTime?
   readingProgress   Float     @default(0)
   readingProgressAt DateTime?
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
 
-  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  tags        Tag[]
-  annotations Annotation[]
-  images      EntryImage[]
+  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tags            Tag[]
+  annotations     Annotation[]
+  images          EntryImage[]
+  notebookSources NotebookSource[]
+  aiThreads       AiThread[]
+  aiArtifacts     AiArtifact[]
 
   @@unique([userId, urlHash])
   @@index([userId, archived, createdAt])
@@ -232,16 +240,16 @@ model IgnoreOriginInstanceRule {
 }
 
 model InstanceConfiguration {
-  id                    String   @id @default("default")
-  downloadImagesEnabled Boolean  @default(false)
-  imageMaxCount         Int      @default(30)
-  imageMaxBytes         Int      @default(5000000)
-  imageEntryMaxBytes    Int      @default(30000000)
-  imageUserMaxBytes     Int      @default(1000000000)
+  id                    String    @id @default("default")
+  downloadImagesEnabled Boolean   @default(false)
+  imageMaxCount         Int       @default(30)
+  imageMaxBytes         Int       @default(5000000)
+  imageEntryMaxBytes    Int       @default(30000000)
+  imageUserMaxBytes     Int       @default(1000000000)
   /// SHA-256 of the one-time first-run setup code, present only until an administrator exists.
   setupCodeHash         String?
   setupCodeExpiresAt    DateTime?
-  updatedAt             DateTime @updatedAt
+  updatedAt             DateTime  @updatedAt
 }
 
 model EntryImage {
@@ -275,56 +283,51 @@ model ApiToken {
   @@index([userId])
 }
 
-
-
-
-
 model ImportJob {
-  id               String   @id @default(cuid())
-  userId           String
-  source           String
-  status           String   @default("pending")
-  total            Int      @default(0)
-  imported         Int      @default(0)
-  skipped          Int      @default(0)
-  failed           Int      @default(0)
-  error            String?
-  attempts         Int      @default(0)
-  availableAt      DateTime @default(now())
-  lockedAt         DateTime?
-  heartbeatAt      DateTime?
-  workerId         String?
-  startedAt        DateTime?
-  completedAt      DateTime?
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
-  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  items            ImportJobItem[]
+  id          String          @id @default(cuid())
+  userId      String
+  source      String
+  status      String          @default("pending")
+  total       Int             @default(0)
+  imported    Int             @default(0)
+  skipped     Int             @default(0)
+  failed      Int             @default(0)
+  error       String?
+  attempts    Int             @default(0)
+  availableAt DateTime        @default(now())
+  lockedAt    DateTime?
+  heartbeatAt DateTime?
+  workerId    String?
+  startedAt   DateTime?
+  completedAt DateTime?
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+  user        User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items       ImportJobItem[]
 
   @@index([userId, createdAt])
   @@index([status, availableAt])
 }
 
 model ImportJobItem {
-  id          String   @id @default(cuid())
+  id          String    @id @default(cuid())
   jobId       String
   position    Int
   payload     Json
-  status      String   @default("pending")
-  attempts    Int      @default(0)
-  availableAt DateTime @default(now())
+  status      String    @default("pending")
+  attempts    Int       @default(0)
+  availableAt DateTime  @default(now())
   lockedAt    DateTime?
   workerId    String?
   entryId     String?
   error       String?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
   job         ImportJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
 
   @@unique([jobId, position])
   @@index([jobId, status, availableAt])
 }
-
 
 model TwoFactorSetup {
   id                 String   @id @default(cuid())
@@ -401,11 +404,136 @@ model PasswordResetToken {
 }
 
 model AuthThrottle {
-  key             String   @id
-  failures        Int      @default(0)
+  key             String    @id
+  failures        Int       @default(0)
   windowStartedAt DateTime
   blockedUntil    DateTime?
-  updatedAt       DateTime @updatedAt
+  updatedAt       DateTime  @updatedAt
 
   @@index([updatedAt])
+}
+
+/// The reader's Wallaby Studio plan. Paid plans change only through signed Stripe webhooks; an administrator can grant one.
+model Subscription {
+  id                   String    @id @default(cuid())
+  userId               String    @unique
+  plan                 String    @default("free")
+  /// Stripe's subscription status (`active`, `trialing`, `past_due`, `canceled`, ...), or `active` for a granted plan.
+  status               String    @default("active")
+  /// `stripe` or `admin`.
+  source               String    @default("admin")
+  stripeCustomerId     String?   @unique
+  stripeSubscriptionId String?   @unique
+  currentPeriodStart   DateTime?
+  currentPeriodEnd     DateTime?
+  cancelAtPeriodEnd    Boolean   @default(false)
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+  user                 User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// One charged AI action: the credit ledger behind each plan's monthly allowance.
+model AiUsage {
+  id           String   @id @default(cuid())
+  userId       String
+  feature      String
+  credits      Int
+  inputTokens  Int      @default(0)
+  outputTokens Int      @default(0)
+  createdAt    DateTime @default(now())
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+/// A research space: a titled set of the reader's saved articles and PDFs.
+model Notebook {
+  id          String           @id @default(cuid())
+  userId      String
+  title       String
+  description String?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  user        User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sources     NotebookSource[]
+  threads     AiThread[]
+  artifacts   AiArtifact[]
+
+  @@index([userId, updatedAt])
+}
+
+model NotebookSource {
+  notebookId String
+  entryId    String
+  addedAt    DateTime @default(now())
+  notebook   Notebook @relation(fields: [notebookId], references: [id], onDelete: Cascade)
+  entry      Entry    @relation(fields: [entryId], references: [id], onDelete: Cascade)
+
+  @@id([notebookId, entryId])
+  @@index([entryId])
+}
+
+/// A conversation about one entry or one notebook.
+model AiThread {
+  id         String      @id @default(cuid())
+  userId     String
+  entryId    String?
+  notebookId String?
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  entry      Entry?      @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  notebook   Notebook?   @relation(fields: [notebookId], references: [id], onDelete: Cascade)
+  messages   AiMessage[]
+
+  @@index([userId, entryId])
+  @@index([userId, notebookId])
+}
+
+model AiMessage {
+  id        String   @id @default(cuid())
+  threadId  String
+  /// `user` or `assistant`.
+  role      String
+  content   String
+  /// For answers: the sources cited, as `[{ "n": 1, "entryId": "...", "title": "..." }]`.
+  sources   Json?
+  createdAt DateTime @default(now())
+  thread    AiThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+
+  @@index([threadId, createdAt])
+}
+
+/// Something generated for an entry or a notebook, and its job state.
+model AiArtifact {
+  id          String    @id @default(cuid())
+  userId      String
+  entryId     String?
+  notebookId  String?
+  /// `summary`, `briefing`, `study_guide`, `faq`, `timeline`, `mind_map`, `narration`, `audio_overview`, or `illustration`.
+  kind        String
+  /// `queued`, `running`, `ready`, or `failed`.
+  status      String    @default("queued")
+  title       String?
+  /// The generated document as JSON, in the shape of its kind.
+  content     Json?
+  /// Relative to the media root, for audio and images.
+  mediaPath   String?
+  mediaType   String?
+  mediaBytes  Int?
+  durationMs  Int?
+  error       String?
+  credits     Int       @default(0)
+  attempts    Int       @default(0)
+  lockedAt    DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  completedAt DateTime?
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  entry       Entry?    @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  notebook    Notebook? @relation(fields: [notebookId], references: [id], onDelete: Cascade)
+
+  @@index([userId, entryId, kind])
+  @@index([userId, notebookId, kind])
+  @@index([status, createdAt])
 }

@@ -1,11 +1,14 @@
 import { Braces, Download, KeyRound, LockKeyhole, Play, Route, Rss, Save, SlidersHorizontal, Sparkles, Tags, Trash2, Upload } from "lucide-react";
 import type { Metadata } from "next";
 
+import Link from "next/link";
+
 import { AccountSettings } from "@/components/account-settings";
 import { CreateTokenForm } from "@/components/create-token-form";
 import { TwoFactorSettings } from "@/components/two-factor-settings";
 import { deleteIgnoreOriginRule, deleteSiteCredential, deleteTag, deleteTaggingRule, importTaggingRules, renameTag, resetTaggingRules, revokeApiToken, revokeFeedToken, rotateFeedToken, runTaggingRules, saveIgnoreOriginRule, saveSiteCredential, saveTaggingRule, updateFeedLimit, updateIgnoreOriginRule, updatePreferences, updateTaggingRule } from "@/lib/actions";
 import { requireUser } from "@/lib/auth-user";
+import { planState } from "@/lib/billing/entitlements";
 import { db } from "@/lib/db";
 import { isCredentialEncryptionConfigured } from "@/lib/secret-box";
 import { isTwoFactorEmailConfigured, isTwoFactorEncryptionConfigured, isTwoFactorMethod } from "@/lib/two-factor";
@@ -14,7 +17,7 @@ export const metadata: Metadata = { title: "Settings" };
 
 export default async function SettingsPage() {
   const user = await requireUser();
-  const [preference, tokens, profile, siteCredentials, taggingRules, libraryTags, ignoreOriginRules, trustedDeviceCount, recoveryCodeCount] = await Promise.all([
+  const [preference, tokens, profile, siteCredentials, taggingRules, libraryTags, ignoreOriginRules, trustedDeviceCount, recoveryCodeCount, plan] = await Promise.all([
     db.userPreference.upsert({ where: { userId: user.id }, create: { userId: user.id }, update: {} }),
     db.apiToken.findMany({ where: { userId: user.id }, orderBy: { createdAt: "desc" } }),
     db.user.findUniqueOrThrow({ where: { id: user.id }, select: { name: true, username: true, email: true, twoFactorMethod: true } }),
@@ -24,6 +27,7 @@ export default async function SettingsPage() {
     db.ignoreOriginRule.findMany({ where: { userId: user.id }, orderBy: { createdAt: "asc" } }),
     db.trustedDevice.count({ where: { userId: user.id, expiresAt: { gt: new Date() } } }),
     db.recoveryCode.count({ where: { userId: user.id } }),
+    planState(user.id),
   ]);
   const credentialEncryptionReady = isCredentialEncryptionConfigured();
   const twoFactorMethod = isTwoFactorMethod(profile.twoFactorMethod) ? profile.twoFactorMethod : "NONE";
@@ -33,6 +37,13 @@ export default async function SettingsPage() {
       <header className="settings-header"><p className="eyebrow">Personalize Wallaby</p><h1>Settings</h1><p>Make your library feel like your own reading room.</p></header>
       <AccountSettings profile={profile} />
       <TwoFactorSettings method={twoFactorMethod} email={profile.email} encryptionReady={isTwoFactorEncryptionConfigured()} emailReady={isTwoFactorEmailConfigured()} recoveryCodeCount={recoveryCodeCount} trustedDeviceCount={trustedDeviceCount} />
+      <section className="settings-section" id="plan">
+        <div className="settings-label"><Sparkles size={18} /><div><h2>Plan</h2><p>Wallaby Studio: summaries, questions, notebooks, and listening.</p></div></div>
+        <div className="settings-content">
+          <p><strong>{plan.plan.name}</strong>{plan.plan.monthlyCredits ? ` · ${plan.creditsLeft.toLocaleString("en")} of ${plan.plan.monthlyCredits.toLocaleString("en")} credits left until ${plan.periodEnd.toLocaleDateString("en", { dateStyle: "medium" })}` : " · Studio features are not included"}</p>
+          <Link href="/entries/plans" className="secondary-button">{plan.plan.id === "free" ? "See plans" : "Plan and billing"}</Link>
+        </div>
+      </section>
       <section className="settings-section">
         <div className="settings-label"><SlidersHorizontal size={18} /><div><h2>Reading & library</h2><p>Pagination, language, and reader typography.</p></div></div>
         <form action={updatePreferences} className="settings-form">

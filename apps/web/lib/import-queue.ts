@@ -4,7 +4,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import type { ImportJob, ImportJobItem, Prisma } from "@prisma/client";
 
 import { db } from "@/lib/db";
-import { createEntryWithResult, finalizeEntryCreation, hashUrl } from "@/lib/entries";
+import { createEntryWithResult, finalizeEntryCreation, hashUrl, PageUnavailableError } from "@/lib/entries";
 import { InvalidEntryUrlError, parseEntryUrl } from "@wallaby/shared";
 import { parseImport, resolveImportSource, type ImportSource, type NormalizedImportEntry } from "@/lib/importers";
 
@@ -281,8 +281,9 @@ async function processImportItem(job: ImportJob, item: ImportJobItem, now: Date)
     }
     const attempts = item.attempts + 1;
     const message = error instanceof Error ? error.message.slice(0, 2_000) : "Entry import failed";
-    // An unsaveable URL will never succeed, so it does not spend the retry budget.
-    await updateClaimedItem(job, item, attempts >= maximumItemAttempts || error instanceof InvalidEntryUrlError
+    // An unsaveable URL or a page that is gone will never succeed, so it does not spend the retry budget.
+    const permanent = error instanceof InvalidEntryUrlError || (error instanceof PageUnavailableError && !error.transient);
+    await updateClaimedItem(job, item, attempts >= maximumItemAttempts || permanent
       ? { status: "failed", error: message, lockedAt: null, workerId: null }
       : { status: "pending", error: message, availableAt: new Date(now.getTime() + retryDelayMs(attempts)), lockedAt: null, workerId: null });
   }

@@ -84,6 +84,16 @@ describe("extension API transport", () => {
     await expect(new WallabyClient(connection, fetcher).tags()).rejects.toThrow(status === 401 ? /token.*rejected/ : status === 403 ? /denied/ : new RegExp(`HTTP ${status}`));
   });
 
+  it("explains a page that answered with an error, and nothing else a 422 carries", async () => {
+    const message = "The page does not exist (HTTP 404). Nothing was saved.";
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ error: { code: "page_unavailable", message, details: { status: 404 } } }, { status: 422 }))
+      .mockResolvedValueOnce(Response.json({ error: { code: "something_else", message: "secret proxy detail" } }, { status: 422 }));
+    const client = new WallabyClient(connection, fetcher);
+    await expect(client.save("https://news.example.test/gone")).rejects.toThrow(message);
+    await expect(client.save("https://news.example.test/gone")).rejects.toThrow("Your instance returned HTTP 422");
+  });
+
   it("reports network and malformed JSON errors explicitly", async () => {
     const fetcher = vi.fn<typeof fetch>().mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValueOnce(new Response("<html>not JSON</html>"));
     const client = new WallabyClient(connection, fetcher);

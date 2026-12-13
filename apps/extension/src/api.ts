@@ -101,6 +101,11 @@ export class WallabyClient {
     }
     if (response.status === 401) throw new Error("Your API token was rejected or revoked. Reconnect in extension settings.");
     if (response.status === 403) throw new Error("Your instance denied access. Check your token and reverse proxy.");
+    if (response.status === 422) {
+      // The page answered with an error, so nothing was saved. Only Wallaby's own explanation is shown, never a proxy's body.
+      const reason = await response.json().then(pageUnavailableReason, () => null);
+      if (reason) throw new Error(reason);
+    }
     if (!response.ok) throw new Error(`Your instance returned HTTP ${response.status}. Please retry when it is available.`);
     if (response.status === 204) return null;
     try { return await response.json(); }
@@ -136,4 +141,11 @@ export class WallabyClient {
   async remove(id: string): Promise<void> {
     await this.request(`entries/${encodeURIComponent(id)}`, "DELETE");
   }
+}
+
+function pageUnavailableReason(body: unknown): string | null {
+  if (!body || typeof body !== "object" || !("error" in body)) return null;
+  const error = body.error;
+  if (!error || typeof error !== "object" || !("code" in error) || error.code !== "page_unavailable") return null;
+  return "message" in error && typeof error.message === "string" && error.message.trim() ? error.message.trim().slice(0, 300) : null;
 }

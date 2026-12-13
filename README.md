@@ -15,6 +15,8 @@ Coming from wallabag, Pocket, Instapaper, Omnivore, Pinboard, or browser bookmar
 - Private Atom and RSS feeds, personal API tokens, and a small [JSON API](docs/API.md)
 - Imports run as durable background jobs; exports in JSON, CSV, XML, Markdown, text, EPUB 3, and multilingual PDF follow the current view and filters
 - Optional local copies of article images with byte, pixel, and count quotas
+- Listen to any article with read-along highlighting, using the browser's voices
+- **Wallaby Studio** (optional subscription): summaries, questions answered with citations, notebooks across many articles, briefing docs, study guides with quizzes, FAQs, timelines, mind maps, natural-voice narration, two-host audio overviews, and illustrations; see [Wallaby Studio](docs/AI_STUDIO.md) for plans, billing with Stripe, and provider setup
 
 ## Security
 
@@ -78,12 +80,13 @@ npm run import:url -- admin https://example.com/story --tags=research,web
 npm run export:library -- admin ./library.json
 npm run entries:reload -- admin --only-not-parsed --yes
 npm run entries:dedupe -- admin
+npm run entries:remove-error-pages -- --write
 npm run tag:all -- admin
 npm run images:cleanup -- --dry-run
 npm run maintenance:prune -- --dry-run
 ```
 
-Importer names match the import page: `auto`, `wallaby`, `wallabag`, `pocket`, `instapaper`, `shaarli`, `browser`, `pinboard`, `omnivore`, and `elcurator`. Add `--mark-as-read` to archive everything imported, `--no-fetch` to keep only the content in the file, and `--queue-only` to leave the job for a worker. Exports refuse to overwrite a file unless `--force` is given. Duplicate cleanup keeps the oldest entry and merges status, tags, and annotations into it. `maintenance:prune` removes expired sign-in, two-factor, reset, and API credentials, stale throttle counters, and the item payloads of imports finished more than 30 days ago; a continuous worker runs it hourly.
+Importer names match the import page: `auto`, `wallaby`, `wallabag`, `pocket`, `instapaper`, `shaarli`, `browser`, `pinboard`, `omnivore`, and `elcurator`. Add `--mark-as-read` to archive everything imported, `--no-fetch` to keep only the content in the file, and `--queue-only` to leave the job for a worker. Exports refuse to overwrite a file unless `--force` is given. Duplicate cleanup keeps the oldest entry and merges status, tags, and annotations into it. Wallaby refuses to save a page that answers with an HTTP error; `entries:remove-error-pages` lists entries saved from such pages before that check (status 400 or above), for one user or everyone, and deletes them with their images when given `--write`. `maintenance:prune` removes expired sign-in, two-factor, reset, and API credentials, stale throttle counters, and the item payloads of imports finished more than 30 days ago; a continuous worker runs it hourly.
 
 Local image copies are enabled under **Administration**. Point `WALLABY_MEDIA_DIR` at a persistent writable volume first. Images are re-encoded, held to instance quotas, and served from `/media/:id`; EPUB exports include them.
 

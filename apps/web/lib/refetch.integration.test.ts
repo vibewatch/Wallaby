@@ -87,8 +87,15 @@ describe("refetching a saved entry", () => {
     expect((await dbModule.db.entry.findUniqueOrThrow({ where: { id: archived.id } })).snapshotAt?.toISOString()).toBe("2026-01-01T00:00:00.000Z");
 
     const failed = await savedEntry({ isNotParsed: true });
-    next = { status: 404, isNotParsed: true, html: "Unable to retrieve a readable version" };
+    next = { status: 200, isNotParsed: true, html: "Unable to retrieve a readable version" };
     await entries.reloadEntry(userId, failed.id);
     expect(await contentOf(failed.id)).toBe("Unable to retrieve a readable version");
+  });
+
+  it("never stores an error page, even in place of a copy that failed", async () => {
+    const failed = await savedEntry({ isNotParsed: true });
+    next = { status: 404, isNotParsed: false, title: "Page not found", html: "<p>Sorry, that page is gone.</p>" };
+    await expect(entries.reloadEntry(userId, failed.id)).rejects.toBeInstanceOf(entries.PageUnavailableError);
+    expect(await contentOf(failed.id)).toBe("<p>The copy the reader saved.</p>");
   });
 });

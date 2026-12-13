@@ -1,4 +1,4 @@
-import type { User } from "@prisma/client";
+import type { Prisma, User } from "@prisma/client";
 
 import { deleteEntriesWithMedia } from "@/lib/article-images";
 import { db } from "@/lib/db";
@@ -73,6 +73,30 @@ export async function reloadLibraries(input: {
     catch { failed += 1; }
   }
   return { total: entries.length, reloaded, failed };
+}
+
+/**
+ * Entries saved from an HTTP error page (status 400 or above) before such pages were refused. They
+ * are listed by default; `write` deletes them with their stored media.
+ */
+export async function removeErrorPageEntries(input: { userId?: string; write?: boolean } = {}): Promise<{ found: number; deleted: number; entries: { id: string; user: string; status: number | null; title: string; url: string; annotations: number }[] }> {
+  const where = { httpStatus: { gte: 400 } } satisfies Prisma.EntryWhereInput;
+  const found = await db.entry.findMany({
+    where: { ...where, userId: input.userId },
+    select: { id: true, userId: true, httpStatus: true, title: true, url: true, user: { select: { username: true } }, _count: { select: { annotations: true } } },
+    orderBy: { createdAt: "asc" },
+  });
+  let deleted = 0;
+  if (input.write) {
+    for (const userId of new Set(found.map((entry) => entry.userId))) {
+      deleted += await deleteEntriesWithMedia(userId, { ...where, id: { in: found.filter((entry) => entry.userId === userId).map((entry) => entry.id) } });
+    }
+  }
+  return {
+    found: found.length,
+    deleted,
+    entries: found.map((entry) => ({ id: entry.id, user: entry.user.username, status: entry.httpStatus, title: entry.title, url: entry.url, annotations: entry._count.annotations })),
+  };
 }
 
 export async function cleanDuplicateEntries(userId?: string): Promise<{ users: number; duplicates: number }> {

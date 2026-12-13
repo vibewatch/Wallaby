@@ -151,7 +151,7 @@ async function main() {
     assert.ok(stored.content.includes("PostgreSQL API saved content"));
     assert.equal((await request(`/api/entries/${saved.id}`, { method: "DELETE" })).status, 204);
     const worker = await docker(["run", "--rm", "--network", network, ...environment, "--volume", `${volume}:/app/storage`, image, "npm", "run", "import:worker:once"]);
-    assert.ok(worker.includes("Processed 0 import jobs."), "PostgreSQL worker did not complete its smoke");
+    assert.ok(worker.includes("Processed 0 import jobs and 0 Studio items."), "PostgreSQL worker did not complete its smoke");
     console.log(JSON.stringify({ provider: "postgresql", migrations: "applied", seed: "operators", rollback: "restored", search: "GIN indexed", web: "ready", worker: "ready", operators: "import-export-prune", httpExports: "pdf-and-epub", runtime: runtimeResult, imageBytes }));
   } finally {
     const cleanup = [["rm", "--force", web], ["rm", "--force", "--volumes", postgres], ["volume", "rm", volume], ["network", "rm", network]];
