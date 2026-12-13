@@ -36,7 +36,7 @@ export const plans: Record<PlanId, Plan> = {
     priceUsd: 8,
     monthlyCredits: 1_000,
     features: ["summary", "ask", "studio", "narration"],
-    highlights: ["Summaries and questions for every article", "Ask an article or a notebook, with citations", "Notebooks with briefing docs, study guides, FAQs, timelines, and mind maps", "Natural-voice narration with read-along"],
+    highlights: ["Summaries and questions for every article", "Ask an article or a notebook, with citations", "Notebooks with briefing docs, study guides, FAQs, timelines, and mind maps", "A natural voice that reads along word by word, on your device"],
   },
   pro: {
     id: "pro",
@@ -53,23 +53,23 @@ export const featureLabels: Record<AiFeature, string> = {
   summary: "Summaries",
   ask: "Ask",
   studio: "Studio documents",
-  narration: "Natural-voice narration",
+  narration: "Natural voice",
   audio_overview: "Audio overviews",
   illustration: "Illustrations",
 };
 
-/** Credits one action costs; narration is charged by length. */
-export const featureCredits: Record<Exclude<AiFeature, "narration">, number> = {
+/**
+ * Credits one action costs. The natural voice runs on the reader's own device, so it costs nothing
+ * once included; an audio overview pays only for its script.
+ */
+export const featureCredits: Record<AiFeature, number> = {
   summary: 3,
   ask: 2,
   studio: 10,
-  audio_overview: 40,
+  narration: 0,
+  audio_overview: 20,
   illustration: 15,
 };
-
-export function narrationCredits(characters: number): number {
-  return Math.max(2, Math.ceil(characters / 1_000));
-}
 
 export function isPlanId(value: unknown): value is PlanId {
   return typeof value === "string" && (planIds as readonly string[]).includes(value);

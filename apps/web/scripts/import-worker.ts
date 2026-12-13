@@ -36,7 +36,7 @@ async function main(): Promise<void> {
     timer.unref();
   }
   try {
-    // Imports and Wallaby Studio's queued work (narration, audio overviews, documents) share the worker.
+    // Imports and Wallaby Studio's queued work (documents, audio overview scripts, illustrations) share the worker.
     const [processed, generated] = await Promise.all([
       runImportWorker({ once, signal: controller.signal }),
       runAiWorker({ once, signal: controller.signal }),

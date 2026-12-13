@@ -1,7 +1,7 @@
 import { apiError } from "@/lib/api";
 import { ArtifactRequestError } from "@/lib/ai/artifacts";
 import { AskRequestError } from "@/lib/ai/ask";
-import { AiProviderError, AiRefusalError } from "@/lib/ai/claude";
+import { AiProviderError, AiRefusalError } from "@/lib/ai/llm";
 import { SourceNotFoundError, SourcesTooLongError } from "@/lib/ai/sources";
 import { AiAccessError } from "@/lib/billing/entitlements";
 

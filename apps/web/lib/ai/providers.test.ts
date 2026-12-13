@@ -1,13 +1,10 @@
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 
-import { generateImage, imageRequestBody, type ImageSettings } from "@/lib/ai/images";
+import { generateImage, imageAuthorization, imageRequestBody, type ImageSettings } from "@/lib/ai/images";
 import { parseRange } from "@/lib/ai/media";
 import { articleParagraphs, citedSources, formatSources, SourcesTooLongError, toSources } from "@/lib/ai/sources";
-import { mp3DurationMs, narrate, performConversation, splitForSpeech, ssml, SpeechError, synthesize, type SpeechSettings } from "@/lib/ai/speech";
-import { narrationCredits, planFor, plans } from "@/lib/billing/plans";
-
-const speech: SpeechSettings = { region: "eastus2", key: "test-key", narrator: "en-US-AvaMultilingualNeural", hostA: "Host-A", hostB: "Host-B", language: "en-US" };
+import { featureCredits, planFor, plans } from "@/lib/billing/plans";
 
 describe("article sources", () => {
   it("reads the same blocks the reader highlights, skipping nested and empty ones", () => {
@@ -37,68 +34,6 @@ describe("article sources", () => {
   });
 });
 
-describe("speech", () => {
-  it("escapes text and voices into SSML", () => {
-    const document = ssml([{ voice: "Voice", text: "Tom & Jerry <3 \u0001", pauseMs: 300 }], "en-US");
-    expect(document).toContain("Tom &amp; Jerry &lt;3  ");
-    expect(document).toContain('<break time="300ms"/>');
-    expect(document).toContain('xml:lang="en-US"');
-  });
-
-  it("splits long text at sentences and never exceeds the request size", () => {
-    const text = "A short sentence. ".repeat(400);
-    const parts = splitForSpeech(text, 1_000);
-    expect(parts.length).toBeGreaterThan(1);
-    expect(parts.every((part) => part.length <= 1_000)).toBe(true);
-    expect(parts.join(" ").replace(/\s+/g, " ")).toBe(text.trim());
-    expect(splitForSpeech("x".repeat(2_500), 1_000).map((part) => part.length)).toEqual([1_000, 1_000, 500]);
-  });
-
-  it("times constant-bitrate audio from its size", () => {
-    expect(mp3DurationMs(12_000)).toBe(1_000);
-  });
-
-  it("narrates each paragraph as its own clip and records when each starts", async () => {
-    const requests: string[] = [];
-    const fetcher = async (url: string, init: RequestInit) => {
-      requests.push(String(init.body));
-      expect(url).toBe("https://eastus2.tts.speech.microsoft.com/cognitiveservices/v1");
-      expect((init.headers as Record<string, string>)["Ocp-Apim-Subscription-Key"]).toBe("test-key");
-      const size = String(init.body).includes("Second") ? 24_000 : 12_000;
-      return new Response(new Uint8Array(size));
-    };
-    const narration = await narrate(speech, ["First paragraph.", "Second paragraph."], fetcher);
-    expect(requests).toHaveLength(2);
-    expect(narration.timeline).toEqual([{ index: 0, startMs: 0, endMs: 1_000 }, { index: 1, startMs: 1_000, endMs: 3_000 }]);
-    expect(narration.durationMs).toBe(3_000);
-    expect(narration.audio.length).toBe(36_000);
-  });
-
-  it("gives each host their own voice", async () => {
-    const bodies: string[] = [];
-    await performConversation(speech, [{ speaker: "host", text: "Welcome." }, { speaker: "guest", text: "Thanks." }], async (_url, init) => {
-      bodies.push(String(init.body));
-      return new Response(new Uint8Array(1_200));
-    });
-    const all = bodies.join("");
-    expect(all.indexOf('name="Host-A">Welcome.')).toBeGreaterThan(-1);
-    expect(all.indexOf('name="Host-B">Thanks.')).toBeGreaterThan(-1);
-  });
-
-  it("reports refused credentials without retrying", async () => {
-    let calls = 0;
-    await expect(synthesize(speech, "<speak/>", async () => { calls += 1; return new Response("", { status: 401 }); })).rejects.toThrow(new SpeechError("The voice service refused Wallaby's credentials"));
-    expect(calls).toBe(1);
-  });
-
-  it("retries when the service is busy", async () => {
-    let calls = 0;
-    const audio = await synthesize(speech, "<speak/>", async () => (++calls === 1 ? new Response("", { status: 429 }) : new Response(new Uint8Array(10))));
-    expect(calls).toBe(2);
-    expect(audio.length).toBe(10);
-  });
-});
-
 describe("images", () => {
   const mai: ImageSettings = { endpoint: new URL("https://example.services.ai.azure.com/mai/v1/images/generations"), model: "MAI-Image", key: "k", width: 1536, height: 1024 };
 
@@ -119,6 +54,11 @@ describe("images", () => {
     expect((await sharp(picture.image).metadata()).format).toBe("webp");
   });
 
+  it("sends Azure keys as api-key, other keys as a bearer token", async () => {
+    expect(await imageAuthorization(mai)).toEqual({ "api-key": "k" });
+    expect(await imageAuthorization({ ...mai, endpoint: new URL("https://api.openai.com/v1/images/generations") })).toEqual({ Authorization: "Bearer k" });
+  });
+
   it("explains a declined prompt", async () => {
     await expect(generateImage(mai, "x", async () => new Response("", { status: 400 }))).rejects.toThrow("declined");
   });
@@ -135,9 +75,11 @@ describe("media ranges", () => {
 });
 
 describe("plans", () => {
-  it("charges narration by length with a minimum", () => {
-    expect(narrationCredits(100)).toBe(2);
-    expect(narrationCredits(10_001)).toBe(11);
+  it("charges nothing for the on-device voice and only the script for an audio overview", () => {
+    expect(featureCredits.narration).toBe(0);
+    expect(featureCredits.audio_overview).toBeLessThan(featureCredits.studio * 3);
+    expect(plans.plus.features).toContain("narration");
+    expect(plans.free.features).not.toContain("narration");
   });
 
   it("points each feature at the cheapest plan with it", () => {

@@ -4,7 +4,9 @@ import { azureAccessToken } from "@/lib/ai/azure-auth";
 
 /**
  * Image generation through an OpenAI-style endpoint: Azure AI Foundry's MAI image models
- * (`…/mai/v1/images/generations`) or an Azure OpenAI image deployment.
+ * (`…/mai/v1/images/generations`), an Azure OpenAI image deployment, or OpenAI itself
+ * (`https://api.openai.com/v1/images/generations`). Azure endpoints take WALLABY_IMAGE_API_KEY as
+ * an `api-key` header, or Microsoft Entra ID without one; others take the key as a bearer token.
  */
 export type ImageSettings = { endpoint: URL; model: string; key?: string; width: number; height: number };
 
@@ -26,6 +28,15 @@ export class ImageError extends Error {
   }
 }
 
+function isAzure(endpoint: URL): boolean {
+  return endpoint.hostname.endsWith(".azure.com");
+}
+
+export async function imageAuthorization(settings: ImageSettings): Promise<Record<string, string>> {
+  if (settings.key) return isAzure(settings.endpoint) ? { "api-key": settings.key } : { Authorization: `Bearer ${settings.key}` };
+  return { Authorization: `Bearer ${await azureAccessToken()}` };
+}
+
 export type ImageFetch = (url: string | URL, init: RequestInit) => Promise<Response>;
 
 export function imageRequestBody(settings: ImageSettings, prompt: string): Record<string, unknown> {
@@ -38,8 +49,7 @@ export function imageRequestBody(settings: ImageSettings, prompt: string): Recor
 /** Generates one image and returns it as WebP, at most 1,600 pixels wide. */
 export async function generateImage(settings: ImageSettings, prompt: string, fetcher: ImageFetch = fetch): Promise<{ image: Buffer; width: number; height: number }> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
-  if (settings.key) headers["api-key"] = settings.key;
-  else headers.Authorization = `Bearer ${await azureAccessToken()}`;
+  Object.assign(headers, await imageAuthorization(settings));
   const response = await fetcher(settings.endpoint, { method: "POST", headers, body: JSON.stringify(imageRequestBody(settings, prompt)), signal: AbortSignal.timeout(180_000) });
   if (!response.ok) {
     throw new ImageError(response.status === 401 || response.status === 403 ? "The image service refused Wallaby's credentials" : response.status === 400 ? "The image service declined this illustration" : `The image service failed (HTTP ${response.status})`);

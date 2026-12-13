@@ -11,6 +11,8 @@ const VERSION = "wallaby-v2";
 const ASSETS = `${VERSION}-assets`;
 const SHELL = `${VERSION}-shell`;
 const OFFLINE_URL = "/offline";
+/** The on-device voice model is public and large; it survives service worker upgrades. */
+const KEPT_CACHE_PREFIXES = [VERSION, "ondevice-tts-"];
 
 const SHELL_URLS = [OFFLINE_URL, "/icon-192.png", "/manifest.webmanifest"];
 
@@ -26,7 +28,7 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((key) => !key.startsWith(VERSION)).map((key) => caches.delete(key))))
+      .then((keys) => Promise.all(keys.filter((key) => !KEPT_CACHE_PREFIXES.some((prefix) => key.startsWith(prefix))).map((key) => caches.delete(key))))
       .then(() => self.clients.claim()),
   );
 });

@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdir, rm, stat } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 
@@ -15,7 +15,7 @@ vi.setConfig({ testTimeout: 30_000 });
 
 const saved: Record<string, string | undefined> = {};
 const environment = {
-  ANTHROPIC_API_KEY: "test-key", AZURE_SPEECH_REGION: "eastus2", AZURE_SPEECH_KEY: "speech-key",
+  ANTHROPIC_API_KEY: "test-key",
   STRIPE_SECRET_KEY: "sk_test_wallaby", STRIPE_WEBHOOK_SECRET: "whsec_wallaby", STRIPE_PRICE_PLUS: "price_plus", STRIPE_PRICE_PRO: "price_pro",
 };
 
@@ -23,10 +23,10 @@ let directory: string;
 let db: typeof import("@/lib/db").db;
 let artifacts: typeof import("@/lib/ai/artifacts");
 let ask: typeof import("@/lib/ai/ask");
-let claude: typeof import("@/lib/ai/claude");
+let llm: typeof import("@/lib/ai/llm");
+let availability: typeof import("@/lib/ai/availability");
 let entitlements: typeof import("@/lib/billing/entitlements");
 let stripe: typeof import("@/lib/billing/stripe");
-let media: typeof import("@/lib/ai/media");
 
 /** A stand-in Claude: `parse` returns the next queued document, `stream` the next answer. */
 const replies: { parse: unknown[]; stream: string[] } = { parse: [], stream: [] };
@@ -76,15 +76,18 @@ beforeAll(async () => {
   db = (await import("@/lib/db")).db;
   artifacts = await import("@/lib/ai/artifacts");
   ask = await import("@/lib/ai/ask");
-  claude = await import("@/lib/ai/claude");
+  llm = await import("@/lib/ai/llm");
+  availability = await import("@/lib/ai/availability");
   entitlements = await import("@/lib/billing/entitlements");
   stripe = await import("@/lib/billing/stripe");
-  media = await import("@/lib/ai/media");
-  claude.setClaudeClient(fakeClaude as never);
+  const { AnthropicTextProvider } = await import("@/lib/ai/providers/anthropic");
+  llm.setTextProvider(new AnthropicTextProvider(fakeClaude as never, "claude-opus-5-5"));
+  availability.setOnDeviceVoiceInstalled(true);
 }, 60_000);
 
 afterAll(async () => {
-  claude?.setClaudeClient(null);
+  llm?.setTextProvider(null);
+  availability?.setOnDeviceVoiceInstalled(null);
   await db?.$disconnect();
   for (const [name, value] of Object.entries(saved)) {
     if (value === undefined) delete process.env[name];
@@ -184,19 +187,30 @@ describe("ask", () => {
   });
 });
 
-describe("narration", () => {
-  it("records each paragraph and keeps the read-along timeline", async () => {
+describe("audio overviews and the on-device voice", () => {
+  it("writes only the script on the server, for the script's credits", async () => {
     const userId = await newUser();
     const entryId = await newEntry(userId);
-    await entitlements.grantPlan(userId, "plus");
-    vi.stubGlobal("fetch", async () => new Response(new Uint8Array(12_000)));
+    await entitlements.grantPlan(userId, "pro");
+    const segments = [{ speaker: "host", text: "Why two tides?" }, { speaker: "guest", text: "The moon [1]." }];
+    replies.parse.push({ title: "Tides, explained", segments });
+    const ready = await artifacts.processArtifact((await artifacts.requestArtifact(userId, "audio_overview", { entryId })).id);
+    expect(ready).toMatchObject({ status: "ready", title: "Tides, explained", mediaPath: null, credits: 20 });
+    expect((ready!.content as { segments: unknown[] }).segments).toEqual(segments);
+    expect((await entitlements.planState(userId)).creditsUsed).toBe(20);
+  });
+
+  it("is not something the server makes, and depends on the voice being installed", async () => {
+    expect(artifacts.isArtifactKind("narration")).toBe(false);
+    expect(availability.availableFeatures().narration).toBe(true);
+    availability.setOnDeviceVoiceInstalled(false);
     try {
-      const ready = await artifacts.processArtifact((await artifacts.requestArtifact(userId, "narration", { entryId })).id);
-      expect(ready).toMatchObject({ status: "ready", mediaType: "audio/mpeg", durationMs: 3_000, credits: 2 });
-      expect((ready!.content as { timeline: unknown[] }).timeline).toHaveLength(3);
-      expect((await stat((await media.aiMediaFile(ready!.mediaPath!)).path)).size).toBe(36_000);
+      expect(availability.availableFeatures()).toMatchObject({ narration: false, audio_overview: false, summary: true });
+      const userId = await newUser();
+      await entitlements.grantPlan(userId, "pro");
+      await expect(artifacts.requestArtifact(userId, "audio_overview", { entryId: await newEntry(userId) })).rejects.toThrow("not set up");
     } finally {
-      vi.unstubAllGlobals();
+      availability.setOnDeviceVoiceInstalled(true);
     }
   });
 });

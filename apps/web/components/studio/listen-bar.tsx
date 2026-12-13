@@ -2,16 +2,34 @@
 
 import { Headphones, Loader2, Pause, Play, SkipBack, SkipForward, Sparkles, X } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
-import type { ArtifactData } from "@/components/studio/artifact-view";
 import type { FeatureAccess } from "@/components/studio/upgrade-note";
-import { blockText, readableBlocks } from "@/lib/ai/blocks";
+import { blockText, rangeForTextOffsets, readableBlocks } from "@/lib/ai/blocks";
+import { isOnDeviceTtsSupported } from "@/lib/ondevice-tts/client";
+import { SpeechQueue, type RenderedSpeech } from "@/lib/ondevice-tts/queue";
+import { DEFAULT_PARADEE_VOICE, PARADEE_ENGLISH_VOICES, PARADEE_VOICE_LABELS, isParadeeEnglishVoice } from "@/lib/ondevice-tts/voices";
 
-type Timeline = { index: number; startMs: number; endMs: number }[];
 type Mode = "browser" | "natural";
+type Preference = { mode: Mode; voice: string; speed: number };
 
 const speeds = [0.8, 1, 1.15, 1.3, 1.5];
+const preferenceKey = "wallaby:listen";
+/** The CSS Custom Highlight the spoken word is drawn with (see studio.css). */
+const wordHighlight = "wallaby-spoken-word";
+
+function readPreference(): Preference {
+  try {
+    const saved = JSON.parse(localStorage.getItem(preferenceKey) ?? "{}") as Partial<Preference>;
+    return {
+      mode: saved.mode === "natural" ? "natural" : "browser",
+      voice: typeof saved.voice === "string" && isParadeeEnglishVoice(saved.voice) ? saved.voice : DEFAULT_PARADEE_VOICE,
+      speed: typeof saved.speed === "number" && speeds.includes(saved.speed) ? saved.speed : 1,
+    };
+  } catch {
+    return { mode: "browser", voice: DEFAULT_PARADEE_VOICE, speed: 1 };
+  }
+}
 
 function articleBlocks(): Element[] {
   const root = document.querySelector(".reader-article .article-content");
@@ -31,27 +49,70 @@ function utterancesFor(text: string): string[] {
   return parts;
 }
 
+type HighlightApi = { registry: { set(name: string, highlight: unknown): void; delete(name: string): void }; Highlight: new (...ranges: Range[]) => unknown };
+function highlightApi(): HighlightApi | null {
+  const registry = (globalThis.CSS as unknown as { highlights?: HighlightApi["registry"] } | undefined)?.highlights;
+  const Highlight = (globalThis as unknown as { Highlight?: HighlightApi["Highlight"] }).Highlight;
+  return registry && Highlight ? { registry, Highlight } : null;
+}
+
+/** The natural voice speaks English; articles in other languages use the browser's voices. */
+export function naturalVoiceSpeaks(language: string | null): boolean {
+  return !language || language.toLowerCase().startsWith("en");
+}
+
 /**
- * Listening with read-along: the browser's own voices for everyone, or a natural neural narration
- * for subscribers. The paragraph being read is highlighted and kept in view; clicking a paragraph
- * jumps there.
+ * Listening with read-along. Everyone has the browser's own voices; with Wallaby Plus, a natural
+ * neural voice (Paradee-8M) runs on the reader's own device, so the article never leaves it. The
+ * paragraph being read is highlighted and kept in view, the natural voice also marks each word as
+ * it is spoken, and clicking a paragraph jumps there.
  */
-export function ListenBar({ entryId, language, narration: initialNarration, naturalAccess, narrationCredits }: { entryId: string; language: string | null; narration: ArtifactData | null; naturalAccess: FeatureAccess; narrationCredits: number }) {
+export function ListenBar({ language, naturalAccess }: { language: string | null; naturalAccess: FeatureAccess }) {
   const [active, setActive] = useState(false);
-  const [mode, setMode] = useState<Mode>(initialNarration?.status === "ready" ? "natural" : "browser");
+  const [mode, setMode] = useState<Mode>("browser");
   const [playing, setPlaying] = useState(false);
   const [current, setCurrent] = useState(0);
+  const [total, setTotal] = useState(0);
   const [speed, setSpeed] = useState(1);
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
-  const [voiceName, setVoiceName] = useState<string>("");
-  const [narration, setNarration] = useState(initialNarration);
+  const [voiceName, setVoiceName] = useState("");
+  const [naturalVoice, setNaturalVoice] = useState<string>(DEFAULT_PARADEE_VOICE);
+  const [loading, setLoading] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [supported, setSupported] = useState(true);
   const audioRef = useRef<HTMLAudioElement>(null);
   const blocksRef = useRef<Element[]>([]);
   const sessionRef = useRef(0);
-  const naturalReady = narration?.status === "ready" && Boolean(narration.mediaUrl);
-  const naturalWorking = narration?.status === "queued" || narration?.status === "running";
-  const timeline = useMemo(() => (narration?.content as { timeline?: Timeline } | null)?.timeline ?? [], [narration]);
+  const queueRef = useRef<SpeechQueue | null>(null);
+  const spokenRef = useRef<{ index: number; speech: RenderedSpeech } | null>(null);
+
+  const speaksLanguage = naturalVoiceSpeaks(language);
+  const naturalBlocked = !naturalAccess.available || !naturalAccess.included || !speaksLanguage || !supported;
+  const naturalReason = !supported ? "This browser cannot run the natural voice"
+    : !speaksLanguage ? "The natural voice reads English articles"
+      : !naturalAccess.available ? "The natural voice is not installed on this server"
+        : !naturalAccess.included ? `The natural voice comes with Wallaby ${naturalAccess.planName}` : "A neural voice that runs on this device";
+
+  // Saved choices live in this browser only.
+  useEffect(() => {
+    const preference = readPreference();
+    /* eslint-disable react-hooks/set-state-in-effect -- localStorage and feature checks exist only after hydration */
+    setSupported(isOnDeviceTtsSupported());
+    setNaturalVoice(preference.voice);
+    setSpeed(preference.speed);
+    setMode(preference.mode);
+    /* eslint-enable react-hooks/set-state-in-effect */
+  }, []);
+
+  const remember = useCallback((change: Partial<Preference>) => {
+    try {
+      localStorage.setItem(preferenceKey, JSON.stringify({ ...readPreference(), ...change }));
+    } catch {
+      // Storage is unavailable; the choice lasts for this page.
+    }
+  }, []);
+
+  const clearWord = useCallback(() => highlightApi()?.registry.delete(wordHighlight), []);
 
   const highlight = useCallback((index: number) => {
     blocksRef.current.forEach((block, position) => block.classList.toggle("is-reading", position === index));
@@ -62,9 +123,12 @@ export function ListenBar({ entryId, language, narration: initialNarration, natu
     }
   }, []);
 
-  const clearHighlight = useCallback(() => blocksRef.current.forEach((block) => block.classList.remove("is-reading")), []);
+  const clearHighlight = useCallback(() => {
+    blocksRef.current.forEach((block) => block.classList.remove("is-reading"));
+    clearWord();
+  }, [clearWord]);
 
-  // Voices load asynchronously in most browsers.
+  // Browser voices load asynchronously in most browsers.
   useEffect(() => {
     if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
     const load = () => {
@@ -78,13 +142,17 @@ export function ListenBar({ entryId, language, narration: initialNarration, natu
     return () => window.speechSynthesis.removeEventListener("voiceschanged", load);
   }, [language]);
 
-  const stopBrowser = useCallback(() => {
+  /** Stops whatever is speaking; anything started later belongs to a new session. */
+  const stopAll = useCallback(() => {
     sessionRef.current += 1;
     if (typeof window !== "undefined" && "speechSynthesis" in window) window.speechSynthesis.cancel();
-  }, []);
+    audioRef.current?.pause();
+    spokenRef.current = null;
+    clearWord();
+  }, [clearWord]);
 
-  const speakFrom = useCallback((index: number) => {
-    stopBrowser();
+  const speakBrowserFrom = useCallback((index: number) => {
+    stopAll();
     const session = sessionRef.current;
     const blocks = blocksRef.current;
     const speakBlock = (position: number) => {
@@ -109,163 +177,224 @@ export function ListenBar({ entryId, language, narration: initialNarration, natu
     };
     setPlaying(true);
     speakBlock(index);
-  }, [clearHighlight, highlight, language, speed, stopBrowser, voiceName, voices]);
+  }, [clearHighlight, highlight, language, speed, stopAll, voiceName, voices]);
 
-  const seekNatural = useCallback((index: number) => {
+  const resetQueue = useCallback(() => {
+    queueRef.current?.dispose();
+    queueRef.current = null;
+  }, []);
+
+  const speakNaturalFrom = useCallback(async (index: number, voice = naturalVoice) => {
+    stopAll();
+    const session = sessionRef.current;
     const audio = audioRef.current;
-    const segment = timeline.find((item) => item.index === index);
-    if (!audio || !segment) return;
-    audio.currentTime = segment.startMs / 1_000;
-    void audio.play();
-  }, [timeline]);
+    if (!audio) return;
+    queueRef.current ??= new SpeechQueue(blocksRef.current.map((block) => ({ text: blockText(block), voice })), (percent) => setLoading(percent));
+    const queue = queueRef.current;
+    setPlaying(true);
+    setError(null);
+    for (let position = index; position < queue.length; position++) {
+      setCurrent(position);
+      highlight(position);
+      let speech: RenderedSpeech;
+      try {
+        setLoading((value) => value ?? 0);
+        speech = await queue.render(position);
+      } catch (failure) {
+        if (session !== sessionRef.current) return;
+        setLoading(null);
+        setPlaying(false);
+        if (!(failure instanceof DOMException && failure.name === "AbortError")) setError(`The natural voice failed${failure instanceof Error ? `: ${failure.message}` : ""}. Try the browser voice.`);
+        return;
+      }
+      if (session !== sessionRef.current) return;
+      setLoading(null);
+      // Nothing speakable here (a lone symbol, say): read on.
+      if (!speech.url) continue;
+      spokenRef.current = { index: position, speech };
+      audio.src = speech.url;
+      audio.defaultPlaybackRate = speed;
+      audio.playbackRate = speed;
+      try {
+        await audio.play();
+      } catch {
+        if (session === sessionRef.current) setPlaying(false);
+        return;
+      }
+      // Render the next paragraph while this one plays.
+      if (position + 1 < queue.length) void queue.render(position + 1).catch(() => undefined);
+      return;
+    }
+    setPlaying(false);
+    clearHighlight();
+  }, [clearHighlight, highlight, naturalVoice, speed, stopAll]);
 
   const jump = useCallback((index: number) => {
     const target = Math.max(0, Math.min(index, blocksRef.current.length - 1));
     setCurrent(target);
     highlight(target);
-    if (mode === "natural") seekNatural(target);
-    else speakFrom(target);
-  }, [highlight, mode, seekNatural, speakFrom]);
+    if (mode === "natural") void speakNaturalFrom(target);
+    else speakBrowserFrom(target);
+  }, [highlight, mode, speakBrowserFrom, speakNaturalFrom]);
 
   // Clicking a paragraph while listening moves the reading there.
   useEffect(() => {
     if (!active) return;
-    blocksRef.current = articleBlocks();
+    const blocks = blocksRef.current;
     const onClick = (event: MouseEvent) => {
       if (window.getSelection()?.toString()) return;
       const target = (event.target as Element).closest?.(".is-readable");
-      const index = target ? blocksRef.current.indexOf(target) : -1;
+      const index = target ? blocks.indexOf(target) : -1;
       if (index >= 0 && !(event.target as Element).closest("a")) jump(index);
     };
-    blocksRef.current.forEach((block) => block.classList.add("is-readable"));
+    blocks.forEach((block) => block.classList.add("is-readable"));
     document.addEventListener("click", onClick);
     return () => {
       document.removeEventListener("click", onClick);
-      blocksRef.current.forEach((block) => block.classList.remove("is-readable", "is-reading"));
+      blocks.forEach((block) => block.classList.remove("is-readable", "is-reading"));
     };
   }, [active, jump]);
 
-  useEffect(() => () => stopBrowser(), [stopBrowser]);
-
-  // A narration being made is checked until it is ready.
-  useEffect(() => {
-    if (!naturalWorking || !narration) return;
-    const timer = setInterval(async () => {
-      const response = await fetch(`/api/ai/artifacts/${narration.id}`).catch(() => null);
-      if (!response?.ok) return;
-      const update = await response.json() as ArtifactData;
-      setNarration(update);
-      if (update.status === "failed") setError(update.error ?? "The narration could not be made");
-    }, 3_000);
-    return () => clearInterval(timer);
-  }, [narration, naturalWorking]);
+  useEffect(() => () => { stopAll(); resetQueue(); }, [resetQueue, stopAll]);
 
   function start() {
+    blocksRef.current = articleBlocks();
+    setTotal(blocksRef.current.length);
     setActive(true);
     setError(null);
+    if (!blocksRef.current.length) { setError("There is nothing to read aloud here."); return; }
+    // Wait a frame so the bar (and its <audio>) is mounted.
     requestAnimationFrame(() => {
-      blocksRef.current = articleBlocks();
-      if (!blocksRef.current.length) { setError("There is nothing to read aloud here."); return; }
-      if (mode === "natural" && naturalReady) void audioRef.current?.play();
-      else if ("speechSynthesis" in window) speakFrom(current);
-      else setError("Your browser cannot read aloud. Try natural voices instead.");
+      if (mode === "natural" && !naturalBlocked) void speakNaturalFrom(current);
+      else if ("speechSynthesis" in window) { setMode("browser"); speakBrowserFrom(current); }
+      else setError("Your browser cannot read aloud.");
     });
   }
 
   function toggle() {
-    if (mode === "natural") {
-      const audio = audioRef.current;
-      if (!audio) return;
+    const audio = audioRef.current;
+    if (mode === "natural" && audio && spokenRef.current) {
       if (audio.paused) void audio.play(); else audio.pause();
       return;
     }
-    if (playing) { stopBrowser(); setPlaying(false); }
-    else speakFrom(current);
+    if (playing) { stopAll(); setPlaying(false); setLoading(null); return; }
+    if (mode === "natural") void speakNaturalFrom(current);
+    else speakBrowserFrom(current);
   }
 
   function close() {
-    stopBrowser();
-    audioRef.current?.pause();
+    stopAll();
+    resetQueue();
     setPlaying(false);
+    setLoading(null);
     setActive(false);
     clearHighlight();
   }
 
-  async function switchMode(next: Mode) {
+  function switchMode(next: Mode) {
     if (next === mode) return;
-    stopBrowser();
-    audioRef.current?.pause();
+    const wasPlaying = playing;
+    stopAll();
     setPlaying(false);
+    setLoading(null);
     setMode(next);
     setError(null);
-    if (next === "natural" && !naturalReady && !naturalWorking) {
-      const response = await fetch("/api/ai/artifacts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "narration", entryId }) });
-      const body = await response.json().catch(() => null) as (ArtifactData & { error?: { message?: string } }) | null;
-      if (!response.ok || !body?.id) { setError(body?.error?.message ?? "The narration could not be started"); setMode("browser"); return; }
-      setNarration(body);
+    remember({ mode: next });
+    if (!wasPlaying) return;
+    if (next === "natural") void speakNaturalFrom(current);
+    else speakBrowserFrom(current);
+  }
+
+  function chooseNaturalVoice(voice: string) {
+    setNaturalVoice(voice);
+    remember({ voice });
+    const wasPlaying = playing;
+    stopAll();
+    resetQueue();
+    if (wasPlaying) void speakNaturalFrom(current, voice);
+  }
+
+  function chooseSpeed(value: number) {
+    setSpeed(value);
+    remember({ speed: value });
+    if (audioRef.current) {
+      audioRef.current.defaultPlaybackRate = value;
+      audioRef.current.playbackRate = value;
     }
+  }
+
+  function markSpokenWord(audio: HTMLAudioElement) {
+    const spoken = spokenRef.current;
+    const api = highlightApi();
+    const block = spoken ? blocksRef.current[spoken.index] : null;
+    if (!spoken || !api || !block) return;
+    const ms = audio.currentTime * 1_000;
+    const word = spoken.speech.words.find((item) => ms >= item.startMs && ms < item.endMs);
+    const range = word ? rangeForTextOffsets(block, word.textStart, word.textEnd) : null;
+    if (range) api.registry.set(wordHighlight, new api.Highlight(range));
+  }
+
+  function onEnded() {
+    const spoken = spokenRef.current;
+    clearWord();
+    if (spoken) void speakNaturalFrom(spoken.index + 1);
   }
 
   if (!active) {
     return <button type="button" className="listen-button" onClick={start}><Headphones size={15} /> Listen</button>;
   }
 
-  const naturalBlocked = !naturalAccess.available || !naturalAccess.included;
+  const status = mode !== "natural" ? ""
+    : loading !== null ? (loading > 0 && loading < 100 ? `Downloading the voice (one time)… ${Math.round(loading)}%` : "Preparing the voice…")
+      : total ? `Paragraph ${current + 1} of ${total}` : "";
   return (
     <>
       <button type="button" className="listen-button active" onClick={close}><Headphones size={15} /> Listening</button>
       <div className="listen-bar" role="region" aria-label="Read aloud">
         <div className="listen-controls">
           <button type="button" onClick={() => jump(current - 1)} aria-label="Previous paragraph"><SkipBack size={16} /></button>
-          <button type="button" className="listen-play" onClick={toggle} disabled={mode === "natural" && !naturalReady} aria-label={playing ? "Pause" : "Play"}>
-            {mode === "natural" && naturalWorking ? <Loader2 size={18} className="spin" /> : playing ? <Pause size={18} /> : <Play size={18} />}
+          <button type="button" className="listen-play" onClick={toggle} aria-label={playing ? "Pause" : "Play"}>
+            {mode === "natural" && loading !== null ? <Loader2 size={18} className="spin" /> : playing ? <Pause size={18} /> : <Play size={18} />}
           </button>
           <button type="button" onClick={() => jump(current + 1)} aria-label="Next paragraph"><SkipForward size={16} /></button>
         </div>
         <div className="listen-meta">
           <div className="listen-modes" role="radiogroup" aria-label="Voice">
-            <button type="button" role="radio" aria-checked={mode === "browser"} className={mode === "browser" ? "active" : ""} onClick={() => void switchMode("browser")}>Browser voice</button>
-            <button type="button" role="radio" aria-checked={mode === "natural"} className={mode === "natural" ? "active" : ""} disabled={naturalBlocked} onClick={() => void switchMode("natural")} title={naturalBlocked ? "Natural voices come with Wallaby Plus" : `Natural voice${naturalReady ? "" : ` · ${narrationCredits} credits`}`}>
+            <button type="button" role="radio" aria-checked={mode === "browser"} className={mode === "browser" ? "active" : ""} onClick={() => switchMode("browser")}>Browser voice</button>
+            <button type="button" role="radio" aria-checked={mode === "natural"} className={mode === "natural" ? "active" : ""} disabled={naturalBlocked} onClick={() => switchMode("natural")} title={naturalReason}>
               <Sparkles size={12} /> Natural voice
             </button>
           </div>
-          {mode === "browser" ? (
-            <div className="listen-options">
-              {voices.length > 1 ? (
-                <select value={voiceName} onChange={(event) => { setVoiceName(event.target.value); if (playing) requestAnimationFrame(() => speakFrom(current)); }} aria-label="Browser voice">
-                  <option value="">Default voice</option>
-                  {voices.map((voice) => <option key={voice.name} value={voice.name}>{voice.name}</option>)}
-                </select>
-              ) : null}
-              <select value={speed} onChange={(event) => { setSpeed(Number(event.target.value)); }} aria-label="Speed">
-                {speeds.map((value) => <option key={value} value={value}>{value}×</option>)}
+          <div className="listen-options">
+            {mode === "browser" && voices.length > 1 ? (
+              <select value={voiceName} onChange={(event) => { setVoiceName(event.target.value); if (playing) requestAnimationFrame(() => speakBrowserFrom(current)); }} aria-label="Browser voice">
+                <option value="">Default voice</option>
+                {voices.map((voice) => <option key={voice.name} value={voice.name}>{voice.name}</option>)}
               </select>
-            </div>
-          ) : (
-            <p className="listen-status">{naturalWorking ? "Recording the narration… it starts when ready." : naturalReady ? `Paragraph ${current + 1} of ${timeline.length}` : ""}</p>
-          )}
-          {naturalBlocked && mode === "browser" ? <p className="listen-status"><Link href="/entries/plans">Natural voices</Link> come with Wallaby Plus.</p> : null}
+            ) : null}
+            {mode === "natural" ? (
+              <select value={naturalVoice} onChange={(event) => chooseNaturalVoice(event.target.value)} aria-label="Natural voice">
+                {PARADEE_ENGLISH_VOICES.map((voice) => <option key={voice} value={voice}>{PARADEE_VOICE_LABELS[voice]}</option>)}
+              </select>
+            ) : null}
+            <select value={speed} onChange={(event) => chooseSpeed(Number(event.target.value))} aria-label="Speed">
+              {speeds.map((value) => <option key={value} value={value}>{value}×</option>)}
+            </select>
+          </div>
+          {status ? <p className="listen-status" aria-live="polite">{status}</p> : null}
+          {mode === "browser" && naturalAccess.available && !naturalAccess.included && speaksLanguage ? <p className="listen-status"><Link href="/entries/plans">A natural voice</Link> comes with Wallaby {naturalAccess.planName}.</p> : null}
           {error ? <p className="studio-error" role="alert">{error}</p> : null}
         </div>
         <button type="button" className="listen-close" onClick={close} aria-label="Stop listening"><X size={16} /></button>
-        {naturalReady ? (
-          <audio
-            ref={audioRef}
-            src={narration!.mediaUrl!}
-            preload="metadata"
-            autoPlay={mode === "natural"}
-            onPlay={() => setPlaying(true)}
-            onPause={() => setPlaying(false)}
-            onEnded={() => { setPlaying(false); clearHighlight(); }}
-            onRateChange={(event) => setSpeed(event.currentTarget.playbackRate)}
-            onTimeUpdate={(event) => {
-              const ms = event.currentTarget.currentTime * 1_000;
-              const segment = timeline.find((item) => ms >= item.startMs && ms < item.endMs);
-              if (segment && segment.index !== current) { setCurrent(segment.index); highlight(segment.index); }
-            }}
-            hidden
-          />
-        ) : null}
+        <audio
+          ref={audioRef}
+          preload="auto"
+          onPlay={() => setPlaying(true)}
+          onPause={(event) => { if (!event.currentTarget.ended) setPlaying(false); }}
+          onEnded={onEnded}
+          onTimeUpdate={(event) => markSpokenWord(event.currentTarget)}
+          hidden
+        />
       </div>
     </>
   );

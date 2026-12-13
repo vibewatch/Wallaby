@@ -1,3 +1,5 @@
+import { selectedTextProvider, textProviderIds } from "./ai/provider-selection";
+
 type Environment = Record<string, string | undefined>;
 
 export class ProductionConfigurationError extends Error {
@@ -116,9 +118,10 @@ function validateStudio(env: Environment, issues: string[], warnings: string[]):
     if (stripeKey.startsWith("sk_test_")) warnings.push("STRIPE_SECRET_KEY is a test-mode key; payments are not real");
     if (!value(env, "AUTH_URL")) warnings.push("Set AUTH_URL so Stripe checkout returns readers to the public address");
   }
-  const speechSettings = ["AZURE_SPEECH_KEY", "AZURE_SPEECH_RESOURCE_ID"].some((name) => value(env, name));
-  if (value(env, "AZURE_SPEECH_REGION") && !speechSettings) issues.push("AZURE_SPEECH_REGION needs AZURE_SPEECH_KEY or AZURE_SPEECH_RESOURCE_ID");
-  if (speechSettings && !value(env, "AZURE_SPEECH_REGION")) issues.push("AZURE_SPEECH_KEY or AZURE_SPEECH_RESOURCE_ID needs AZURE_SPEECH_REGION");
+  validateTextProvider(env, issues);
+  if (value(env, "AZURE_SPEECH_REGION") || value(env, "AZURE_SPEECH_KEY") || value(env, "AZURE_SPEECH_RESOURCE_ID")) {
+    warnings.push("Azure Speech is no longer used: the natural voice runs in the reader's browser. Remove the AZURE_SPEECH_* settings");
+  }
   const imageEndpoint = value(env, "WALLABY_IMAGE_ENDPOINT");
   if (imageEndpoint) {
     let url: URL | null = null;
@@ -128,6 +131,26 @@ function validateStudio(env: Environment, issues: string[], warnings: string[]):
   }
   const imageSize = value(env, "WALLABY_IMAGE_SIZE");
   if (imageSize && !/^\d{3,4}x\d{3,4}$/.test(imageSize)) issues.push("WALLABY_IMAGE_SIZE must look like 1536x1024");
-  const studioWanted = speechSettings || imageEndpoint || stripeKey;
-  if (studioWanted && !value(env, "ANTHROPIC_API_KEY") && !value(env, "ANTHROPIC_AUTH_TOKEN")) warnings.push("Wallaby Studio's summaries, questions, and documents need ANTHROPIC_API_KEY");
+  const studioWanted = imageEndpoint || stripeKey;
+  if (studioWanted && !selectedTextProvider(env)) warnings.push("Wallaby Studio's summaries, questions, and documents need an AI provider (see WALLABY_AI_PROVIDER)");
+}
+
+/** An explicitly chosen provider must be complete; an unset one is picked from whatever is configured. */
+function validateTextProvider(env: Environment, issues: string[]): void {
+  validateBoolean(env, "WALLABY_AI_REASONING", issues);
+  const chosen = value(env, "WALLABY_AI_PROVIDER")?.toLowerCase();
+  if (chosen && !(textProviderIds as readonly string[]).includes(chosen)) {
+    issues.push(`WALLABY_AI_PROVIDER must be one of ${textProviderIds.join(", ")}`);
+    return;
+  }
+  const endpoint = value(env, "AZURE_OPENAI_ENDPOINT");
+  if (endpoint) {
+    let url: URL | null = null;
+    try { url = new URL(endpoint); } catch { /* reported below */ }
+    if (url?.protocol !== "https:") issues.push("AZURE_OPENAI_ENDPOINT must be an HTTPS URL");
+  }
+  if (chosen === "anthropic" && !value(env, "ANTHROPIC_API_KEY") && !value(env, "ANTHROPIC_AUTH_TOKEN")) issues.push("WALLABY_AI_PROVIDER=anthropic needs ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN");
+  if (chosen === "azure-openai" && !(endpoint && (value(env, "AZURE_OPENAI_DEPLOYMENT") || value(env, "WALLABY_AI_MODEL")))) issues.push("WALLABY_AI_PROVIDER=azure-openai needs AZURE_OPENAI_ENDPOINT and AZURE_OPENAI_DEPLOYMENT");
+  if (chosen === "openai" && !(value(env, "OPENAI_API_KEY") && value(env, "WALLABY_AI_MODEL"))) issues.push("WALLABY_AI_PROVIDER=openai needs OPENAI_API_KEY and WALLABY_AI_MODEL");
+  if (!chosen && value(env, "OPENAI_API_KEY") && !value(env, "WALLABY_AI_MODEL")) issues.push("OPENAI_API_KEY needs WALLABY_AI_MODEL, the model to use");
 }

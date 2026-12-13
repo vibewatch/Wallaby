@@ -7,7 +7,8 @@
  */
 export function contentSecurityPolicy(nonce?: string): string {
   const development = process.env.NODE_ENV === "development";
-  const scripts = nonce ? `'self' 'nonce-${nonce}' 'strict-dynamic'` : "'self'";
+  // 'wasm-unsafe-eval' lets the on-device voice compile its WebAssembly; it does not allow eval().
+  const scripts = `${nonce ? `'self' 'nonce-${nonce}' 'strict-dynamic'` : "'self'"} 'wasm-unsafe-eval'`;
   return [
     "default-src 'self'",
     `script-src ${scripts}${development ? " 'unsafe-eval'" : ""}`,

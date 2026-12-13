@@ -2,19 +2,11 @@ import type { Instrumentation } from "next";
 
 export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
-  // A new instance prints its one-time setup code here; see lib/setup.ts.
-  const { announceSetupCode } = await import("./lib/setup");
+  // Node-only work lives in modules imported here, so the Edge build never sees Node APIs.
+  // A new instance prints its one-time setup code; see lib/setup.ts.
+  const [{ announceSetupCode }, { announceServerStart }] = await Promise.all([import("./lib/setup"), import("./lib/server-start")]);
   await announceSetupCode();
-  if (process.env.NODE_ENV === "production") {
-    console.info(JSON.stringify({
-      level: "info",
-      event: "server.started",
-      service: "wallaby",
-      version: "0.1.0",
-      pid: process.pid,
-      timestamp: new Date().toISOString(),
-    }));
-  }
+  announceServerStart();
 }
 
 /**

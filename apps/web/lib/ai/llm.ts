@@ -1,0 +1,108 @@
+import type { z } from "zod";
+
+import { selectedTextProvider, type TextProviderId } from "@/lib/ai/provider-selection";
+
+export { selectedTextProvider, textProviderIds, type TextProviderId } from "@/lib/ai/provider-selection";
+
+/**
+ * Wallaby's AI text service. Every feature that writes text (answers, summaries, Studio documents,
+ * podcast scripts, illustration prompts) goes through `streamAnswer` and `generateStructured` here,
+ * and the server picks the provider from its environment:
+ *
+ *   WALLABY_AI_PROVIDER=anthropic     ANTHROPIC_API_KEY, or ANTHROPIC_AUTH_TOKEN + ANTHROPIC_BASE_URL
+ *   WALLABY_AI_PROVIDER=azure-openai  AZURE_OPENAI_ENDPOINT + a deployment, with a key or Microsoft Entra ID
+ *   WALLABY_AI_PROVIDER=openai        OPENAI_API_KEY (+ OPENAI_BASE_URL for any OpenAI-compatible server)
+ *
+ * Unset, the first provider with credentials wins, in that order. Clients never see which one is in
+ * use: they call /api/ai/* and get the same shapes back.
+ */
+
+export type Effort = "low" | "medium" | "high";
+export type Usage = { input: number; output: number };
+export type ChatTurn = { role: "user" | "assistant"; content: string };
+
+export type AnswerRequest = {
+  system: string;
+  sources: string;
+  history: ChatTurn[];
+  question: string;
+  onText?: (text: string) => void;
+  effort?: Effort;
+};
+
+export type StructuredRequest<Schema extends z.ZodType> = {
+  schema: Schema;
+  /** A short identifier for the schema, used by providers that name their response formats. */
+  name?: string;
+  system: string;
+  sources: string;
+  instruction: string;
+  effort?: Effort;
+};
+
+export interface TextProvider {
+  readonly id: TextProviderId;
+  readonly model: string;
+  streamAnswer(request: AnswerRequest): Promise<{ text: string; usage: Usage }>;
+  generateStructured<Schema extends z.ZodType>(request: StructuredRequest<Schema>): Promise<{ value: z.infer<Schema>; usage: Usage }>;
+}
+
+/** The model declined the request. It is shown as such, and not charged. */
+export class AiRefusalError extends Error {
+  constructor() {
+    super("The assistant declined to answer this. Nothing was charged.");
+    this.name = "AiRefusalError";
+  }
+}
+
+/** The provider failed or answered with nothing usable. Not charged. */
+export class AiProviderError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "AiProviderError";
+  }
+}
+
+export function textConfigured(): boolean {
+  return selectedTextProvider() !== null;
+}
+
+let provider: TextProvider | null = null;
+let override: TextProvider | null = null;
+
+/** For tests: use this provider instead of the configured one. */
+export function setTextProvider(replacement: TextProvider | null): void {
+  override = replacement;
+}
+
+async function textProvider(): Promise<TextProvider> {
+  if (override) return override;
+  const id = selectedTextProvider();
+  if (!id) throw new AiProviderError("No AI provider is set up on this instance.");
+  if (provider?.id !== id) {
+    provider = id === "anthropic"
+      ? new (await import("@/lib/ai/providers/anthropic")).AnthropicTextProvider()
+      : new (await import("@/lib/ai/providers/openai")).OpenAITextProvider(id);
+  }
+  return provider;
+}
+
+/** The provider and model answering right now, for logs and the admin page. */
+export async function describeTextProvider(): Promise<{ id: TextProviderId; model: string } | null> {
+  if (!textConfigured() && !override) return null;
+  const current = await textProvider();
+  return { id: current.id, model: current.model };
+}
+
+/**
+ * A grounded conversation turn, streamed. The sources come first so providers that cache prompts
+ * reuse them for every follow-up question in a thread.
+ */
+export async function streamAnswer(request: AnswerRequest): Promise<{ text: string; usage: Usage }> {
+  return (await textProvider()).streamAnswer(request);
+}
+
+/** A document in the shape of a zod schema, written from the sources. */
+export async function generateStructured<Schema extends z.ZodType>(request: StructuredRequest<Schema>): Promise<{ value: z.infer<Schema>; usage: Usage }> {
+  return (await textProvider()).generateStructured(request);
+}

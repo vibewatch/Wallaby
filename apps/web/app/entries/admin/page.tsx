@@ -1,10 +1,13 @@
-import { ImageDown, Save, Shield, Trash2, UserPlus } from "lucide-react";
+import { ImageDown, Save, Shield, Sparkles, Trash2, UserPlus } from "lucide-react";
 import type { Metadata } from "next";
 
 import { createInstanceOriginRule, createManagedUser, deleteInstanceOriginRule, deleteManagedUser, resetManagedUserPassword, updateImageDownloadSettings, updateInstanceOriginRule, updateManagedUser } from "@/lib/actions";
 import { ActionForm } from "@/components/action-form";
 import { getImageDownloadConfiguration } from "@/lib/article-images";
 import { requireAdmin } from "@/lib/auth-user";
+import { onDeviceVoiceInstalled } from "@/lib/ai/availability";
+import { imageSettings } from "@/lib/ai/images";
+import { describeTextProvider } from "@/lib/ai/llm";
 import { planIds, plans } from "@/lib/billing/plans";
 import { db } from "@/lib/db";
 import { setUserPlan } from "@/lib/studio-actions";
@@ -13,11 +16,14 @@ export const metadata: Metadata = { title: "Administration" };
 
 export default async function AdminPage() {
   const admin = await requireAdmin();
-  const [users, instanceRules, imageConfiguration] = await Promise.all([
+  const [users, instanceRules, imageConfiguration, textProvider] = await Promise.all([
     db.user.findMany({ include: { _count: { select: { entries: true, annotations: true, apiTokens: true } }, subscription: { select: { plan: true, source: true, status: true } } }, orderBy: { createdAt: "asc" } }),
     db.ignoreOriginInstanceRule.findMany({ orderBy: { createdAt: "asc" } }),
     getImageDownloadConfiguration(),
+    describeTextProvider(),
   ]);
+  const images = imageSettings();
+  const providerNames = { anthropic: "Anthropic", "azure-openai": "Azure OpenAI", openai: "OpenAI-compatible" } as const;
   return (
     <div className="settings-page admin-page">
       <header className="settings-header"><p className="eyebrow">Instance controls</p><h1>Administration</h1><p>Manage local accounts, roles, access, and redirect-origin policy.</p></header>
@@ -31,6 +37,15 @@ export default async function AdminPage() {
           <label><span>Maximum per user (MB)</span><input name="imageUserMaxMb" type="number" min="10" max="2000" step="10" defaultValue={imageConfiguration.imageUserMaxBytes / 1_000_000} /></label>
           <button className="primary-button">Save image policy</button>
         </form>
+      </section>
+      <section className="portability-card">
+        <div className="portability-title"><Sparkles size={20} /><div><h2>Wallaby Studio providers</h2><p>Set on the server with environment variables (see docs/AI_STUDIO.md); the readers’ apps use whichever is configured.</p></div></div>
+        <dl className="admin-providers">
+          <dt>Text</dt><dd>{textProvider ? `${providerNames[textProvider.id]} · ${textProvider.model}` : "Not set up"}</dd>
+          <dt>Images</dt><dd>{images ? `${images.endpoint.hostname} · ${images.model}` : "Not set up"}</dd>
+          <dt>Natural voice</dt><dd>{onDeviceVoiceInstalled() ? "Installed; runs in each reader's browser" : "Model files missing (run npm run tts:assets)"}</dd>
+          <dt>Billing</dt><dd>{process.env.STRIPE_SECRET_KEY?.trim() ? "Stripe" : "Plans are assigned here"}</dd>
+        </dl>
       </section>
       <section className="portability-card">
         <div className="portability-title"><UserPlus size={20} /><div><h2>Create a user</h2><p>New accounts receive an isolated library and default preferences.</p></div></div>

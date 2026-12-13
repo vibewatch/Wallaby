@@ -9,7 +9,7 @@ export type Source = { n: number; entryId: string; title: string; url: string; d
 export const maximumSourceCharacters = 600_000;
 export const maximumNotebookSources = 50;
 
-/** The readable paragraphs of saved HTML, in the order narration reads them. */
+/** The readable paragraphs of saved HTML, in the order the reader reads them aloud. */
 export function articleParagraphs(html: string): string[] {
   const dom = new JSDOM(`<body>${html}</body>`);
   try {

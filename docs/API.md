@@ -126,7 +126,7 @@ A rule tags matching entries automatically when they are saved or imported, for 
 
 ## Studio
 
-Summaries, questions, narration, Studio documents, audio overviews, and illustrations are under `/api/ai/*` and `/api/entries/:id/summary`, with the reader's plan and credits applied. A feature outside the reader's plan answers `402` with `plan_required`, spent credits `402` with `credits_exhausted`, and a provider that is not set up `503`. See [Wallaby Studio](AI_STUDIO.md#api).
+Summaries, questions, Studio documents, audio overview scripts, and illustrations are under `/api/ai/*` and `/api/entries/:id/summary`, with the reader's plan and credits applied. A feature outside the reader's plan answers `402` with `plan_required`, spent credits `402` with `credits_exhausted`, and a provider that is not set up `503`. Listening needs no API: clients voice articles and audio overview scripts on the device. See [Wallaby Studio](AI_STUDIO.md#api).
 
 ## Health
 

@@ -30,7 +30,7 @@ const kindDescriptions: Partial<Record<ArtifactKind, string>> = {
 export function studioOptions(access: Record<AiFeature, FeatureAccess>) {
   const kinds: ArtifactKind[] = [...studioKinds, "audio_overview", "illustration"];
   return kinds.map((kind) => {
-    const feature: Exclude<AiFeature, "narration"> = kind === "audio_overview" || kind === "illustration" ? kind : "studio";
+    const feature: AiFeature = kind === "audio_overview" || kind === "illustration" ? kind : "studio";
     return {
       kind,
       label: artifactLabels[kind],

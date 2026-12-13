@@ -82,14 +82,14 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
             <tr><td>Ask a question</td><td>{featureCredits.ask} credits</td></tr>
             <tr><td>Summary of an article</td><td>{featureCredits.summary} credits, then free to reopen</td></tr>
             <tr><td>Briefing, study guide, FAQ, timeline, or mind map</td><td>{featureCredits.studio} credits</td></tr>
-            <tr><td>Natural-voice narration</td><td>1 credit per 1,000 characters (a 10-minute read is about 10)</td></tr>
+            <tr><td>Natural voice</td><td>Free with your plan: it runs on your device</td></tr>
             <tr><td>Audio overview</td><td>{featureCredits.audio_overview} credits</td></tr>
             <tr><td>Illustration</td><td>{featureCredits.illustration} credits</td></tr>
           </tbody>
         </table>
       </section>
       {unavailable.length ? <p className="muted">Not set up on this instance yet: {unavailable.join(", ")}.</p> : null}
-      <p className="muted">Your articles are sent to the AI providers only when you use a Studio feature, only for that request, and are not used to train models.</p>
+      <p className="muted">Your articles are sent to the AI provider only when you use a Studio feature, only for that request, and are not used to train models. The natural voice, and the voices of audio overviews, run on your own device.</p>
     </div>
   );
 }

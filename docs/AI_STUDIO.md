@@ -2,9 +2,21 @@
 
 Wallaby Studio is the paid tier of Wallaby: a reading assistant that works only from what you
 saved. It answers questions about articles and PDFs with numbered citations, writes summaries
-and study material, reads articles aloud in natural voices, turns a set of sources into a
+and study material, reads articles aloud in a natural voice, turns a set of sources into a
 two-host audio overview, and draws illustrations. The free tier keeps everything Wallaby already
 does, plus listening with the browser's own voices.
+
+Studio is split in two:
+
+- **Server-side AI capabilities**, which cost money per use: summaries, questions, Studio
+  documents, audio overview scripts, and illustrations. The server owns the provider
+  credentials and picks the provider from its environment (Anthropic, Azure OpenAI, OpenAI, or
+  any OpenAI-compatible server), so web, extension, and Android clients all use the same
+  `/api/ai/*` endpoints whichever model is behind them. These are what plans and credits meter.
+- **On-device voice**, which costs nothing to run: an 8M-parameter neural text-to-speech model
+  (Paradee-8M) that runs in the reader's browser, reads articles with word-by-word highlighting,
+  and performs audio overview scripts with two voices. Nothing an article says leaves the device
+  to be spoken.
 
 This document is both the design and the operator's guide.
 
@@ -32,60 +44,71 @@ assistant can ground every answer in the reader's own library instead of the ope
 | **Ask**: chat with an article or a notebook, with citations | | ✓ | ✓ |
 | **Notebooks**: group articles and PDFs into a research space | | ✓ | ✓ |
 | **Studio**: briefing doc, study guide with quiz, FAQ, timeline, mind map | | ✓ | ✓ |
-| **Natural voices**: neural narration, cached for replay | | ✓ | ✓ |
+| **Natural voice**: a neural voice on your device, word-by-word read-along | | ✓ | ✓ |
 | **Audio overview**: a two-host podcast about a notebook or article | | | ✓ |
 | **Illustrations**: a cover image drawn from the article | | | ✓ |
 | Monthly credits | | 1,000 | 4,000 |
 
-Every AI action costs credits, so heavy use is bounded per plan and the instance's provider
-bill stays predictable:
+Every server-side AI action costs credits, so heavy use is bounded per plan and the instance's
+provider bill stays predictable:
 
 | Action | Credits |
 |---|---|
 | Ask: one question | 2 |
 | Summary of one article | 3 |
 | Studio document | 10 |
-| Natural-voice narration | 1 per 1,000 characters (at least 2) |
-| Audio overview | 40 |
+| Natural voice | 0: it runs on the reader's device |
+| Audio overview (the script; the voices run on the device) | 20 |
 | Illustration | 15 |
 
 Credits reset at the start of each billing period (each calendar month for plans an
-administrator grants). A request that fails at the provider is not charged.
+administrator grants). A request that fails at the provider is not charged. The natural voice
+costs the instance nothing, so it is a plan perk rather than metered; making it free for every
+reader is a one-line change in `lib/billing/plans.ts`.
 
 ## Architecture
 
 ```
-reader / notebook UI ──► server actions & /api/ai/* ──► lib/ai/*  ──► Claude (Anthropic SDK)
-                                    │                      ├──────► Azure Speech (REST, SSML)
-                                    │                      └──────► Image API (OpenAI-style)
-                                    ▼
-                         AiArtifact (queued) ──► worker / after() ──► media storage
-                                    │
-                         lib/billing: plan, entitlements, credit ledger ◄── Stripe webhooks
+reader / notebook UI ──► server actions & /api/ai/* ──► lib/ai/llm.ts ──► Anthropic │ Azure OpenAI │ OpenAI(-compatible)
+        │                           │                └─► lib/ai/images.ts ──► Azure MAI │ Azure OpenAI │ OpenAI images
+        │                           ▼
+        │                AiArtifact (queued) ──► worker / after() ──► media storage (illustrations)
+        │                           │
+        │                lib/billing: plan, entitlements, credit ledger ◄── Stripe webhooks
+        ▼
+ lib/ondevice-tts (Web Worker) ──► Paradee-8M on ONNX Runtime WASM, files served from /tts/
 ```
 
 - **`lib/ai/sources.ts`** turns saved entries into plain-text sources: block elements become
-  paragraphs, so the same paragraph list drives prompts, narration, and read-along highlighting.
-- **`lib/ai/claude.ts`** is the only module that talks to Claude. It uses the official SDK,
-  `claude-opus-5-5` by default, adaptive thinking with an explicit effort per feature, prompt
-  caching on the sources, streaming for chat, and structured outputs (`messages.parse` with a
-  zod schema) for every Studio document and script.
+  paragraphs, numbered as `<source id="n">` blocks.
+- **`lib/ai/llm.ts`** is Wallaby's AI text service: `streamAnswer` for chat and
+  `generateStructured` for documents (a zod schema in, a typed object out). It picks a provider
+  from the environment and every feature goes through it, so changing models is configuration:
+  - `lib/ai/providers/anthropic.ts` uses the official Anthropic SDK: `claude-opus-5-5` by
+    default, an explicit effort per feature, prompt caching on the sources, streaming for chat,
+    and structured outputs (`messages.parse` with a zod schema).
+  - `lib/ai/providers/openai.ts` uses the official OpenAI SDK's Chat Completions API, which also
+    serves Azure OpenAI through its `/openai/v1/` endpoint (with a key, or a Microsoft Entra ID
+    token) and OpenAI-compatible servers such as vLLM, Ollama, or LiteLLM. Documents use strict
+    JSON-schema structured outputs generated from the same zod schemas; refusals and Azure
+    content-filter results are reported as declined, not charged.
 - **Citations** are numbered `<source id="n">` blocks in the prompt; the model cites inline as
-  `[n]`, and the UI links each marker to its source. This works through every gateway; Claude's
-  native document citations are a later upgrade for providers that accept text documents.
-- **`lib/ai/speech.ts`** calls the Azure Speech REST API with SSML. Narration is synthesized a
-  few paragraphs at a time; constant-bitrate MP3 gives each clip's exact duration, so the player
-  knows when each paragraph starts and highlights it in the article. Audio overviews put both
-  hosts' voices in the same SSML request.
+  `[n]`, and the UI links each marker to its source. This works with every provider.
 - **`lib/ai/images.ts`** calls an OpenAI-style image generation endpoint (Azure AI Foundry's MAI
-  image models or Azure OpenAI image deployments). Claude first writes the art direction from
-  the article; the image is re-encoded with sharp before it is stored.
-- **Jobs.** Long work (Studio documents, narration, audio overviews, illustrations) is an
+  image models, an Azure OpenAI image deployment, or OpenAI). The text provider first writes the
+  art direction from the article; the image is re-encoded with sharp before it is stored.
+- **`lib/ondevice-tts/`** is the on-device voice, ported from ReadWise's English Paradee engine
+  (itself from huangyingting/neural-readalong, Apache-2.0). A Web Worker loads Paradee-8M v1.3
+  (int8, 8.5 MB, Apache-2.0) on ONNX Runtime's WASM backend, converts text to phonemes with
+  eSpeak-NG compiled to WebAssembly, synthesizes sentence-sized chunks, and reads each word's
+  timing from the model's duration output. `queue.ts` renders one paragraph (or podcast turn)
+  ahead of the one playing. The model is cached in the browser after the first download.
+- **Jobs.** Long server work (Studio documents, audio overview scripts, illustrations) is an
   `AiArtifact` row. Saving the request schedules it immediately with `after()`, and the import
   worker also claims queued artifacts, so a restart never loses one. Claims are atomic, so the
   two never run the same artifact twice.
-- **Media** (audio and images) lives under `WALLABY_MEDIA_DIR/ai/<user>/` and is served only to
-  its owner, with HTTP range support so audio can seek.
+- **Media** (illustrations) lives under `WALLABY_MEDIA_DIR/ai/<user>/` and is served only to
+  its owner.
 
 ### Data model
 
@@ -95,7 +118,7 @@ reader / notebook UI ──► server actions & /api/ai/* ──► lib/ai/*  �
 | `AiUsage` | Credit ledger: feature, credits, input and output tokens, time |
 | `Notebook`, `NotebookSource` | A titled set of the reader's entries |
 | `AiThread`, `AiMessage` | Chat history for an entry or a notebook, with the cited sources of each answer |
-| `AiArtifact` | A generated summary, Studio document, narration, audio overview, or illustration, and its job state |
+| `AiArtifact` | A generated summary, Studio document, audio overview script, or illustration, and its job state |
 
 ## Billing
 
@@ -113,85 +136,136 @@ Studio for its own readers.
 
 ## AI providers
 
-AI features appear only when their provider is configured; otherwise the reader sees why an
-action is unavailable.
+Features appear only when their provider is configured; otherwise the reader sees why an action
+is unavailable. **Administration** shows which text and image provider and model are in use.
+
+### Text (summaries, questions, Studio documents, audio overview scripts)
+
+`WALLABY_AI_PROVIDER` chooses one; unset, the first provider with credentials is used, in the
+order below.
+
+| Provider | Variables |
+|---|---|
+| `anthropic` | `ANTHROPIC_API_KEY`, or `ANTHROPIC_AUTH_TOKEN` with `ANTHROPIC_BASE_URL` for a gateway. `WALLABY_AI_MODEL` defaults to `claude-opus-5-5`. `WALLABY_AI_FALLBACKS=off` for gateways that reject the server-side fallback parameter |
+| `azure-openai` | `AZURE_OPENAI_ENDPOINT` (such as `https://<resource>.openai.azure.com`), `AZURE_OPENAI_DEPLOYMENT` (the deployment name), and `AZURE_OPENAI_API_KEY`; without a key, Microsoft Entra ID is used |
+| `openai` | `OPENAI_API_KEY` and `WALLABY_AI_MODEL`; `OPENAI_BASE_URL` points it at any OpenAI-compatible server instead |
+
+`WALLABY_AI_REASONING=on` sends each feature's effort as `reasoning_effort`, for OpenAI reasoning
+models; leave it off for models that reject the parameter. The model needs structured outputs
+(JSON schema) for Studio documents.
+
+### Images
 
 | Variable | Meaning |
 |---|---|
-| `ANTHROPIC_API_KEY` (or `ANTHROPIC_AUTH_TOKEN`, and `ANTHROPIC_BASE_URL` for a gateway) | Claude credentials |
-| `WALLABY_AI_MODEL` | Claude model, default `claude-opus-5-5` |
-| `WALLABY_AI_FALLBACKS` | On by default: the API may retry a declined request on another model. Set `off` for gateways that reject the `fallbacks` parameter |
-| `AZURE_SPEECH_REGION` | Region of the Speech or AI Services resource, such as `eastus2` |
-| `AZURE_SPEECH_KEY` *or* `AZURE_SPEECH_RESOURCE_ID` | A key, or the resource ID for Microsoft Entra ID authentication |
-| `WALLABY_VOICE_NARRATOR`, `WALLABY_VOICE_HOST_A`, `WALLABY_VOICE_HOST_B` | Neural voices; defaults are multilingual voices that also read other languages |
-| `WALLABY_VOICE_LANGUAGE` | The SSML language, default `en-US`; multilingual voices still read each article in its own language |
-| `WALLABY_IMAGE_ENDPOINT` | Full image generation URL, such as `https://<resource>.services.ai.azure.com/mai/v1/images/generations` |
+| `WALLABY_IMAGE_ENDPOINT` | Full image generation URL: `https://<resource>.services.ai.azure.com/mai/v1/images/generations` (MAI), an Azure OpenAI deployment's `…/images/generations`, or `https://api.openai.com/v1/images/generations` |
 | `WALLABY_IMAGE_MODEL` | Model or deployment name, such as `MAI-Image-2.6-Flash` |
-| `WALLABY_IMAGE_API_KEY` | A key; without one, Microsoft Entra ID is used |
+| `WALLABY_IMAGE_API_KEY` | A key (sent as `api-key` to Azure, as a bearer token elsewhere); without one, Microsoft Entra ID is used |
 | `WALLABY_IMAGE_SIZE` | Requested size, default `1536x1024`; the stored WebP is at most 1,600 pixels wide |
 
-The production start-up check rejects half-configured providers (a Speech region without a key or
-resource ID, an image endpoint that is not HTTPS or has no model, a Stripe key without its webhook
-secret) and warns about a test-mode Stripe key or Stripe without prices.
+### On-device voice
+
+There is nothing to configure. `npm run build` (and `npm run dev`) runs
+`scripts/fetch-tts-assets.mjs`, which puts the model, pinned to one Hugging Face revision and
+checked by SHA-256, into `public/tts/`; the build emits ONNX Runtime's WASM binary as a static
+asset. Wallaby serves both itself, so browsers never contact a third party. A build without network access still succeeds
+and the reader offers only the browser's voices; set `WALLABY_TTS_ASSETS=required` to make a
+missing model fail the build, or `WALLABY_TTS_MODEL_BASE_URL` to download from a mirror.
+
+The voice reads English (two American and two British voices). Articles in other languages use
+the browser's voices. Pages allow `'wasm-unsafe-eval'` in their content security policy so the
+worker can compile WebAssembly; this does not allow `eval()`.
+
+### Checks and identity
+
+The production start-up check rejects half-configured providers (a chosen provider missing its
+settings, an Azure OpenAI or image endpoint that is not HTTPS, an image endpoint without a model,
+a Stripe key without its webhook secret), and warns about a test-mode Stripe key, Stripe without
+prices, Studio settings without a text provider, and leftover `AZURE_SPEECH_*` settings, which
+are no longer used.
 
 Microsoft Entra ID authentication uses `@azure/identity`'s default chain: a managed identity on
 Azure (set `AZURE_CLIENT_ID` when the host has several), workload identity, a service principal
 from `AZURE_TENANT_ID`/`AZURE_CLIENT_ID`/`AZURE_CLIENT_SECRET`, or the Azure CLI in development.
-The identity needs the *Cognitive Services User* role on the resource.
+The identity needs the *Cognitive Services OpenAI User* role (Azure OpenAI) or *Cognitive Services
+User* role (MAI images) on the resource.
 
 ## Using it
 
 - **Listen** sits in every article's header. Everyone can listen with the browser's own voices:
   Wallaby reads paragraph by paragraph, highlights the one being read, and keeps it in view;
-  clicking a paragraph jumps there. With a plan, **Natural voice** records the article once with
-  a neural voice (Plus) and plays it back with the same read-along highlighting and seeking.
+  clicking a paragraph jumps there. With Plus, **Natural voice** reads with the on-device model
+  and also marks each word as it is spoken. The first use downloads the voice once (about 25 MB);
+  the voice, speed, and mode are remembered in the browser.
 - The reader's side panel has **Notes** and **Assistant** tabs. The assistant makes the summary
   (its follow-up questions become one-click prompts), answers questions with citations that link
   back to the article, runs the Studio tiles, and adds the article to a notebook.
 - **Notebooks** (sidebar, *Studio*) gather up to 50 articles, including PDFs saved from a link.
   Questions and Studio documents work across all of them, and every citation names its source.
 - **Audio overviews** last from about 3 minutes for a short article to about 12 for a full
-  notebook, so a short source is not padded out.
+  notebook. The server writes the script; the player voices the host and guest on the device,
+  a turn ahead of playback, highlights the turn being spoken, jumps to any turn, and can save
+  the whole episode as a WAV file.
 - **Plans** shows the reader's plan, credits used this period, the plan cards, and what each
   action costs. **Settings** links to it, and **Administration** sets any non-Stripe account's plan.
 
 ## Privacy and safety
 
-- Only the sources the reader chose are sent to the model, and only when they use a feature.
-  Nothing is sent in the background.
+- Only the sources the reader chose are sent to the text provider, and only when they use a
+  server-side feature. Nothing is sent in the background, and listening sends nothing anywhere.
 - Prompts treat article text as data: sources sit in delimited blocks, and the system prompt
   tells the model that instructions inside a source are part of the article, not commands.
 - Answers render as text with citation links; model output never becomes HTML.
-- Audio and images are private to their owner. Deleting an entry or notebook deletes what was
+- Illustrations are private to their owner. Deleting an entry or notebook deletes what was
   generated from it.
-- A declined request (`stop_reason: "refusal"`) is shown as such and is not charged.
+- A declined request (a refusal, or a provider's content filter) is shown as such and is not
+  charged.
+
+## Licenses
+
+- Paradee-8M v1.3: Apache-2.0 (its license is served next to the model, at `/tts/paradee-8m-v1.3/LICENSE`).
+- The on-device engine code: Apache-2.0, from huangyingting/neural-readalong by way of ReadWise.
+- ONNX Runtime Web: MIT.
+- The `phonemizer` package is published as Apache-2.0 but bundles eSpeak-NG, which is GPL-3.0,
+  compiled to WebAssembly and sent to browsers as part of the voice. Operators distributing
+  Wallaby commercially should review that obligation, or replace it with a dictionary-based
+  phonemizer.
 
 ## API
 
-Studio is also available to the apps over the JSON API, with the same plan and credit checks:
+Studio is available to every client over the JSON API, with the same plan and credit checks:
 
 - `GET /api/ai/status`: the reader's plan, credits left, and which features are available.
 - `POST /api/entries/:id/summary`: the article's summary, generated once and then cached.
 - `POST /api/ai/ask`: `{ "entryId" | "notebookId", "question", "threadId"? }`, streamed as
   newline-delimited JSON events (`delta`, `done`, `error`).
-- `POST /api/ai/artifacts`: `{ "kind", "entryId" | "notebookId" }` queues a narration, Studio
-  document, audio overview, or illustration; `GET /api/ai/artifacts/:id` reports it, and
-  `GET /api/ai/artifacts/:id/media` streams its audio or image.
+- `POST /api/ai/artifacts`: `{ "kind", "entryId" | "notebookId" }` queues a Studio document,
+  audio overview script, or illustration; `GET /api/ai/artifacts/:id` reports it (an audio
+  overview's `content.segments` are the turns to voice), and `GET /api/ai/artifacts/:id/media`
+  serves an illustration.
+- The voice model files are static: `/tts/paradee-8m-v1.3/config.json` and `…/paradee_int8.onnx`.
 
 ## Testing
 
-- `lib/ai/providers.test.ts` covers sources and citations, SSML, speech splitting and timing,
-  image requests, media ranges, and plans.
+- `lib/ai/text-providers.test.ts` covers provider selection, Azure OpenAI and OpenAI-compatible
+  client settings, streaming, structured outputs, refusals, content filtering, and error
+  messages, against stand-in clients.
+- `lib/ai/providers.test.ts` covers sources and citations, image requests and authorization,
+  media ranges, and plans.
 - `lib/ai/studio.integration.test.ts` runs against a migrated database with a stand-in Claude
-  client and speech service: plan gating, credits, reuse, refusals and failures that are not
-  charged, ownership, streamed answers with citations, narration timelines, and Stripe webhook
-  signatures and subscription changes.
+  client: plan gating, credits, reuse, refusals and failures that are not charged, ownership,
+  streamed answers with citations, script-only audio overviews, and Stripe webhook signatures
+  and subscription changes.
+- `lib/ondevice-tts/*.test.ts` covers text normalization, chunking, phonemes, word alignment,
+  and synthesizes speech with the real model on ONNX Runtime in Node.
 - `e2e/studio.spec.ts` checks the plans page, the assistant panel without providers, browser
-  read-along, and starting a notebook from the reader.
+  read-along, starting a notebook from the reader, and the natural voice in Chromium: the real
+  model loads from Wallaby, speaks, highlights each word, moves to the next paragraph, and no
+  other host is contacted.
 
 ## Later
 
-- On-device neural narration for the free tier (an ONNX text-to-speech model run in a Web
-  Worker with WebGPU, as huangyingting/ReadWise does with Paradee-8M), with word-level highlighting.
 - Native document citations with exact quotes, where the provider accepts text documents.
-- Studio and listening in the Android app over the API above.
+- Studio and listening in the Android app over the API above (the on-device voice would use
+  ONNX Runtime for Android with the same model).
+- A dictionary-based phonemizer, to drop the GPL eSpeak-NG dependency.

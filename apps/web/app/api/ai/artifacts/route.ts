@@ -15,7 +15,7 @@ const body = z.object({
   regenerate: z.boolean().optional(),
 }).strict();
 
-/** Queues a summary, Studio document, narration, audio overview, or illustration, and starts it now. */
+/** Queues a summary, Studio document, audio overview script, or illustration, and starts it now. */
 export async function POST(request: Request) {
   const userId = await authenticateApiRequest(request);
   if (!userId) return unauthorized();

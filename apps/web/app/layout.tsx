@@ -47,7 +47,8 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   const theme = parseTheme((await cookies()).get(THEME_COOKIE)?.value);
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
-    <html lang="en" className={`${mona.variable} ${mono.variable}`} data-scroll-behavior="smooth" data-theme={themeAttribute(theme)} data-theme-preference={theme}>
+    <html lang="en" className={`${mona.variable} ${mono.variable}`} data-scroll-behavior="smooth" suppressHydrationWarning data-theme={themeAttribute(theme)} data-theme-preference={theme}>
+      {/* The theme script below sets data-theme from the system preference before hydration, on purpose. */}
       <head>
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: themeBootstrapScript(theme) }} />
       </head>

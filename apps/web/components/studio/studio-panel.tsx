@@ -15,7 +15,14 @@ const icons: Record<string, React.ComponentType<{ size?: number }>> = {
 /** Creates documents, audio overviews, and illustrations, and keeps the ones already made. */
 export function StudioPanel({ target, options, initialArtifacts }: { target: { entryId?: string; notebookId?: string }; options: StudioKindOption[]; initialArtifacts: ArtifactData[] }) {
   const [artifacts, setArtifacts] = useState(initialArtifacts);
-  const [open, setOpen] = useState<string | null>(initialArtifacts.find((artifact) => artifact.status === "ready")?.id ?? null);
+  // Several cards can be open, so a newly finished one never closes (and silences) another.
+  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set(initialArtifacts.filter((artifact) => artifact.status === "ready").slice(0, 1).map((artifact) => artifact.id)));
+  const reveal = useCallback((id: string) => setOpen((current) => new Set(current).add(id)), []);
+  const toggle = (id: string) => setOpen((current) => {
+    const next = new Set(current);
+    if (!next.delete(id)) next.add(id);
+    return next;
+  });
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState<string | null>(null);
   const pending = artifacts.filter((artifact) => artifact.status === "queued" || artifact.status === "running").map((artifact) => artifact.id).join(",");
@@ -23,8 +30,8 @@ export function StudioPanel({ target, options, initialArtifacts }: { target: { e
   const refresh = useCallback(async (ids: string[]) => {
     const updates = await Promise.all(ids.map((id) => fetch(`/api/ai/artifacts/${id}`).then((response) => (response.ok ? response.json() as Promise<ArtifactData> : null)).catch(() => null)));
     setArtifacts((current) => current.map((artifact) => updates.find((update) => update?.id === artifact.id) ?? artifact));
-    for (const update of updates) if (update?.status === "ready") setOpen(update.id);
-  }, []);
+    for (const update of updates) if (update?.status === "ready") reveal(update.id);
+  }, [reveal]);
 
   useEffect(() => {
     if (!pending) return;
@@ -40,7 +47,7 @@ export function StudioPanel({ target, options, initialArtifacts }: { target: { e
       const body = await response.json().catch(() => null) as (ArtifactData & { error?: { message?: string } }) | null;
       if (!response.ok || !body?.id) throw new Error(body?.error?.message ?? `This could not be started (HTTP ${response.status})`);
       setArtifacts((current) => [body, ...current.filter((artifact) => artifact.id !== body.id)]);
-      if (body.status === "ready") setOpen(body.id);
+      if (body.status === "ready") reveal(body.id);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "This could not be started");
     } finally {
@@ -78,12 +85,12 @@ export function StudioPanel({ target, options, initialArtifacts }: { target: { e
         {artifacts.map((artifact) => {
           const label = options.find((option) => option.kind === artifact.kind)?.label ?? artifact.kind.replace("_", " ");
           const working = artifact.status === "queued" || artifact.status === "running";
-          const expanded = open === artifact.id;
+          const expanded = open.has(artifact.id);
           return (
             <article key={artifact.id} className={`artifact-card ${artifact.status}`}>
               <header>
-                <button type="button" className="artifact-toggle" onClick={() => setOpen(expanded ? null : artifact.id)} aria-expanded={expanded} disabled={working}>
-                  <span><small>{label}{artifact.durationMs ? ` · ${formatDuration(artifact.durationMs)}` : ""}</small><strong>{working ? (artifact.kind === "audio_overview" ? "Recording the conversation… this takes a few minutes" : "Writing…") : artifact.status === "failed" ? "Could not be made" : artifact.title}</strong></span>
+                <button type="button" className="artifact-toggle" onClick={() => toggle(artifact.id)} aria-expanded={expanded} disabled={working}>
+                  <span><small>{label}{artifact.durationMs ? ` · ${formatDuration(artifact.durationMs)}` : ""}</small><strong>{working ? (artifact.kind === "audio_overview" ? "Writing the conversation…" : artifact.kind === "illustration" ? "Drawing…" : "Writing…") : artifact.status === "failed" ? "Could not be made" : artifact.title}</strong></span>
                   {working ? <Loader2 size={16} className="spin" /> : <ChevronDown size={16} className={expanded ? "rotated" : ""} />}
                 </button>
                 {!working ? <button type="button" className="artifact-delete" onClick={() => void remove(artifact.id)} aria-label={`Delete ${label}`}><Trash2 size={14} /></button> : null}

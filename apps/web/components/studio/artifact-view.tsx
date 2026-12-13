@@ -4,6 +4,7 @@ import { Check, Download, X } from "lucide-react";
 import { useState } from "react";
 
 import { CitedText, type SourceRef } from "@/components/studio/cited-text";
+import { PodcastPlayer } from "@/components/studio/podcast-player";
 
 export type ArtifactData = {
   id: string;
@@ -138,19 +139,9 @@ export function ArtifactView({ artifact }: { artifact: ArtifactData }) {
         </div>
       );
     }
-    case "audio_overview":
-    case "narration": {
+    case "audio_overview": {
       const podcast = content as unknown as Podcast;
-      return (
-        <div className="artifact-audio">
-          {artifact.mediaUrl ? <audio controls preload="metadata" src={artifact.mediaUrl} /> : null}
-          {podcast.segments?.length ? (
-            <details className="transcript"><summary>Transcript</summary>
-              {podcast.segments.map((segment, index) => <p key={index}><strong>{segment.speaker === "host" ? "Host" : "Guest"}</strong> {segment.text}</p>)}
-            </details>
-          ) : null}
-        </div>
-      );
+      return podcast.segments?.length ? <PodcastPlayer title={artifact.title ?? "Audio overview"} segments={podcast.segments} /> : null;
     }
     case "illustration": {
       const picture = content as unknown as Illustration;

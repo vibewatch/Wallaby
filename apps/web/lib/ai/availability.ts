@@ -1,18 +1,39 @@
-import type { AiFeature } from "@/lib/billing/plans";
-import { claudeConfigured } from "@/lib/ai/claude";
-import { imageSettings } from "@/lib/ai/images";
-import { speechSettings } from "@/lib/ai/speech";
+import { existsSync } from "node:fs";
+import path from "node:path";
 
-/** Which features this instance can run: each needs its providers configured. */
+import type { AiFeature } from "@/lib/billing/plans";
+import { textConfigured } from "@/lib/ai/llm";
+import { imageSettings } from "@/lib/ai/images";
+
+/** The on-device voice model, put in public/ by scripts/fetch-tts-assets.mjs at build time. */
+const voiceModel = path.join(process.cwd(), "public", "tts", "paradee-8m-v1.3", "paradee_int8.onnx");
+let voiceInstalled: boolean | null = null;
+
+/** For tests, which run outside the app directory: pretend the model is (or is not) installed. */
+export function setOnDeviceVoiceInstalled(installed: boolean | null): void {
+  voiceInstalled = installed;
+}
+
+/** Whether this server can hand browsers the on-device voice. Checked once; the file ships with the build. */
+export function onDeviceVoiceInstalled(): boolean {
+  voiceInstalled ??= existsSync(voiceModel);
+  return voiceInstalled;
+}
+
+/**
+ * Which features this instance can run. Text features need a text provider and illustrations an
+ * image provider too; the natural voice runs in the reader's browser, so it needs only the model
+ * files, and audio overviews need both a provider (for the script) and the voice.
+ */
 export function availableFeatures(): Record<AiFeature, boolean> {
-  const claude = claudeConfigured();
-  const speech = Boolean(speechSettings());
+  const text = textConfigured();
+  const voice = onDeviceVoiceInstalled();
   return {
-    summary: claude,
-    ask: claude,
-    studio: claude,
-    narration: speech,
-    audio_overview: claude && speech,
-    illustration: claude && Boolean(imageSettings()),
+    summary: text,
+    ask: text,
+    studio: text,
+    narration: voice,
+    audio_overview: text && voice,
+    illustration: text && Boolean(imageSettings()),
   };
 }

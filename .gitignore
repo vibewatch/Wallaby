@@ -17,3 +17,4 @@ storage/
 next-env.d.ts.bak
 apps/web/prisma/postgresql/schema.prisma
 apps/extension/dist/
+apps/web/public/tts/

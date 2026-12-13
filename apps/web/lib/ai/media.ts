@@ -4,7 +4,7 @@ import { dirname, posix } from "node:path";
 import { getMediaRoot, resolveMediaPath } from "@/lib/article-images";
 
 /** Generated audio and images live under the media root, by owner, and are served only to them. */
-export function aiMediaPath(userId: string, artifactId: string, extension: "mp3" | "webp"): string {
+export function aiMediaPath(userId: string, artifactId: string, extension: "webp"): string {
   if (!/^[A-Za-z0-9_-]+$/.test(userId) || !/^[A-Za-z0-9_-]+$/.test(artifactId)) throw new Error("Invalid media owner");
   return posix.join("ai", userId, `${artifactId}.${extension}`);
 }

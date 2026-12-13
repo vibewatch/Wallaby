@@ -16,14 +16,25 @@ describe("production configuration", () => {
     expect(() => validateProductionEnvironment({ ...valid, DATABASE_PROVIDER: "postgresql" })).toThrow(/does not match/);
   });
   it("requires each Studio provider to be set up completely", () => {
-    const studio = { ...valid, ANTHROPIC_API_KEY: "key", AUTH_URL: "https://wallaby.example", AZURE_SPEECH_REGION: "eastus2", AZURE_SPEECH_RESOURCE_ID: "/subscriptions/x", WALLABY_IMAGE_ENDPOINT: "https://images.example/mai/v1/images/generations", WALLABY_IMAGE_MODEL: "MAI", STRIPE_SECRET_KEY: "sk_live_x", STRIPE_WEBHOOK_SECRET: "whsec_x", STRIPE_PRICE_PLUS: "price_1" };
+    const studio = { ...valid, ANTHROPIC_API_KEY: "key", AUTH_URL: "https://wallaby.example", WALLABY_IMAGE_ENDPOINT: "https://images.example/mai/v1/images/generations", WALLABY_IMAGE_MODEL: "MAI", STRIPE_SECRET_KEY: "sk_live_x", STRIPE_WEBHOOK_SECRET: "whsec_x", STRIPE_PRICE_PLUS: "price_1" };
     expect(validateProductionEnvironment(studio)).toEqual({ warnings: [] });
     expect(validateProductionEnvironment({ ...studio, STRIPE_SECRET_KEY: "sk_test_x" }).warnings).toEqual([expect.stringMatching(/test-mode/)]);
     expect(() => validateProductionEnvironment({ ...studio, STRIPE_WEBHOOK_SECRET: "" })).toThrow(/provided together/);
-    expect(() => validateProductionEnvironment({ ...studio, AZURE_SPEECH_RESOURCE_ID: "" })).toThrow(/AZURE_SPEECH_REGION needs/);
+    expect(validateProductionEnvironment({ ...studio, AZURE_SPEECH_REGION: "eastus2" }).warnings).toEqual([expect.stringMatching(/no longer used/)]);
     expect(() => validateProductionEnvironment({ ...studio, WALLABY_IMAGE_ENDPOINT: "http://images.example" })).toThrow(/HTTPS/);
     expect(() => validateProductionEnvironment({ ...studio, WALLABY_IMAGE_SIZE: "big" })).toThrow(/1536x1024/);
-    expect(validateProductionEnvironment({ ...studio, ANTHROPIC_API_KEY: "" }).warnings).toEqual([expect.stringMatching(/ANTHROPIC_API_KEY/)]);
+    expect(validateProductionEnvironment({ ...studio, ANTHROPIC_API_KEY: "" }).warnings).toEqual([expect.stringMatching(/WALLABY_AI_PROVIDER/)]);
+  });
+
+  it("checks the chosen AI provider is complete", () => {
+    const azure = { ...valid, WALLABY_AI_PROVIDER: "azure-openai", AZURE_OPENAI_ENDPOINT: "https://r.openai.azure.com", AZURE_OPENAI_DEPLOYMENT: "gpt" };
+    expect(validateProductionEnvironment(azure)).toEqual({ warnings: [] });
+    expect(() => validateProductionEnvironment({ ...azure, AZURE_OPENAI_DEPLOYMENT: "" })).toThrow(/needs AZURE_OPENAI_ENDPOINT and AZURE_OPENAI_DEPLOYMENT/);
+    expect(() => validateProductionEnvironment({ ...azure, AZURE_OPENAI_ENDPOINT: "http://r.openai.azure.com" })).toThrow(/must be an HTTPS URL/);
+    expect(() => validateProductionEnvironment({ ...valid, WALLABY_AI_PROVIDER: "gemini" })).toThrow(/must be one of anthropic, azure-openai, openai/);
+    expect(() => validateProductionEnvironment({ ...valid, WALLABY_AI_PROVIDER: "openai", OPENAI_API_KEY: "k" })).toThrow(/needs OPENAI_API_KEY and WALLABY_AI_MODEL/);
+    expect(() => validateProductionEnvironment({ ...valid, OPENAI_API_KEY: "k" })).toThrow(/needs WALLABY_AI_MODEL/);
+    expect(() => validateProductionEnvironment({ ...valid, WALLABY_AI_REASONING: "maybe" })).toThrow(/WALLABY_AI_REASONING/);
   });
 
   it("accepts a minimal durable production configuration", () => {

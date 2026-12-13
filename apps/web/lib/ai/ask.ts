@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
 import { availableFeatures } from "@/lib/ai/availability";
-import { streamAnswer } from "@/lib/ai/claude";
+import { streamAnswer } from "@/lib/ai/llm";
 import { askSystemPrompt } from "@/lib/ai/prompts";
 import { citedSources, formatSources, loadSources } from "@/lib/ai/sources";
 import { AiAccessError, assertEntitled, chargeCredits } from "@/lib/billing/entitlements";

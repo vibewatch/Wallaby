@@ -20,7 +20,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     "Accept-Ranges": "bytes",
     "Cache-Control": "private, max-age=86400",
     "X-Content-Type-Options": "nosniff",
-    "Content-Disposition": `inline; filename="wallaby-${artifact.kind}.${artifact.mediaType === "image/webp" ? "webp" : "mp3"}"`,
+    "Content-Disposition": `inline; filename="wallaby-${artifact.kind}.webp"`,
   });
   const range = parseRange(request.headers.get("range"), file.size);
   if (range === "invalid") return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${file.size}` } });

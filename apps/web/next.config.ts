@@ -38,6 +38,9 @@ export default function nextConfig(phase: string): NextConfig {
     // Dependencies and the shared packages live at the workspace root, two levels up.
     turbopack: { root: workspaceRoot },
     outputFileTracingRoot: workspaceRoot,
+    // The voice model is served from public/, which the image copies whole; the server only checks
+    // that it exists, so tracing it would ship it twice.
+    outputFileTracingExcludes: { "/*": ["public/tts/**"] },
     outputFileTracingIncludes: {
       "/*": [
         "../../packages/extractor-site-config/configs/**/*.txt",

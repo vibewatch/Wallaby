@@ -43,7 +43,8 @@ async function main() {
       });
     }
     const imageBytes = Number(await docker(["image", "inspect", "--format", "{{.Size}}", image]));
-    assert.ok(imageBytes <= 650_000_000, `PostgreSQL image exceeded the 650 MB Docker-reported size budget: ${imageBytes}`);
+    // 650 MB plus the on-device voice Wallaby serves itself (ONNX Runtime WASM and the Paradee model, about 23 MB).
+    assert.ok(imageBytes <= 700_000_000, `PostgreSQL image exceeded the 700 MB Docker-reported size budget: ${imageBytes}`);
     await docker(["network", "create", network]);
     await docker(["run", "--detach", "--name", postgres, "--network", network, "--env", "POSTGRES_PASSWORD=database-test-only", "postgres:16-bookworm"]);
     let ready = false;

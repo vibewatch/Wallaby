@@ -5,8 +5,8 @@
   "type": "module",
   "description": "Wallaby's Next.js server: library, reader, JSON API, and operator commands.",
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
+    "dev": "node scripts/fetch-tts-assets.mjs && next dev",
+    "build": "node scripts/fetch-tts-assets.mjs && next build",
     "start": "next start",
     "test:e2e": "playwright test",
     "test:container": "tsx scripts/verify-container.ts",
@@ -35,7 +35,8 @@
     "test:site-configs": "tsx scripts/verify-site-configs.ts",
     "site-configs:refresh": "tsx scripts/refresh-site-configs.ts",
     "site-configs:live": "tsx scripts/check-site-configs-live.ts",
-    "site-configs:retire": "tsx scripts/retire-site-configs.ts"
+    "site-configs:retire": "tsx scripts/retire-site-configs.ts",
+    "tts:assets": "node scripts/fetch-tts-assets.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",
@@ -56,7 +57,10 @@
     "lucide-react": "0.468.0",
     "next": "16.4.6",
     "next-auth": "5.0.0-beta.32",
+    "onnxruntime-web": "1.31.1",
+    "openai": "7.74.0",
     "pdf-lib": "^1.17.1",
+    "phonemizer": "1.2.1",
     "playwright": "1.62.1",
     "prisma": "6.19.3",
     "qrcode": "1.5.4",

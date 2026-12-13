@@ -27,7 +27,7 @@ import {
 import { requireUser } from "@/lib/auth-user";
 import { serializeArtifact } from "@/lib/ai/serialize";
 import { studioArtifacts, studioContext, studioOptions, threadMessages } from "@/lib/ai/studio-view";
-import { featureCredits, narrationCredits } from "@/lib/billing/plans";
+import { featureCredits } from "@/lib/billing/plans";
 import { db } from "@/lib/db";
 import { tagSuggestions } from "@/lib/entries";
 import { entryHref, findListNeighbours, libraryHref, readListParam } from "@/lib/entry-list";
@@ -65,11 +65,10 @@ export default async function EntryPage({ params, searchParams }: PageProps) {
     studioContext(user.id),
     threadMessages(user.id, target),
     studioArtifacts(user.id, target, ["briefing", "study_guide", "faq", "timeline", "mind_map", "audio_overview", "illustration"]),
-    db.aiArtifact.findMany({ where: { userId: user.id, entryId: entry.id, notebookId: null, kind: { in: ["summary", "narration"] }, status: { not: "failed" } }, orderBy: { createdAt: "desc" } }),
+    db.aiArtifact.findMany({ where: { userId: user.id, entryId: entry.id, notebookId: null, kind: "summary", status: { not: "failed" } }, orderBy: { createdAt: "desc" } }),
     db.notebook.findMany({ where: { userId: user.id }, orderBy: { updatedAt: "desc" }, select: { id: true, title: true }, take: 50 }),
   ]);
   const summary = latest.find((artifact) => artifact.kind === "summary");
-  const narration = latest.find((artifact) => artifact.kind === "narration");
 
   const authors = Array.isArray(entry.publishedBy) ? entry.publishedBy.filter((value): value is string => typeof value === "string") : [];
   const readerStyle = {
@@ -107,13 +106,7 @@ export default async function EntryPage({ params, searchParams }: PageProps) {
               {authors.length ? <span>By {authors.join(", ")}</span> : null}
               {entry.publishedAt ? <span>{entry.publishedAt.toLocaleDateString("en", { dateStyle: "long" })}</span> : null}
               <span>{readingTime} min read</span>
-              <ListenBar
-                entryId={entry.id}
-                language={entry.language}
-                narration={narration ? serializeArtifact(narration) : null}
-                naturalAccess={studio.access.narration}
-                narrationCredits={narrationCredits(entry.content.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").length)}
-              />
+              <ListenBar language={entry.language} naturalAccess={studio.access.narration} />
             </div>
             <div className="reader-tags">
               {entry.tags.map((tag) => (
