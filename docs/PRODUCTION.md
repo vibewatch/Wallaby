@@ -2,7 +2,7 @@
 
 Wallaby's production deployment uses one Next.js web process, one durable import worker, PostgreSQL, persistent local media, and a TLS-terminating reverse proxy. SQLite remains supported for local development and single-instance deployments. Both processes must use the same database and media directory; PostgreSQL support does not by itself provide shared media or justify adding web replicas.
 
-For the EduLoop-style Azure VM and GitHub Actions setup, see [Webstack deployment](VM_DEPLOYMENT.md), including the SQLite-specific rollout and off-VM backup requirements.
+For the EduLoop-style Azure VM and GitHub Actions setup, see [Webstack deployment](VM_DEPLOYMENT.md), including its off-VM backup requirements.
 
 ## Release gate
 
@@ -14,14 +14,14 @@ npx playwright install --with-deps chromium
 DATABASE_URL=file:/tmp/wallaby-release-check.db npm run release
 ```
 
-The release gate requires a running Docker Engine. It runs lint, TypeScript, unit/integration tests, the 2,037-site extraction corpus, a production build, desktop/mobile Playwright workflows, the production audit, Prisma validation, and container acceptance for both SQLite and PostgreSQL. PostgreSQL acceptance uses an isolated PostgreSQL 16 container and restricted application role, tests SQLite transfer fidelity and refusal to overwrite data, indexed search and ownership, authentication, HTTP readiness, and worker execution. Both browser-free image profiles must stay below the 650 MB Docker-reported size budget (`docker image inspect .Size`); this is not a registry download-size measurement. The SQLite test checks security headers, non-root execution, administrator bootstrap and shutdown. Test resources are removed after each run. Playwright uses `.tmp/e2e-3100`, its own database and test-only encryption keys; none of these tests uses the operator's database. Set `WALLABY_E2E_PORT` to use a different HTTP port, isolated runtime directory, and SMTP sink on the following port. The placeholder URL above satisfies schema validation without a developer `.env`.
+The release gate requires a running Docker Engine. It runs lint, TypeScript, unit/integration tests, the 2,037-site extraction corpus, a production build, desktop/mobile Playwright workflows, the production audit, Prisma validation, and container acceptance for both SQLite and PostgreSQL. PostgreSQL acceptance uses an isolated PostgreSQL 16 container and restricted application role, seeds it through the bootstrap and import commands, and tests indexed search and ownership, authentication, HTTP readiness, and worker execution. Both browser-free image profiles must stay below the 650 MB Docker-reported size budget (`docker image inspect .Size`); this is not a registry download-size measurement. The SQLite test checks security headers, non-root execution, administrator bootstrap and shutdown. Test resources are removed after each run. Playwright uses `apps/web/.tmp/e2e-3100`, its own database and test-only encryption keys; none of these tests uses the operator's database. Set `WALLABY_E2E_PORT` to use a different HTTP port, isolated runtime directory, and SMTP sink on the following port. The placeholder URL above satisfies schema validation without a developer `.env`.
 
 The scoped `@prisma/config` override selects `deepmerge-ts` 8 to address GHSA-ggr8-5vv4-36mx without downgrading Prisma or mismatching its CLI and generated client. The application uses plain-record Prisma configuration, not the Map-merging behavior changed by that release. Reassess the override when upgrading Prisma.
 
 ## Database providers
 
-`prisma/schema.prisma` is the shared domain model and the SQLite development
-schema. `scripts/database.mjs` derives the PostgreSQL schema from that model;
+`apps/web/prisma/schema.prisma` is the shared domain model and the SQLite development
+schema. `apps/web/scripts/database.mjs` derives the PostgreSQL schema from that model;
 the two providers have independent, versioned migration histories. Do not apply
 SQLite migrations to PostgreSQL or switch a running image's provider.
 
@@ -69,7 +69,7 @@ prune operators and authenticated HTTP PDF/EPUB downloads.
 
 ## Required configuration
 
-Production startup fails before migrations or traffic when `AUTH_SECRET` is missing, short, or still a placeholder; when `DATABASE_URL` targets `dev.db`; or when encryption, SMTP, feature-flag, or public-origin settings are malformed. Generate independent secrets rather than copying `.env.example` values:
+Production startup fails before migrations or traffic when `AUTH_SECRET` is missing, short, or still a placeholder; when `DATABASE_URL` targets `dev.db`; or when encryption, SMTP, feature-flag, or public-origin settings are malformed. Generate independent secrets rather than copying `apps/web/.env.example` values:
 
 ```bash
 openssl rand -base64 48

@@ -114,7 +114,7 @@ describe("graby body semantics", () => {
   });
 
   it("leaves skip_id_or_class elements in place while pruning (world.hey.com.txt)", () => {
-    const config = parseSiteConfig(readFileSync(join(process.cwd(), "packages", "extractor-site-config", "configs", "world.hey.com.txt"), "utf8"));
+    const config = parseSiteConfig(readFileSync(join(import.meta.dirname, "..", "..", "extractor-site-config", "configs", "world.hey.com.txt"), "utf8"));
     expect(config.skip_id_or_class).toEqual(["push_double--top", "push_double--ends"]);
     const html = `<article><p>${articleText}</p><div class="push_double--top"><a href="/1">One</a> <a href="/2">Two</a></div><div class="filler"><a href="/3">Three</a> <a href="/4">Four</a></div></article>`;
     const result = new ContentExtractor().process(html, new URL("https://world.hey.com/dhh/post"), config, options);
@@ -130,7 +130,7 @@ describe("graby body semantics", () => {
 });
 
 describe("Full-Text RSS directives graby leaves unimplemented", () => {
-  const corpusConfig = (name: string) => parseSiteConfig(readFileSync(join(process.cwd(), "packages", "extractor-site-config", "configs", name), "utf8"));
+  const corpusConfig = (name: string) => parseSiteConfig(readFileSync(join(import.meta.dirname, "..", "..", "extractor-site-config", "configs", name), "utf8"));
   const options = { contentLinks: "preserve" as const, rewriteRelativeUrls: true, imgNoReferrer: false };
 
   it("turns <br><br>-separated text into paragraphs (baltimoresun.com.txt)", () => {

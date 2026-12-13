@@ -47,8 +47,11 @@ WORKDIR /app
 
 COPY package*.json ./
 # Workspace manifests are required so `npm ci` can resolve the local packages.
+COPY apps/web/package.json apps/web/
+COPY apps/extension/package.json apps/extension/
 COPY packages/extractor/package.json packages/extractor/
 COPY packages/extractor-site-config/package.json packages/extractor-site-config/
+COPY packages/shared/package.json packages/shared/
 
 RUN npm ci \
  && node -e "require('sharp'); require('@napi-rs/canvas').createCanvas(1, 1)"
@@ -59,6 +62,7 @@ WORKDIR /app
 
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
+WORKDIR /app/apps/web
 
 ARG DEPLOYMENT_VERSION
 ENV DEPLOYMENT_VERSION=$DEPLOYMENT_VERSION
@@ -76,7 +80,7 @@ RUN node scripts/build-runtime.mjs
 
 # Assemble the union of server/operator traces before the final image copy.
 FROM base AS runtime-files
-COPY --from=build /app/.next/runtime /app/
+COPY --from=build /app/apps/web/.next/runtime /app/
 RUN find /app/node_modules -type f \( -name '*.map' -o -name '*.d.ts' -o -name '*.tsbuildinfo' \) -delete
 
 # Copy only Node and npm into a matching Alpine runtime: no Yarn or C headers.
@@ -90,8 +94,10 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
 FROM base-true AS runtime-true
 
 # ---- Stage 4: production runner ---------------------------------------------
+# The image mirrors the workspace: dependencies and shared packages under /app,
+# the web app and its operator commands under /app/apps/web.
 FROM runtime-${INSTALL_CHROMIUM} AS runner
-WORKDIR /app
+WORKDIR /app/apps/web
 
 ENV NODE_ENV=production
 ENV PORT=3000
@@ -103,10 +109,10 @@ ENV DATABASE_PROVIDER=$DATABASE_PROVIDER
 ENV WALLABY_MEDIA_DIR="/app/storage/media"
 
 # App output, compiled operators, platform engines and traced dependencies.
-COPY --from=runtime-files /app/ ./
-COPY --from=build /app/.next/static ./.next/static
-COPY --from=build /app/public ./public
-COPY --from=build /app/docker-entrypoint.sh ./docker-entrypoint.sh
+COPY --from=runtime-files /app/ /app/
+COPY --from=build /app/apps/web/.next/static ./.next/static
+COPY --from=build /app/apps/web/public ./public
+COPY --from=build /app/apps/web/docker-entrypoint.sh ./docker-entrypoint.sh
 
 # Optionally install the Chromium version pinned by the application's Playwright
 # dependency. This runs after node_modules is copied so the build never downloads
@@ -114,7 +120,7 @@ COPY --from=build /app/docker-entrypoint.sh ./docker-entrypoint.sh
 ARG INSTALL_CHROMIUM=false
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 RUN if [ "$INSTALL_CHROMIUM" = "true" ]; then \
-      node node_modules/playwright-core/cli.js install --with-deps --only-shell chromium; \
+      node /app/node_modules/playwright-core/cli.js install --with-deps --only-shell chromium; \
     fi
 
 # Non-root user; the storage volume must be writable for SQLite + media.

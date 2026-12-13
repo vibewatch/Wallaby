@@ -36,20 +36,19 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: wallaby-browser-extensions
-          path: .tmp/extensions/wallaby-*.zip
-          include-hidden-files: true
+          path: apps/extension/dist/wallaby-*.zip
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
           name: browser-extension-test-results
-          path: test-results
+          path: apps/extension/test-results
   android:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     defaults:
       run:
-        working-directory: android
+        working-directory: apps/android
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -63,13 +62,13 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: wallaby-android-debug
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: apps/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
           name: android-reports
-          path: android/app/build/reports
+          path: apps/android/app/build/reports
   release:
     runs-on: ubuntu-24.04
     timeout-minutes: 30

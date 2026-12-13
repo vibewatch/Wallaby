@@ -1,0 +1,273 @@
+import { createHash, randomBytes } from "node:crypto";
+
+import type { Prisma } from "@prisma/client";
+import type { Content } from "@wallaby/extractor";
+
+import { localizeEntryImages } from "@/lib/article-images";
+import { db } from "@/lib/db";
+import { parseEntryUrl } from "@wallaby/shared";
+import { getExtractor } from "@/lib/extractor";
+import { resolveEntryRedirect } from "@/lib/ignore-origin";
+import { findSiteCredential } from "@/lib/site-credentials";
+import { escapeHtml, parseTags, stripHtml } from "@/lib/text";
+import { applyTaggingRules } from "@/lib/rules";
+
+export { parseTags, stripHtml } from "@/lib/text";
+
+export type EntryInput = {
+  url: string;
+  title?: string | null;
+  /** A caller-supplied title that yields to the extracted one, e.g. the bookmarked tab's title. */
+  fallbackTitle?: string | null;
+  content?: string | null;
+  tags?: string[];
+  archived?: boolean;
+  starred?: boolean;
+  createdAt?: Date;
+  publishedAt?: Date;
+  originUrl?: string;
+  previewPicture?: string;
+  publishedBy?: string[];
+};
+
+type EntryPublicationGuard = (transaction: Prisma.TransactionClient, entryId: string) => Promise<void>;
+
+export function hashUrl(url: string): string {
+  return createHash("sha256").update(url).digest("hex");
+}
+
+export function slugify(value: string): string {
+  return value
+    .normalize("NFKD")
+    .toLowerCase()
+    .trim()
+    .replace(/[^\p{L}\p{N}]+/gu, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 120);
+}
+
+/** Labels made only of symbols slugify to nothing; hash them so they stay distinct. */
+export function tagSlug(label: string): string {
+  return slugify(label) || hashUrl(label).slice(0, 12);
+}
+
+export function connectTags(userId: string, labels: string[]): Prisma.TagCreateOrConnectWithoutEntriesInput[] {
+  return labels.map((label) => ({
+    where: { userId_slug: { userId, slug: tagSlug(label) } },
+    create: { userId, label, slug: tagSlug(label) },
+  }));
+}
+
+export async function createEntry(userId: string, input: EntryInput) {
+  return (await createEntryWithResult(userId, input)).entry;
+}
+
+export async function createEntryWithResult(
+  userId: string,
+  input: EntryInput,
+  beforePublish?: EntryPublicationGuard,
+) {
+  const normalized = parseEntryUrl(input.url);
+  const givenUrl = normalized.toString();
+  const existing = await db.entry.findUnique({
+    where: { userId_urlHash: { userId, urlHash: hashUrl(givenUrl) } },
+    include: { tags: true, annotations: true },
+  });
+  if (existing) return { entry: existing, created: false as const };
+
+  let extracted: Content | undefined;
+  let extractionError: string | null = null;
+  try {
+    const credential = input.content ? undefined : await findSiteCredential(userId, normalized.hostname);
+    extracted = await getExtractor().fetchContent(normalized, input.content ?? undefined, credential);
+  } catch (error) {
+    extractionError = error instanceof Error ? error.message : "Unknown extraction error";
+  }
+
+  const effectiveUrl = extracted?.url ?? givenUrl;
+  const resolvedUrl = await resolveEntryRedirect(userId, givenUrl, effectiveUrl, input.originUrl ?? null);
+  const domainName = new URL(resolvedUrl.url).hostname;
+  const content = extracted?.html ?? (input.content ? sanitizeSuppliedContent(input.content, normalized) : "");
+  const plainText = stripHtml(content);
+  const title = input.title?.trim() || extracted?.title || input.fallbackTitle?.trim() || normalized.pathname.split("/").filter(Boolean).at(-1) || domainName;
+  const tagConnections = connectTags(userId, parseTags(input.tags));
+
+  const persist = (client: Prisma.TransactionClient) => client.entry.create({
+    data: {
+      userId,
+      uid: randomBytes(12).toString("base64url").slice(0, 23),
+      title: title.slice(0, 1_000),
+      url: resolvedUrl.url,
+      givenUrl,
+      originUrl: resolvedUrl.originUrl,
+      urlHash: hashUrl(givenUrl),
+      content,
+      summary: extracted?.summary || excerpt(plainText),
+      archived: Boolean(input.archived),
+      archivedAt: input.archived ? new Date() : null,
+      starred: Boolean(input.starred),
+      starredAt: input.starred ? new Date() : null,
+      publishedAt: extracted?.date ? new Date(extracted.date) : input.publishedAt ?? null,
+      publishedBy: extracted?.authors?.length ? extracted.authors : input.publishedBy ?? [],
+      mimeType: extracted?.mimeType,
+      language: extracted?.language,
+      readingTime: readingTime(plainText),
+      domainName,
+      previewPicture: extracted?.image ?? input.previewPicture,
+      httpStatus: extracted?.status,
+      headers: extracted?.headers,
+      isNotParsed: extracted?.isNotParsed ?? true,
+      extractionError,
+      ...snapshotFields(extracted),
+      createdAt: input.createdAt,
+      tags: { connectOrCreate: tagConnections },
+    },
+    include: { tags: true, annotations: true },
+  });
+  // An import's provenance must commit with its entry, before any post-save work.
+  const created = beforePublish
+    ? await db.$transaction(async (transaction) => {
+        const entry = await persist(transaction);
+        await beforePublish(transaction, entry.id);
+        return entry;
+      })
+    : await persist(db);
+  await finalizeEntryCreation(userId, created.id, beforePublish);
+  return { entry: await db.entry.findUniqueOrThrow({ where: { id: created.id }, include: { tags: true, annotations: true } }), created: true as const };
+}
+
+export async function finalizeEntryCreation(userId: string, entryId: string, beforePublish?: EntryPublicationGuard): Promise<void> {
+  try { await localizeEntryImages(entryId, { beforePublish }); }
+  catch (error) {
+    if (beforePublish) throw error;
+    console.warn(JSON.stringify({
+      level: "warn",
+      event: "entry.image_capture.failed",
+      service: "wallaby",
+      errorType: error instanceof Error ? error.name : "UnknownError",
+      timestamp: new Date().toISOString(),
+    }));
+  }
+  if (beforePublish) {
+    await db.$transaction(async (transaction) => {
+      await beforePublish(transaction, entryId);
+      await applyTaggingRules(userId, entryId, transaction);
+    });
+  } else await applyTaggingRules(userId, entryId);
+}
+
+/** Labels for tag autocomplete, most used first. */
+export async function tagSuggestions(userId: string): Promise<string[]> {
+  const tags = await db.tag.findMany({ where: { userId }, select: { label: true }, orderBy: [{ entries: { _count: "desc" } }, { label: "asc" }], take: 1_000 });
+  return tags.map(({ label }) => label);
+}
+
+export class EntryNotFoundError extends Error {
+  constructor() {
+    super("Entry not found");
+    this.name = "EntryNotFoundError";
+  }
+}
+
+/** Where the content came from when the site refused or no longer had the page; cleared once the site serves it again. */
+function snapshotFields(extracted: Content | undefined) {
+  return {
+    snapshotUrl: extracted?.archive?.url ?? null,
+    snapshotAt: extracted?.archive?.capturedAt ? new Date(extracted.archive.capturedAt) : null,
+  };
+}
+
+/** A refetch that found nothing better than the saved copy, which is kept as it was. */
+export class SavedCopyKeptError extends Error {
+  constructor(reason: string) {
+    super(reason);
+    this.name = "SavedCopyKeptError";
+  }
+}
+
+export async function reloadEntry(userId: string, entryId: string) {
+  const entry = await db.entry.findFirst({ where: { id: entryId, userId } });
+  if (!entry) throw new EntryNotFoundError();
+  const url = new URL(entry.givenUrl);
+  const credential = await findSiteCredential(userId, url.hostname);
+  const extracted = await getExtractor().fetchContent(url, undefined, credential);
+  // A readable saved copy is replaced only by another readable one: never by an error page or a
+  // placeholder, and never by an archived capture when the copy came from the site itself.
+  if (!entry.isNotParsed) {
+    if (extracted.isNotParsed || extracted.status >= 400) {
+      throw new SavedCopyKeptError(extracted.status >= 400 ? `the site answered HTTP ${extracted.status}` : "the article could not be isolated");
+    }
+    if (extracted.archive && !entry.snapshotUrl) throw new SavedCopyKeptError("the site would not serve it, and the archive's copy may be older than yours");
+  }
+  const plainText = stripHtml(extracted.html);
+  const resolvedUrl = await resolveEntryRedirect(userId, entry.url, extracted.url, entry.originUrl);
+  await db.entry.update({
+    where: { id: entry.id },
+    data: {
+      title: extracted.title || entry.title,
+      url: resolvedUrl.url,
+      originUrl: resolvedUrl.originUrl,
+      content: extracted.html,
+      summary: extracted.summary || excerpt(plainText),
+      publishedAt: extracted.date ? new Date(extracted.date) : entry.publishedAt,
+      publishedBy: extracted.authors,
+      mimeType: extracted.mimeType,
+      language: extracted.language,
+      readingTime: readingTime(plainText),
+      domainName: new URL(resolvedUrl.url).hostname,
+      previewPicture: extracted.image,
+      httpStatus: extracted.status,
+      headers: extracted.headers,
+      isNotParsed: extracted.isNotParsed,
+      extractionError: null,
+      ...snapshotFields(extracted),
+    },
+    include: { tags: true, annotations: true },
+  });
+  try { return await localizeEntryImages(entry.id); }
+  catch { return db.entry.findUniqueOrThrow({ where: { id: entry.id }, include: { tags: true, annotations: true } }); }
+}
+
+/**
+ * Saving a URL that is already in the library keeps that entry and folds in
+ * what the new save adds: tags are merged, and status or supplied content is
+ * applied only when given. Supplied content is sanitized like a first save.
+ */
+export async function mergeIntoExistingEntry(userId: string, entryId: string, input: { tags?: string[]; archived?: boolean; starred?: boolean; content?: string }) {
+  const current = await db.entry.findFirstOrThrow({ where: { id: entryId, userId }, select: { url: true, archived: true, archivedAt: true, starred: true, starredAt: true } });
+  const content = input.content ? sanitizeSuppliedContent(input.content, new URL(current.url)) : undefined;
+  const text = content === undefined ? undefined : stripHtml(content);
+  await db.entry.update({
+    where: { id: entryId },
+    data: {
+      ...(input.tags?.length ? { tags: { connectOrCreate: connectTags(userId, input.tags) } } : {}),
+      ...(input.archived === undefined ? {} : { archived: input.archived, archivedAt: input.archived ? current.archivedAt ?? new Date() : null }),
+      ...(input.starred === undefined ? {} : { starred: input.starred, starredAt: input.starred ? current.starredAt ?? new Date() : null }),
+      ...(content === undefined ? {} : { content, summary: excerpt(text!), readingTime: readingTime(text!) }),
+    },
+  });
+}
+
+/**
+ * Saved HTML is rendered as-is in the reader and on share pages, so supplied
+ * content that extraction could not process is never stored as supplied. When
+ * even cleanup fails, as deeply nested markup makes it, only its text is kept.
+ */
+function sanitizeSuppliedContent(html: string, url: URL): string {
+  try { return getExtractor().cleanupHtml(html, url); }
+  catch {
+    const text = stripHtml(html);
+    return text ? `<p>${escapeHtml(text)}</p>` : "";
+  }
+}
+
+export function readingTime(text: string, wordsPerMinute = 200): number {
+  // A combining mark (a vowel sign in Hindi or Bengali, a decomposed accent) is part of its word, not a break.
+  const words = text.match(/[\p{L}\p{M}\p{N}]+/gu)?.length ?? 0;
+  return words ? Math.max(1, Math.ceil(words / wordsPerMinute)) : 0;
+}
+
+function excerpt(value: string, length = 250): string {
+  if (value.length <= length) return value;
+  return `${value.slice(0, length).replace(/\s+\S*$/, "")} …`;
+}

@@ -13,7 +13,7 @@ available for local development, but production images are built for PostgreSQL.
 
 ## Runtime and storage
 
-`docker-compose.vm.yml` starts exactly one web container and one worker, using
+`deploy/docker-compose.vm.yml` starts exactly one web container and one worker, using
 the same image digest, PostgreSQL database and `/data/apps/wallaby/storage` media
 bind mount, connected to the existing `webstack-apps` network. Each container
 runs as UID/GID 1001 with a 1 GiB memory ceiling, dropped capabilities, bounded
@@ -49,16 +49,7 @@ data, schedule consistent media/key backups alongside the PostgreSQL backup and 
 restoration. Follow [the production backup procedure](PRODUCTION.md#storage-and-backups).
 Old local archives are not automatically deleted.
 
-## Existing SQLite cutover
-
-The first PostgreSQL rollout snapshots the stopped SQLite database and media,
-exports every application table plus article/tag relationships, applies native
-PostgreSQL migrations, and transfers rows in one transaction. IDs, passwords,
-encrypted credentials, tokens, dates, annotations, reading state and import
-history are retained. Search metadata is rebuilt rather than copied. The
-destination must be empty; transfer never merges or overwrites an existing
-database. A failed rollout restores the pre-upgrade PostgreSQL state and old
-SQLite image/environment, with the original file retained in the archive.
+## Database credentials
 
 The dedicated role's connection URL is generated in root-only
 `/data/apps/wallaby/postgres.env` and used in `app.env`. These files must be

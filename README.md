@@ -6,7 +6,7 @@ Coming from wallabag, Pocket, Instapaper, Omnivore, Pinboard, or browser bookmar
 
 ## What it does
 
-- Save a URL from the library, a bookmarklet, the installed app's share sheet, the [Android app](android/README.md), or the Chrome and Firefox [browser companion](extensions/README.md); Wallaby fetches it safely, extracts a readable copy, and saving a known URL merges its new tags instead of duplicating it
+- Save a URL from the library, a bookmarklet, the installed app's share sheet, the [Android app](apps/android/README.md), or the Chrome and Firefox [browser companion](apps/extension/README.md); Wallaby fetches it safely, extracts a readable copy, and saving a known URL merges its new tags instead of duplicating it
 - Unread, archive, starred, all, annotated, tag, and untagged views, sortable by saved date, title, reading time, or publication date, in a one-click list or grid layout
 - Ranked full-text search with prefix and quoted-phrase matching, highlighted snippets, and advanced filters for reading time, dates, domain, language, and extraction state
 - A responsive reader with typography preferences, reading progress and resume, highlights with notes, previous/next stepping through the list it was opened from, and public share links
@@ -30,7 +30,7 @@ Coming from wallabag, Pocket, Instapaper, Omnivore, Pinboard, or browser bookmar
 Requirements: Node.js 22.12 or newer and npm 10 or newer. The container and CI use Node.js 24.
 
 ```bash
-cp .env.example .env
+cp apps/web/.env.example apps/web/.env
 npm install
 npm run db:setup
 npm run dev
@@ -49,7 +49,7 @@ unset BOOTSTRAP_ADMIN_PASSWORD
 
 Set `BOOTSTRAP_ADMIN_USERNAME` to choose a username other than `admin`.
 
-Replace `AUTH_SECRET` and `SITE_CREDENTIALS_KEY` before using Wallaby outside local development. `SITE_CREDENTIALS_KEY` must decode to exactly 32 random bytes. Authenticator-app 2FA uses `TWO_FACTOR_KEY` when provided, or a key derived from a strong `AUTH_SECRET`; email 2FA and password reset need the `TWO_FACTOR_SMTP_*` and `TWO_FACTOR_EMAIL_FROM` settings in `.env.example`. Reset links are built only from `AUTH_URL`. SQLite is the local default; production uses PostgreSQL (see [Production operations](docs/PRODUCTION.md#database-providers)). For the shared Azure VM deployment, see [VM deployment](docs/VM_DEPLOYMENT.md).
+Replace `AUTH_SECRET` and `SITE_CREDENTIALS_KEY` before using Wallaby outside local development. `SITE_CREDENTIALS_KEY` must decode to exactly 32 random bytes. Authenticator-app 2FA uses `TWO_FACTOR_KEY` when provided, or a key derived from a strong `AUTH_SECRET`; email 2FA and password reset need the `TWO_FACTOR_SMTP_*` and `TWO_FACTOR_EMAIL_FROM` settings in `apps/web/.env.example`. Reset links are built only from `AUTH_URL`. SQLite is the local default; production uses PostgreSQL (see [Production operations](docs/PRODUCTION.md#database-providers)). For the shared Azure VM deployment, see [VM deployment](docs/VM_DEPLOYMENT.md).
 
 ## Verification
 
@@ -111,14 +111,21 @@ It ships the CC0 site configs from [graby-site-config](https://github.com/j0k3r/
 
 ## Architecture
 
-- `app/` — App Router pages, server actions, exports, feeds, and the JSON API
-- `auth.ts` and `proxy.ts` — Auth.js configuration and route protection
-- `prisma/schema.prisma` — users, entries, tags, annotations, preferences, credentials, rules, API tokens, and import jobs
-- `lib/entries.ts` — the boundary between extraction and persistence
+Wallaby is an npm workspaces monorepo. Run every command below from the repository root; workspace commands are forwarded to the right package.
+
+- `apps/web/` — the Next.js server (`@wallaby/web`)
+  - `app/` — App Router pages, server actions, exports, feeds, and the JSON API
+  - `auth.ts` and `proxy.ts` — Auth.js configuration and route protection
+  - `prisma/schema.prisma` — users, entries, tags, annotations, preferences, credentials, rules, API tokens, and import jobs
+  - `lib/entries.ts` — the boundary between extraction and persistence
+  - `scripts/` — operator commands, and the build and verification tooling
+  - `e2e/` — the Playwright end-to-end suite
+- `apps/extension/` — the Chrome and Firefox companion (`@wallaby/extension`); `npm run extension:build` writes `apps/extension/dist/`
+- `apps/android/` — the native Android client, built with Kotlin and Jetpack Compose (Gradle, outside the npm workspaces)
 - `packages/extractor/` — the framework-independent extraction engine
 - `packages/extractor-site-config/` — host extraction definitions from the CC0 corpus
-- `extensions/` — the Chrome and Firefox companion
-- `android/` — the native Android client, built with Kotlin and Jetpack Compose
+- `packages/shared/` — code shared by the server and the companion, such as entry URL normalization
+- `deploy/` — the VM deployment script and its Compose file
 - `docs/` — API reference, extraction map, and operations guides
 
-The interface uses Mona Sans, Noto Sans SC, and JetBrains Mono, self-hosted through Fontsource under the SIL Open Font License, so readers never contact a font CDN. License texts ship in [public/font-licenses.txt](public/font-licenses.txt).
+The interface uses Mona Sans, Noto Sans SC, and JetBrains Mono, self-hosted through Fontsource under the SIL Open Font License, so readers never contact a font CDN. License texts ship in [apps/web/public/font-licenses.txt](apps/web/public/font-licenses.txt).

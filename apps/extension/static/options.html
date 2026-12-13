@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Connect Wallaby</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="options.js" defer></script>
+</head>
+<body class="options">
+  <div class="shell">
+    <aside class="hero">
+      <span class="brand brand-large"><img src="icons/48.png" width="34" height="34" alt="">wallaby<span class="brand-dot">.</span></span>
+      <p class="eyebrow">Browser companion</p>
+      <h1>Keep the internet<br>worth keeping.</h1>
+      <p class="lede">Save articles to your own Wallaby library from any page, with a click or a keystroke.</p>
+      <ol class="steps">
+        <li><span class="step-number" aria-hidden="true">1</span><span><strong>Create a token.</strong> In Wallaby, open Settings → API access and make one just for this browser.</span></li>
+        <li><span class="step-number" aria-hidden="true">2</span><span><strong>Connect.</strong> Paste your instance address and the token here, then allow access when asked.</span></li>
+        <li><span class="step-number" aria-hidden="true">3</span><span><strong>Save as you read.</strong> Pin the toolbar icon, or press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd> on any article.</span></li>
+      </ol>
+    </aside>
+
+    <main class="connection-card">
+      <div class="connection-status" id="connection-status">
+        <span class="status-dot" aria-hidden="true"></span>
+        <div>
+          <p class="connection-label" id="connection-label">Not connected</p>
+          <p class="intro" id="account">Your library, wherever you browse.</p>
+        </div>
+      </div>
+
+      <form>
+        <div class="field">
+          <label for="instance">Your Wallaby instance</label>
+          <div class="input-with-icon">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+            <input id="instance" name="instance" type="url" placeholder="https://read.example.com" required autocomplete="url" spellcheck="false">
+          </div>
+        </div>
+        <div class="field">
+          <label for="token">API token</label>
+          <div class="input-with-icon">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>
+            <input id="token" name="token" type="password" placeholder="Paste your personal API token" required autocomplete="off" spellcheck="false">
+            <button class="icon-button reveal" id="reveal" type="button" aria-label="Show token" aria-pressed="false" title="Show token">
+              <svg class="icon eye" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+          </div>
+          <p class="field-help">You can revoke it at any time in Wallaby's Settings. <a id="token-help" target="_blank" rel="noreferrer" hidden>Open your settings ↗</a></p>
+        </div>
+        <button class="primary" id="connect" type="submit">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></svg>
+          <span id="connect-label">Connect your library</span>
+        </button>
+      </form>
+      <p class="status" id="status" role="status" aria-live="polite"></p>
+      <button class="ghost danger" id="disconnect" type="button" hidden>Disconnect this browser</button>
+
+      <div class="privacy-note">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        <div><strong>Your instance. Your attention.</strong><p>Your token stays in this browser's local extension storage, not browser sync. Articles go only to your selected instance when you choose to save. No analytics, no background browsing collection.</p><a href="privacy.html" target="_blank">Privacy &amp; permissions ↗</a></div>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

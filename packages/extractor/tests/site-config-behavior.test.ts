@@ -8,7 +8,7 @@ import { loadSiteConfigDirectory } from "../src/node";
 // Load the REAL site-config corpus once and drive extraction with it, proving
 // that shipped configs actually select title/body and strip the right nodes —
 // not just that they parse and count correctly.
-const corpus = loadSiteConfigDirectory(join(process.cwd(), "packages", "extractor-site-config", "configs"));
+const corpus = loadSiteConfigDirectory(join(import.meta.dirname, "..", "..", "extractor-site-config", "configs"));
 const builder = new ConfigBuilder(corpus);
 const extractor = new ContentExtractor();
 const options = { contentLinks: "preserve" as const, rewriteRelativeUrls: true, imgNoReferrer: true };

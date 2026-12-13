@@ -103,7 +103,7 @@ jobs:
           APPLICATION_ENV: ${{ secrets.VM_APP_ENV }}
           REGISTRY_USER: ${{ github.actor }}
           REGISTRY_TOKEN: ${{ github.token }}
-        run: node scripts/deploy-vm.mjs
+        run: node deploy/deploy-vm.mjs
       - name: Verify public HTTPS endpoints
         run: |
           set -Eeuo pipefail

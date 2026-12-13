@@ -27,7 +27,7 @@ const XPATH_FIELDS = [
   "dissolve",
 ] as const;
 
-const packageRoot = join(process.cwd(), "packages", "extractor-site-config");
+const packageRoot = join(import.meta.dirname, "..", "..", "extractor-site-config");
 const knownIssues = JSON.parse(readFileSync(join(packageRoot, "known-issues.json"), "utf8")) as {
   invalidXPath: Record<string, string>;
   misspelledDirectives: Record<string, string>;
@@ -60,7 +60,7 @@ let corpus: Record<string, string>;
 let configs: Map<string, SiteConfig>;
 
 beforeAll(() => {
-  corpus = loadSiteConfigDirectory(join(process.cwd(), "packages", "extractor-site-config", "configs"));
+  corpus = loadSiteConfigDirectory(join(import.meta.dirname, "..", "..", "extractor-site-config", "configs"));
   configs = new Map(Object.entries(corpus).map(([name, source]) => [name, parseSiteConfig(source)]));
 }, 30_000);
 

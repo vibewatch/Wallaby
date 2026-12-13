@@ -1,0 +1,25 @@
+{
+  "name": "@wallaby/extension",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Wallaby's Chrome and Firefox companion.",
+  "scripts": {
+    "build": "tsx scripts/build.ts",
+    "lint": "addons-linter dist/firefox",
+    "test:chrome": "npm run build && playwright test --project=chromium-extension",
+    "test:firefox": "npm run build && playwright test --project=firefox-extension"
+  },
+  "dependencies": {
+    "@mozilla/readability": "0.6.0",
+    "@wallaby/shared": "*"
+  },
+  "devDependencies": {
+    "@fontsource-variable/mona-sans": "^5.3.0",
+    "@types/chrome": "0.3.6",
+    "addons-linter": "10.14.0",
+    "esbuild": "0.25.12",
+    "fflate": "^0.8.3",
+    "sharp": "0.35.6",
+    "tsx": "4.20.6"
+  }
+}
