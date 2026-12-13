@@ -2,6 +2,7 @@
   "name": "@wallaby/extension",
   "version": "0.1.0",
   "private": true,
+  "type": "module",
   "description": "Wallaby's Chrome and Firefox companion.",
   "scripts": {
     "build": "tsx scripts/build.ts",

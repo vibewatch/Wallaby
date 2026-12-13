@@ -7,7 +7,7 @@ import sharp from "sharp";
 
 import { extensionManifest } from "../manifest";
 
-const root = path.resolve(__dirname, "..");
+const root = path.resolve(import.meta.dirname, "..");
 const output = path.join(root, "dist");
 const resolvePackage = createRequire(path.join(root, "package.json")).resolve;
 const icon = path.join(root, "../web/public/icon-512.png");
