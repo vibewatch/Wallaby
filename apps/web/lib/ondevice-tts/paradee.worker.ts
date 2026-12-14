@@ -6,16 +6,13 @@
  * newer request or `cancel` supersedes the running one.
  */
 import { ParadeeTTS } from "./paradee";
-import { buildChunkAlignment, splitTextWithOffsets } from "./word-timestamps";
+import { buildChunkAlignment, MAX_SPEECH_CHUNK_CHARS, splitTextWithOffsets } from "./word-timestamps";
 import type {
   ModelLoadProgress,
   OnDeviceWorkerRequest,
   OnDeviceWorkerResponse,
   SynthesizeRequest,
 } from "./types";
-
-/** Sentence chunk ceiling; keeps each model call well under 510 phonemes. */
-const MAX_CHUNK_CHARS = 200;
 
 type WorkerScope = {
   postMessage(message: OnDeviceWorkerResponse, transfer?: Transferable[]): void;
@@ -72,7 +69,7 @@ async function synthesize(request: SynthesizeRequest): Promise<void> {
   if (!isCurrent()) return;
   scope.postMessage({ type: "ready", requestId, device: tts.device });
 
-  const spans = splitTextWithOffsets(text, MAX_CHUNK_CHARS);
+  const spans = splitTextWithOffsets(text, MAX_SPEECH_CHUNK_CHARS);
   scope.postMessage({ type: "chunk_count", requestId, count: spans.length });
 
   let totalSamples = 0;

@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Only ONNX Runtime's telemetry (removed below) asks for this. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
 
     <application
         android:allowBackup="false"
@@ -45,5 +48,13 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
+        <!--
+          ONNX Runtime for Android starts a telemetry client at launch that reports to Microsoft.
+          The app talks only to the reader's own Wallaby instance, so it is left out.
+        -->
+        <provider
+            android:name="ai.onnxruntime.TelemetryInitializer"
+            android:authorities="${applicationId}.onnxruntime_telemetry_initializer"
+            tools:node="remove" />
     </application>
 </manifest>

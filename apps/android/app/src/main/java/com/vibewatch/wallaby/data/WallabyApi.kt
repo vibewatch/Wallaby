@@ -1,5 +1,7 @@
 package com.vibewatch.wallaby.data
 
+import com.vibewatch.wallaby.speech.SpeechPlanPage
+import com.vibewatch.wallaby.speech.speechPlanFrom
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -66,6 +68,13 @@ class WallabyApi(private val connection: Connection, private val transport: Http
     suspend fun progress(id: String, fraction: Double) {
         send("POST", "entries/${encode(id)}/progress", JSONObject().put("progress", fraction.coerceIn(0.0, 1.0)))
     }
+
+    /**
+     * How to speak paragraphs [from] to [from] + [count] of an entry with the natural voice: the
+     * model's inputs and each word's tokens. The audio is made on the phone.
+     */
+    suspend fun speech(id: String, voice: String, from: Int, count: Int = 4): SpeechPlanPage =
+        speechPlanFrom(request("GET", "entries/${encode(id)}/speech?voice=${encode(voice)}&from=$from&count=$count"))
 
     private suspend fun request(method: String, path: String): JSONObject = JSONObject(send(method, path, null).body)
 

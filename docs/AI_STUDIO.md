@@ -176,6 +176,16 @@ The voice reads English (two American and two British voices). Articles in other
 the browser's voices. Pages allow `'wasm-unsafe-eval'` in their content security policy so the
 worker can compile WebAssembly; this does not allow `eval()`.
 
+#### On Android
+
+The Android app runs the same model with ONNX Runtime for Android (bundled in the app, fetched
+and checked at build time by the same pins). It has no eSpeak-NG, so the server phonemizes for it:
+`GET /api/entries/:id/speech` returns, for each paragraph, the model's input tokens and which
+tokens each word is spoken in. The phone runs the model, plays the audio, and times each word from
+the duration frames the model returns, so it highlights words exactly as the web reader does. The
+server makes no audio, and the article text goes nowhere but the reader's own instance. The app
+removes ONNX Runtime's telemetry, which would otherwise report to Microsoft.
+
 ### Checks and identity
 
 The production start-up check rejects half-configured providers (a chosen provider missing its
@@ -244,6 +254,9 @@ Studio is available to every client over the JSON API, with the same plan and cr
   overview's `content.segments` are the turns to voice), and `GET /api/ai/artifacts/:id/media`
   serves an illustration.
 - The voice model files are static: `/tts/paradee-8m-v1.3/config.json` and `…/paradee_int8.onnx`.
+- `GET /api/entries/:id/speech?voice=af_heart&from=0&count=4`: speech plans for apps that run
+  the voice themselves (see [API](API.md#get-apientriesidspeech)). Free with the plans that
+  include the natural voice.
 
 ## Testing
 
@@ -258,6 +271,13 @@ Studio is available to every client over the JSON API, with the same plan and cr
   and subscription changes.
 - `lib/ondevice-tts/*.test.ts` covers text normalization, chunking, phonemes, word alignment,
   and synthesizes speech with the real model on ONNX Runtime in Node.
+- `lib/ondevice-tts/speech-plan.test.ts` checks that a speech plan gives the model the browser's
+  inputs and times every word the same way, for American and British voices.
+- The Android app's unit tests (`apps/android/app/src/test/.../speech/`) check its word timing
+  against `resources/speech/fixture.json` (written by `npm run tts:android-fixture -w @wallaby/web`
+  from the server's plan and the browser's model run), and run the real model on the JVM build of
+  ONNX Runtime; `VoiceModelTest` runs it on a device or emulator
+  (`./gradlew :app:connectedDebugAndroidTest`).
 - `e2e/studio.spec.ts` checks the plans page, the assistant panel without providers, browser
   read-along, starting a notebook from the reader, and the natural voice in Chromium: the real
   model loads from Wallaby, speaks, highlights each word, moves to the next paragraph, and no
@@ -266,6 +286,5 @@ Studio is available to every client over the JSON API, with the same plan and cr
 ## Later
 
 - Native document citations with exact quotes, where the provider accepts text documents.
-- Studio and listening in the Android app over the API above (the on-device voice would use
-  ONNX Runtime for Android with the same model).
+- Studio documents and audio overviews in the Android app over the API above.
 - A dictionary-based phonemizer, to drop the GPL eSpeak-NG dependency.

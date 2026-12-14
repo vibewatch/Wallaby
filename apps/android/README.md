@@ -15,6 +15,11 @@ server of its own.
 - Star, archive, share, open the original, and delete from the reader
 - **Share → Save to Wallaby** from any app saves the first web link in what was
   shared, shows the saved article, and offers **Read now**
+- **Listen** reads the article aloud with Wallaby's natural voice, made on the
+  phone: the sentence being read shows under the article with the spoken word
+  highlighted, with paragraph skipping, four voices (US and UK English), and
+  speeds from 0.8× to 2×. It comes with the Wallaby plans that include the
+  natural voice, and speaks English.
 - Light and dark themes that follow the system
 
 ## Connect
@@ -49,6 +54,21 @@ disconnects the app the next time it reaches the instance.
   Security Policy that loads only images and media. Links open in the browser,
   not inside the reader.
 
+## Natural voice
+
+Listening runs Paradee-8M v1.3 (Apache-2.0), the model the web reader uses, with
+ONNX Runtime for Android. The model ships inside the app. Turning text into
+phonemes needs eSpeak-NG, which the app does not include, so for each paragraph
+the app asks your instance for a speech plan (`GET /api/entries/:id/speech`):
+the model's input tokens and which of them each word is spoken in. The phone
+makes the audio and times each word from the model's per-token durations, so
+words light up exactly where the web reader lights them. The article text goes
+only to your instance, which already has it.
+
+ONNX Runtime for Android includes a telemetry client that reports to Microsoft.
+The app removes it from its manifest and turns telemetry off, so it still
+contacts nothing but your instance.
+
 ## Build
 
 Requires JDK 17 and the Android SDK with platform `android-37.1`
@@ -60,6 +80,16 @@ cd apps/android   # or, from the repository root: npm run android:build
 ./gradlew :app:testDebugUnitTest :app:lintDebug   # unit tests and lint
 ./gradlew :app:assembleDebug                      # app/build/outputs/apk/debug/app-debug.apk
 ```
+
+The build fetches the voice model (8.5 MB) from Hugging Face, pinned to one
+revision and checked by SHA-256, or takes it from `apps/web/public/tts/` when the
+web app has fetched it; set `WALLABY_TTS_MODEL_BASE_URL` to use a mirror. Unit
+tests run the real model on the JVM build of ONNX Runtime; run it on a device or
+emulator with `./gradlew :app:connectedDebugAndroidTest`.
+
+The app is built for 64-bit Arm phones and x86_64 emulators: ONNX Runtime's
+native library is 36–45 MB per CPU type, so 32-bit builds are left out. The
+minified release APK is about 40 MB.
 
 Install the debug build with `adb install app/build/outputs/apk/debug/app-debug.apk`.
 CI builds the same APK on every push and uploads it as the

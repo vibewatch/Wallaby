@@ -126,7 +126,42 @@ A rule tags matching entries automatically when they are saved or imported, for 
 
 ## Studio
 
-Summaries, questions, Studio documents, audio overview scripts, and illustrations are under `/api/ai/*` and `/api/entries/:id/summary`, with the reader's plan and credits applied. A feature outside the reader's plan answers `402` with `plan_required`, spent credits `402` with `credits_exhausted`, and a provider that is not set up `503`. Listening needs no API: clients voice articles and audio overview scripts on the device. See [Wallaby Studio](AI_STUDIO.md#api).
+Summaries, questions, Studio documents, audio overview scripts, and illustrations are under `/api/ai/*` and `/api/entries/:id/summary`, with the reader's plan and credits applied. A feature outside the reader's plan answers `402` with `plan_required`, spent credits `402` with `credits_exhausted`, and a provider that is not set up `503`. Clients voice articles and audio overview scripts on the device. See [Wallaby Studio](AI_STUDIO.md#api).
+
+### `GET /api/entries/:id/speech`
+
+For apps that run the natural voice (Paradee-8M) on the device but cannot phonemize text, such as
+the Android app: how to speak the entry's paragraphs, without the audio. Query: `voice` (`af_heart`,
+`am_puck`, `bf_isabella`, or `bm_fable`; others fall back to `af_heart`), `from` (first paragraph,
+default 0), and `count` (1–20, default 4). Paragraphs are the article's readable blocks in the order
+the web reader reads them.
+
+```json
+{
+  "entryId": "…",
+  "model": "paradee-8m-v1.3",
+  "voice": { "id": "af_heart", "index": 0 },
+  "sampleRate": 24000,
+  "paragraphCount": 12,
+  "from": 0,
+  "paragraphs": [{
+    "index": 0,
+    "text": "Tides rise twice a day.",
+    "chunks": [{ "start": 0, "end": 23, "inputs": [[0, 62, 156, "…", 4, 0]], "aligned": true,
+                 "words": [[0, 5, 1, 4, -1], "…"], "edges": [1, 19] }]
+  }]
+}
+```
+
+Each chunk is a sentence of at most 200 characters. Run the model once per row of `inputs`
+(`input_ids`, with `voice` and `speed` inputs) and join the audio. Token indices count across the
+rows. Each word is `[start, end, first, last, punct]`: its UTF-16 offsets in the paragraph, the
+first and last token it is spoken in (-1 when unvoiced), and the punctuation token that times an
+unvoiced word (-1 for none). Word times come from the model's per-token duration frames
+(`/Clip_output_0`); `edges` are the first and last phoneme tokens. When `aligned` is false, time
+the words in proportion to their length. Plans are valid only for the named `model`. A plan
+without the natural voice answers `402` with `plan_required`; an entry in a language other than
+English, `422` with `unsupported_language`.
 
 ## Health
 

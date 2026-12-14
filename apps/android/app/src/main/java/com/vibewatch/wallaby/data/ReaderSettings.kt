@@ -24,3 +24,15 @@ class ReaderSettings(context: Context) {
         preferences.edit { putInt("fontSize", style.fontSize).putBoolean("serif", style.serif).putFloat("lineHeight", style.lineHeight) }
     }
 }
+
+/** The natural voice and speed last chosen for listening, kept on the phone. */
+class ListenSettings(context: Context) {
+    private val preferences = context.getSharedPreferences("listen", Context.MODE_PRIVATE)
+
+    val voice: String? get() = preferences.getString("voice", null)
+    val speed: Float get() = preferences.getFloat("speed", 1f)
+
+    fun save(voice: String, speed: Float) {
+        preferences.edit { putString("voice", voice).putFloat("speed", speed) }
+    }
+}

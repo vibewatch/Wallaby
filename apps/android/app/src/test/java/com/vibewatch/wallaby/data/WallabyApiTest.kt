@@ -79,4 +79,22 @@ class WallabyApiTest {
         val offline = WallabyApi(Connection("https://wallaby.example.com", "t")) { _, _, _, _ -> throw java.net.UnknownHostException("wallaby.example.com") }
         try { offline.verify(); fail("expected a failure") } catch (error: WallabyException) { assertTrue(error.message!!.contains("Could not reach")) }
     }
+
+    @Test fun `asks for a page of the speech plan`() = runTest {
+        val requests = mutableListOf<Request>()
+        val page = api(200, """{"model":"paradee-8m-v1.3","voice":{"id":"bm_fable","index":3},"sampleRate":24000,"paragraphCount":1,"from":0,"paragraphs":[]}""", requests)
+            .speech("e 1", "bm_fable", from = 4)
+        assertEquals("https://wallaby.example.com/api/entries/e%201/speech?voice=bm_fable&from=4&count=4", requests.single().url)
+        assertEquals("bm_fable", page.voice.id)
+    }
+
+    @Test fun `keeps the error code of a refused speech plan`() = runTest {
+        try {
+            api(402, """{"error":{"code":"plan_required","message":"Natural voice come with Wallaby Plus."}}""").speech("e1", "af_heart", 0)
+            fail("Expected a failure")
+        } catch (error: WallabyException) {
+            assertEquals("plan_required", error.code)
+            assertEquals(402, error.status)
+        }
+    }
 }

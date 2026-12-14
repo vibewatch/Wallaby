@@ -5,8 +5,9 @@ import type { AiFeature } from "@/lib/billing/plans";
 import { textConfigured } from "@/lib/ai/llm";
 import { imageSettings } from "@/lib/ai/images";
 
-/** The on-device voice model, put in public/ by scripts/fetch-tts-assets.mjs at build time. */
-const voiceModel = path.join(process.cwd(), "public", "tts", "paradee-8m-v1.3", "paradee_int8.onnx");
+/** The on-device voice model and its config, put in public/ by scripts/fetch-tts-assets.mjs at build time. */
+export const onDeviceVoiceDirectory = path.join(process.cwd(), "public", "tts", "paradee-8m-v1.3");
+const voiceModel = path.join(onDeviceVoiceDirectory, "paradee_int8.onnx");
 let voiceInstalled: boolean | null = null;
 
 /** For tests, which run outside the app directory: pretend the model is (or is not) installed. */

@@ -27,6 +27,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.Share
@@ -79,9 +80,14 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.net.toUri
 import com.vibewatch.wallaby.data.Entry
+import com.vibewatch.wallaby.data.ListenSettings
 import com.vibewatch.wallaby.data.ReaderSettings
 import com.vibewatch.wallaby.data.ReaderStyle
 import com.vibewatch.wallaby.data.WallabyApi
+import com.vibewatch.wallaby.speech.AudioTrackPlayer
+import com.vibewatch.wallaby.speech.NarrationVoice
+import com.vibewatch.wallaby.speech.Narrator
+import com.vibewatch.wallaby.speech.VoiceModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -112,6 +118,19 @@ fun ReaderScreen(
     var progress by remember { mutableDoubleStateOf(0.0) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    var listening by remember { mutableStateOf(false) }
+    val listenSettings = remember { ListenSettings(context) }
+    val narrator = remember(entryId) {
+        Narrator(
+            scope,
+            plans = { voice, from -> api.speech(entryId, voice, from) },
+            model = { VoiceModel.get(context) },
+            player = AudioTrackPlayer(),
+            voice = NarrationVoice.of(listenSettings.voice),
+            speed = listenSettings.speed,
+        )
+    }
+    DisposableEffect(narrator) { onDispose { narrator.release() } }
 
     BackHandler(onBack = onBack)
     LaunchedEffect(entryId) {
@@ -153,6 +172,7 @@ fun ReaderScreen(
                     navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") } },
                     actions = {
                         val current = entry ?: return@TopAppBar
+                        if (!listening) IconButton(onClick = { listening = true; narrator.start(0) }) { Icon(Icons.Rounded.Headphones, "Listen") }
                         IconButton(onClick = { typography = true }) { Icon(Icons.Rounded.TextFields, "Text settings") }
                         IconButton(onClick = { share(context, current) }) { Icon(Icons.Rounded.Share, "Share") }
                         Box {
@@ -191,7 +211,19 @@ fun ReaderScreen(
                         val resumeAt = remember { progress }
                         ArticleView(current, api, dark, style, initialProgress = resumeAt) { progress = it }
                     }
-                    ActionPill(
+                    if (listening) {
+                        val state = narrator.state
+                        ListenPanel(
+                            state = state,
+                            onToggle = narrator::toggle,
+                            onPrevious = narrator::previous,
+                            onNext = narrator::next,
+                            onVoice = { narrator.setVoice(it); listenSettings.save(it.id, narrator.state.speed) },
+                            onSpeed = { narrator.setSpeed(it); listenSettings.save(narrator.state.voice.id, it) },
+                            onClose = { narrator.stop(); listening = false },
+                            modifier = Modifier.align(Alignment.BottomCenter),
+                        )
+                    } else ActionPill(
                         entry = current,
                         finished = progress > 0.92,
                         onStar = { change({ api.update(current.id, starred = !current.starred) }, if (current.starred) "Removed from favorites" else "Added to favorites") },

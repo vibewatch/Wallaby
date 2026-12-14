@@ -15,14 +15,20 @@ import {
   createSerializedOrtSession,
   fetchCachedBytes,
   ONDEVICE_TTS_ASSET_PATHS,
-  phonemizeParadeeEnglish,
   runSerializedOrtSession,
 } from "./paradee-g2p";
+import {
+  filterToVocab,
+  PARADEE_MAX_PHONEMES,
+  phonemizeParadeeEnglish,
+  splitPhonemeStringIntoRuns,
+} from "./paradee-phonemes";
+
+export { PARADEE_MAX_PHONEMES };
 import type { ModelLoadProgress, RuntimeDevice } from "./types";
 import { DEFAULT_PARADEE_VOICE, isParadeeEnglishVoice } from "./voices";
 
 export const PARADEE_SAMPLE_RATE = 24000;
-export const PARADEE_MAX_PHONEMES = 510;
 export const PARADEE_DURATIONS_TENSOR = "/Clip_output_0";
 
 interface ParadeeConfigJson {
@@ -473,26 +479,6 @@ export function patchOnnxGraphOutput(
   throw new Error("No GraphProto (field 7) found in ONNX model bytes");
 }
 
-function splitPhonemeStringIntoRuns(
-  vocabFilteredPhonemes: string,
-  maxLen = PARADEE_MAX_PHONEMES,
-): string[] {
-  const runs: string[] = [];
-  let remaining = vocabFilteredPhonemes.trim();
-  while (remaining.length > maxLen) {
-    let cut = remaining.lastIndexOf(" ", maxLen);
-    if (cut <= 0) cut = maxLen;
-    const head = remaining.slice(0, cut).trim();
-    if (head) runs.push(head);
-    remaining = remaining.slice(cut).trimStart();
-  }
-  if (remaining) {
-    runs.push(remaining);
-  }
-  return runs;
-}
-
-
 function concatFloat32(parts: readonly Float32Array[]): Float32Array {
   const total = parts.reduce((acc, part) => acc + part.length, 0);
   const merged = new Float32Array(total);
@@ -585,16 +571,6 @@ export class ParadeeTTS {
     return new ParadeeTTS(config, session, "wasm", patchedModelBytes);
   }
 
-  private filterToVocab(phonemes: string): string {
-    const kept: string[] = [];
-    for (const ch of Array.from(phonemes)) {
-      if (Object.prototype.hasOwnProperty.call(this.vocab, ch)) {
-        kept.push(ch);
-      }
-    }
-    return kept.join("");
-  }
-
   private async runPhonemeSlice(
     vocabPhonemes: string,
     voiceIndex: number,
@@ -652,7 +628,7 @@ export class ParadeeTTS {
     const british = resolvedVoice.startsWith("b");
 
     const rawPhonemes = await phonemizeParadeeEnglish(text, british);
-    const runs = splitPhonemeStringIntoRuns(this.filterToVocab(rawPhonemes), PARADEE_MAX_PHONEMES);
+    const runs = splitPhonemeStringIntoRuns(filterToVocab(rawPhonemes, this.vocab), PARADEE_MAX_PHONEMES);
     if (runs.length === 0) {
       return { samples: new Float32Array(0), sampleRate: this.sampleRate };
     }

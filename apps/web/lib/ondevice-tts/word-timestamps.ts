@@ -14,6 +14,9 @@ import type {
 } from "./types";
 import { normalizeText } from "./text-normalize";
 
+/** Sentence chunk ceiling for one synthesis call; keeps each well under 510 phonemes. */
+export const MAX_SPEECH_CHUNK_CHARS = 200;
+
 const ABBREVIATIONS = new Set([
   "mr",
   "mrs",
@@ -728,92 +731,33 @@ function expandSourceWordsForDurations(wordSegs: readonly TextSegment[]): string
 }
 
 /**
- * Computes exact word-level timestamps directly from native per-token `durations` output tensors
- * (`Kokoro-82M-v1.0-ONNX-timestamped` `durations` or `Paradee-8M-v1.3` `/Clip_output_0`) and
- * decoded IPA/punctuation `tokens`.
- *
- * Each integer frame in `roundHalfToEven(durations[i])` spans 600 waveform samples (25ms at 24 kHz)
- * across all speeds, including BOS/EOS leading/trailing silence (`tokens[0] === "$"`, `tokens[N-1] === "$"`),
- * punctuation pauses, and individual phoneme durations. When `options.wordTokenSpans` is supplied
- * (from per-word G2P such as Paradee's Hindi/French/Spanish G2P), each word reads its exact
- * `[firstTokenIndex, lastTokenIndex]` token range directly; otherwise source words are aligned
- * monotonically to spoken phoneme tokens via phonetic-feature dynamic programming.
+ * Which tokens each word of a chunk was spoken in. It depends only on the text and the
+ * phoneme tokens, not on the audio, so a server can work it out for a device that runs the
+ * model itself (see `lib/ondevice-tts/speech-plan.ts`).
  */
-export function buildDurationWordAlignmentData(
-  text: string,
-  tokens: readonly string[],
-  durations: ArrayLike<number>,
-  totalSamples: number,
-  sampleRate: number,
-  offsetSeconds = 0,
-  options: {
-    chunkCharStart?: number;
-    chunkIndex?: number;
-    startingWordIndex?: number;
-  } = {},
-): WordTimestamp[] {
-  const {
-    chunkCharStart = 0,
-    chunkIndex = 0,
-    startingWordIndex = 0,
-  } = options;
+export interface WordTokenAlignment {
+  /** The chunk's words, in order. */
+  words: TextSegment[];
+  /** First and last token index of each word's phonemes, or -1 when nothing was voiced. */
+  first: number[];
+  last: number[];
+  /** For a word with no phonemes, the punctuation token it is timed from, or -1. */
+  punct: number[];
+  /** Token indices of the first and last phoneme, the bounds for words timed by neither. */
+  edges: [number, number];
+}
 
-  if (!text) return [];
-
-  const fallback = (): WordTimestamp[] =>
-    buildWordAlignmentData(
-      text,
-      sampleRate > 0 ? totalSamples / sampleRate : 0,
-      offsetSeconds,
-      { chunkCharStart, chunkIndex, startingWordIndex },
-    );
-
-  if (
-    sampleRate <= 0 ||
-    totalSamples <= 0 ||
-    tokens.length < 2 ||
-    durations.length !== tokens.length
-  ) {
-    return fallback();
-  }
-
+/**
+ * Aligns source words monotonically to spoken phoneme `tokens` with phonetic-feature dynamic
+ * programming. Returns null when the tokens cannot be aligned (callers fall back to
+ * character-proportional timing) and no words for a chunk without any.
+ */
+export function alignWordsToTokens(text: string, tokens: readonly string[]): WordTokenAlignment | null {
   const { segments } = segmentTextIntoWords(text);
   const wordSegs = segments.filter((seg) => seg.type === "word");
-  if (wordSegs.length === 0) return [];
-
   const tokenCount = tokens.length;
-  const roundedUnits = new Float64Array(tokenCount);
-  let sumRounded = 0;
-  for (let i = 0; i < tokenCount; i++) {
-    const v = Math.max(0, roundHalfToEven(Number(durations[i]) || 0));
-    roundedUnits[i] = v;
-    sumRounded += v;
-  }
-
-  let units = roundedUnits;
-  let totalUnits = sumRounded;
-  if (totalUnits <= 0) {
-    const rawUnits = new Float64Array(tokenCount);
-    let sumRaw = 0;
-    for (let i = 0; i < tokenCount; i++) {
-      const v = Math.max(0, Number(durations[i]) || 0);
-      rawUnits[i] = v;
-      sumRaw += v;
-    }
-    if (sumRaw <= 0) return fallback();
-    units = rawUnits;
-    totalUnits = sumRaw;
-  }
-
-  const chunkDurationSec = totalSamples / sampleRate;
-  const secPerUnit = chunkDurationSec / totalUnits;
-  const tokStartSec = new Float64Array(tokenCount);
-  const tokEndSec = new Float64Array(tokenCount);
-  let accSec = 0;
-  for (let i = 0; i < tokenCount; i++) {
-    tokStartSec[i] = accSec;
-    accSec += units[i] * secPerUnit;
-    tokEndSec[i] = accSec;
+  if (wordSegs.length === 0) {
+    return { words: [], first: [], last: [], punct: [], edges: [0, Math.max(0, tokenCount - 1)] };
   }
 
   const startTokIdx = tokens[0] === "$" ? 1 : 0;
@@ -855,206 +799,317 @@ export function buildDurationWordAlignmentData(
     });
   }
 
-  const wordFirstTokIdx = new Int32Array(wordSegs.length).fill(-1);
-  const wordLastTokIdx = new Int32Array(wordSegs.length).fill(-1);
+  if (phonToks.length === 0) return null;
 
-  {
-    if (phonToks.length === 0) {
-      return fallback();
-    }
+  const wordFirstTokIdx = new Array<number>(wordSegs.length).fill(-1);
+  const wordLastTokIdx = new Array<number>(wordSegs.length).fill(-1);
 
-    interface AlignmentSubUnit {
-      wordIdx: number;
-      classes: PhoneticFeatureClass[];
-      hasPunctAfter: boolean;
-      isSilentPunct: boolean;
-    }
+  interface AlignmentSubUnit {
+    wordIdx: number;
+    classes: PhoneticFeatureClass[];
+    hasPunctAfter: boolean;
+    isSilentPunct: boolean;
+  }
 
-    const expandedPerWord = expandSourceWordsForDurations(wordSegs);
-    const subUnits: AlignmentSubUnit[] = [];
-    expandedPerWord.forEach((subs, wordIdx) => {
-      const rawWord = wordSegs[wordIdx].text;
-      const trailingSlice = rawWord.slice(-2);
-      subs.forEach((sw, subIdx) => {
-        const isSilentPunct =
-          !/[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(sw);
-        const hasPunctAfter =
-          subIdx === subs.length - 1 && /[,.;:!?¡¿—…।॥]/.test(trailingSlice);
-        subUnits.push({
-          wordIdx,
-          classes: wordToPhoneticClasses(sw),
-          hasPunctAfter,
-          isSilentPunct,
-        });
+  const expandedPerWord = expandSourceWordsForDurations(wordSegs);
+  const subUnits: AlignmentSubUnit[] = [];
+  expandedPerWord.forEach((subs, wordIdx) => {
+    const rawWord = wordSegs[wordIdx].text;
+    const trailingSlice = rawWord.slice(-2);
+    subs.forEach((sw, subIdx) => {
+      const isSilentPunct =
+        !/[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(sw);
+      const hasPunctAfter =
+        subIdx === subs.length - 1 && /[,.;:!?¡¿—…।॥]/.test(trailingSlice);
+      subUnits.push({
+        wordIdx,
+        classes: wordToPhoneticClasses(sw),
+        hasPunctAfter,
+        isSilentPunct,
       });
     });
+  });
 
-    const U = subUnits.length;
-    const P = phonToks.length;
-    const INF = 1e12;
-    const dp = Array.from({ length: U + 1 }, () =>
-      new Float64Array(P + 1).fill(INF),
-    );
-    const parent = Array.from({ length: U + 1 }, () =>
-      new Int32Array(P + 1).fill(-1),
-    );
-    dp[0][0] = 0;
+  const U = subUnits.length;
+  const P = phonToks.length;
+  const INF = 1e12;
+  const dp = Array.from({ length: U + 1 }, () =>
+    new Float64Array(P + 1).fill(INF),
+  );
+  const parent = Array.from({ length: U + 1 }, () =>
+    new Int32Array(P + 1).fill(-1),
+  );
+  dp[0][0] = 0;
 
-    const strideLimit = Math.max(40, Math.ceil((P / Math.max(1, U)) * 4));
+  const strideLimit = Math.max(40, Math.ceil((P / Math.max(1, U)) * 4));
 
-    for (let u = 0; u < U; u++) {
-      const unit = subUnits[u];
-      const skipCost = unit.isSilentPunct ? 0.5 : 30.0;
+  for (let u = 0; u < U; u++) {
+    const unit = subUnits[u];
+    const skipCost = unit.isSilentPunct ? 0.5 : 30.0;
 
-      for (let p = 0; p <= P; p++) {
-        const baseCost = dp[u][p];
-        if (baseCost >= INF / 2) continue;
+    for (let p = 0; p <= P; p++) {
+      const baseCost = dp[u][p];
+      if (baseCost >= INF / 2) continue;
 
-        if (baseCost + skipCost < dp[u + 1][p]) {
-          dp[u + 1][p] = baseCost + skipCost;
-          parent[u + 1][p] = p;
-        }
-
-        if (p >= P) continue;
-
-        const boundaryCost = u > 0 ? (phonToks[p].hadSep ? 0 : 3.2) : 0;
-        const maxQ = u === U - 1 ? P : Math.min(P, p + strideLimit);
-        const observedClasses: PhoneticFeatureClass[] = [];
-        let internalSeparators = 0;
-
-        for (let q = p + 1; q <= maxQ; q++) {
-          const pt = phonToks[q - 1];
-          if (q > p + 1) {
-            if (pt.hadSep) internalSeparators += 1;
-            if (pt.hadClausePunct) internalSeparators += 3;
-          }
-          if (pt.cls && observedClasses.at(-1) !== pt.cls) {
-            observedClasses.push(pt.cls);
-          }
-
-          let punctMismatchCost = 0;
-          if (q < P) {
-            const nextHasPunct = phonToks[q].hadClausePunct;
-            if (unit.hasPunctAfter !== nextHasPunct) {
-              punctMismatchCost = 2.5;
-            }
-          }
-
-          const internalCost = internalSeparators * 6.0;
-          const dist = phoneticFeatureDistance(unit.classes, observedClasses);
-          const candidateCost =
-            baseCost + boundaryCost + internalCost + punctMismatchCost + dist;
-
-          if (candidateCost < dp[u + 1][q]) {
-            dp[u + 1][q] = candidateCost;
-            parent[u + 1][q] = p;
-          }
-        }
+      if (baseCost + skipCost < dp[u + 1][p]) {
+        dp[u + 1][p] = baseCost + skipCost;
+        parent[u + 1][p] = p;
       }
-    }
 
-    if (dp[U][P] >= INF / 2) {
-      return fallback();
-    }
+      if (p >= P) continue;
 
-    const subSpans: Array<[number, number]> = new Array(U);
-    let cursor = P;
-    for (let u = U; u >= 1; u--) {
-      const prev = parent[u][cursor];
-      const safePrev = prev >= 0 ? prev : cursor;
-      subSpans[u - 1] = [safePrev, cursor];
-      cursor = safePrev;
-    }
+      const boundaryCost = u > 0 ? (phonToks[p].hadSep ? 0 : 3.2) : 0;
+      const maxQ = u === U - 1 ? P : Math.min(P, p + strideLimit);
+      const observedClasses: PhoneticFeatureClass[] = [];
+      let internalSeparators = 0;
 
-    for (let u = 0; u < U; u++) {
-      const wIdx = subUnits[u].wordIdx;
-      const [a, b] = subSpans[u];
-      if (b > a) {
-        const firstIdx = phonToks[a].tokIdx;
-        const lastIdx = phonToks[b - 1].tokIdx;
-        if (wordFirstTokIdx[wIdx] === -1 || firstIdx < wordFirstTokIdx[wIdx]) {
-          wordFirstTokIdx[wIdx] = firstIdx;
+      for (let q = p + 1; q <= maxQ; q++) {
+        const pt = phonToks[q - 1];
+        if (q > p + 1) {
+          if (pt.hadSep) internalSeparators += 1;
+          if (pt.hadClausePunct) internalSeparators += 3;
         }
-        if (lastIdx > wordLastTokIdx[wIdx]) {
-          wordLastTokIdx[wIdx] = lastIdx;
+        if (pt.cls && observedClasses.at(-1) !== pt.cls) {
+          observedClasses.push(pt.cls);
+        }
+
+        let punctMismatchCost = 0;
+        if (q < P) {
+          const nextHasPunct = phonToks[q].hadClausePunct;
+          if (unit.hasPunctAfter !== nextHasPunct) {
+            punctMismatchCost = 2.5;
+          }
+        }
+
+        const internalCost = internalSeparators * 6.0;
+        const dist = phoneticFeatureDistance(unit.classes, observedClasses);
+        const candidateCost =
+          baseCost + boundaryCost + internalCost + punctMismatchCost + dist;
+
+        if (candidateCost < dp[u + 1][q]) {
+          dp[u + 1][q] = candidateCost;
+          parent[u + 1][q] = p;
         }
       }
     }
   }
 
-  const wordStartSec = new Float64Array(wordSegs.length);
-  const wordEndSec = new Float64Array(wordSegs.length);
+  if (dp[U][P] >= INF / 2) return null;
 
-  for (let w = 0; w < wordSegs.length; w++) {
-    if (wordFirstTokIdx[w] !== -1 && wordLastTokIdx[w] !== -1) {
-      wordStartSec[w] = tokStartSec[wordFirstTokIdx[w]];
-      wordEndSec[w] = tokEndSec[wordLastTokIdx[w]];
+  const subSpans: Array<[number, number]> = new Array(U);
+  let cursor = P;
+  for (let u = U; u >= 1; u--) {
+    const prev = parent[u][cursor];
+    const safePrev = prev >= 0 ? prev : cursor;
+    subSpans[u - 1] = [safePrev, cursor];
+    cursor = safePrev;
+  }
+
+  for (let u = 0; u < U; u++) {
+    const wIdx = subUnits[u].wordIdx;
+    const [a, b] = subSpans[u];
+    if (b > a) {
+      const firstIdx = phonToks[a].tokIdx;
+      const lastIdx = phonToks[b - 1].tokIdx;
+      if (wordFirstTokIdx[wIdx] === -1 || firstIdx < wordFirstTokIdx[wIdx]) {
+        wordFirstTokIdx[wIdx] = firstIdx;
+      }
+      if (lastIdx > wordLastTokIdx[wIdx]) {
+        wordLastTokIdx[wIdx] = lastIdx;
+      }
     }
   }
 
-  // Resolve any unvoiced / standalone-punctuation words (e.g. "—") using interstitial tokens
+  // Unvoiced / standalone-punctuation words (e.g. "—") are timed from an interstitial
+  // punctuation token when there is one.
+  const punct = new Array<number>(wordSegs.length).fill(-1);
   for (let w = 0; w < wordSegs.length; w++) {
     if (wordFirstTokIdx[w] !== -1) continue;
-
     let prevWord = w - 1;
     while (prevWord >= 0 && wordLastTokIdx[prevWord] === -1) prevWord--;
     let nextWord = w + 1;
     while (nextWord < wordSegs.length && wordFirstTokIdx[nextWord] === -1) {
       nextWord++;
     }
-
     const searchStart =
       prevWord >= 0 ? wordLastTokIdx[prevWord] + 1 : startTokIdx;
     const searchEnd =
       nextWord < wordSegs.length ? wordFirstTokIdx[nextWord] : endTokIdx;
-
-    let matchedPunctIdx = -1;
     for (let k = searchStart; k < searchEnd; k++) {
-      if (
-        TOKEN_PUNCTUATION_SYMBOLS.has(tokens[k]) &&
-        tokens[k] !== "$"
-      ) {
-        matchedPunctIdx = k;
+      if (TOKEN_PUNCTUATION_SYMBOLS.has(tokens[k]) && tokens[k] !== "$") {
+        punct[w] = k;
         break;
       }
     }
+  }
 
-    if (matchedPunctIdx !== -1) {
-      wordStartSec[w] = tokStartSec[matchedPunctIdx];
-      wordEndSec[w] = tokEndSec[matchedPunctIdx];
-    } else {
-      const fallbackLeftIdx =
-        phonToks.length > 0
-          ? phonToks[0].tokIdx
-          : Math.min(startTokIdx, tokenCount - 1);
-      const fallbackRightIdx =
-        phonToks.length > 0
-          ? phonToks[phonToks.length - 1].tokIdx
-          : Math.max(0, Math.min(endTokIdx - 1, tokenCount - 1));
-      const leftSec =
-        prevWord >= 0 ? wordEndSec[prevWord] : tokStartSec[fallbackLeftIdx];
-      const rightSec =
-        nextWord < wordSegs.length
-          ? wordStartSec[nextWord]
-          : tokEndSec[fallbackRightIdx];
-      const midSec = (leftSec + rightSec) * 0.5;
-      wordStartSec[w] = midSec;
-      wordEndSec[w] = midSec;
+  return {
+    words: wordSegs,
+    first: wordFirstTokIdx,
+    last: wordLastTokIdx,
+    punct,
+    edges: [phonToks[0].tokIdx, phonToks[phonToks.length - 1].tokIdx],
+  };
+}
+
+/**
+ * Word start and end times in seconds from an alignment and each token's start and end time.
+ * Words with neither phonemes nor a punctuation token sit at the midpoint between their
+ * neighbours. The Android client ports this step (`SpeechTiming.kt`); keep the two in step.
+ */
+export function timeAlignedWords(
+  alignment: WordTokenAlignment,
+  tokStartSec: ArrayLike<number>,
+  tokEndSec: ArrayLike<number>,
+): { startSec: Float64Array; endSec: Float64Array } {
+  const { first, last, punct, edges } = alignment;
+  const count = first.length;
+  const startSec = new Float64Array(count);
+  const endSec = new Float64Array(count);
+
+  for (let w = 0; w < count; w++) {
+    if (first[w] !== -1 && last[w] !== -1) {
+      startSec[w] = tokStartSec[first[w]];
+      endSec[w] = tokEndSec[last[w]];
     }
   }
+
+  for (let w = 0; w < count; w++) {
+    if (first[w] !== -1) continue;
+    if (punct[w] !== -1) {
+      startSec[w] = tokStartSec[punct[w]];
+      endSec[w] = tokEndSec[punct[w]];
+      continue;
+    }
+    let prevWord = w - 1;
+    while (prevWord >= 0 && last[prevWord] === -1) prevWord--;
+    let nextWord = w + 1;
+    while (nextWord < count && first[nextWord] === -1) nextWord++;
+    const leftSec = prevWord >= 0 ? endSec[prevWord] : tokStartSec[edges[0]];
+    const rightSec = nextWord < count ? startSec[nextWord] : tokEndSec[edges[1]];
+    const midSec = (leftSec + rightSec) * 0.5;
+    startSec[w] = midSec;
+    endSec[w] = midSec;
+  }
+
+  return { startSec, endSec };
+}
+
+/**
+ * Each token's start and end in seconds within a chunk of `totalSamples`: per-token duration
+ * frames rounded half to even, scaled so they fill the chunk. Raw frames are used when every
+ * one rounds to zero; null when there are none at all.
+ */
+export function tokenTimes(
+  durations: ArrayLike<number>,
+  totalSamples: number,
+  sampleRate: number,
+): { start: Float64Array; end: Float64Array } | null {
+  const tokenCount = durations.length;
+  const roundedUnits = new Float64Array(tokenCount);
+  let sumRounded = 0;
+  for (let i = 0; i < tokenCount; i++) {
+    const v = Math.max(0, roundHalfToEven(Number(durations[i]) || 0));
+    roundedUnits[i] = v;
+    sumRounded += v;
+  }
+
+  let units = roundedUnits;
+  let totalUnits = sumRounded;
+  if (totalUnits <= 0) {
+    const rawUnits = new Float64Array(tokenCount);
+    let sumRaw = 0;
+    for (let i = 0; i < tokenCount; i++) {
+      const v = Math.max(0, Number(durations[i]) || 0);
+      rawUnits[i] = v;
+      sumRaw += v;
+    }
+    if (sumRaw <= 0) return null;
+    units = rawUnits;
+    totalUnits = sumRaw;
+  }
+
+  const secPerUnit = totalSamples / sampleRate / totalUnits;
+  const start = new Float64Array(tokenCount);
+  const end = new Float64Array(tokenCount);
+  let accSec = 0;
+  for (let i = 0; i < tokenCount; i++) {
+    start[i] = accSec;
+    accSec += units[i] * secPerUnit;
+    end[i] = accSec;
+  }
+  return { start, end };
+}
+
+/**
+ * Computes exact word-level timestamps directly from Paradee-8M's per-token `/Clip_output_0`
+ * duration frames and the decoded IPA/punctuation `tokens`.
+ *
+ * Each integer frame in `roundHalfToEven(durations[i])` spans 600 waveform samples (25ms at 24 kHz)
+ * across all speeds, including BOS/EOS leading/trailing silence (`tokens[0] === "$"`, `tokens[N-1] === "$"`),
+ * punctuation pauses, and individual phoneme durations. Source words are aligned monotonically
+ * to spoken phoneme tokens (`alignWordsToTokens`), then timed from the frames (`timeAlignedWords`).
+ */
+export function buildDurationWordAlignmentData(
+  text: string,
+  tokens: readonly string[],
+  durations: ArrayLike<number>,
+  totalSamples: number,
+  sampleRate: number,
+  offsetSeconds = 0,
+  options: {
+    chunkCharStart?: number;
+    chunkIndex?: number;
+    startingWordIndex?: number;
+  } = {},
+): WordTimestamp[] {
+  const {
+    chunkCharStart = 0,
+    chunkIndex = 0,
+    startingWordIndex = 0,
+  } = options;
+
+  if (!text) return [];
+
+  const fallback = (): WordTimestamp[] =>
+    buildWordAlignmentData(
+      text,
+      sampleRate > 0 ? totalSamples / sampleRate : 0,
+      offsetSeconds,
+      { chunkCharStart, chunkIndex, startingWordIndex },
+    );
+
+  if (
+    sampleRate <= 0 ||
+    totalSamples <= 0 ||
+    tokens.length < 2 ||
+    durations.length !== tokens.length
+  ) {
+    return fallback();
+  }
+
+  if (!segmentTextIntoWords(text).segments.some((seg) => seg.type === "word")) return [];
+
+  const times = tokenTimes(durations, totalSamples, sampleRate);
+  if (!times) return fallback();
+
+  const alignment = alignWordsToTokens(text, tokens);
+  if (!alignment) return fallback();
+
+  const { startSec, endSec } = timeAlignedWords(alignment, times.start, times.end);
 
   const result: WordTimestamp[] = [];
   let prevEndMs = Math.round(offsetSeconds * 1000);
 
-  for (let w = 0; w < wordSegs.length; w++) {
-    const seg = wordSegs[w];
+  for (let w = 0; w < alignment.words.length; w++) {
+    const seg = alignment.words[w];
     const startMs = Math.max(
       prevEndMs,
-      Math.round((offsetSeconds + wordStartSec[w]) * 1000),
+      Math.round((offsetSeconds + startSec[w]) * 1000),
     );
     const endMs = Math.max(
       startMs,
-      Math.round((offsetSeconds + wordEndSec[w]) * 1000),
+      Math.round((offsetSeconds + endSec[w]) * 1000),
     );
     prevEndMs = endMs;
 

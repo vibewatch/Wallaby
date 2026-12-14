@@ -1,6 +1,9 @@
-import { PrismaClient } from "@prisma/client";
-import { expect, test } from "@playwright/test";
+import { createHash, randomBytes } from "node:crypto";
 
+import { PrismaClient } from "@prisma/client";
+import { expect, request as apiRequest, test } from "@playwright/test";
+
+import { e2eBaseUrl } from "./environment";
 import { signIn } from "./helpers";
 
 // The e2e server has no AI providers configured, so these check the Studio pages and their
@@ -97,6 +100,71 @@ test("subscribers hear the natural voice on their own device, word by word", asy
   } finally {
     await prisma.subscription.deleteMany({ where: { userId: reader.id } });
     await page.evaluate(() => localStorage.removeItem("wallaby:listen")).catch(() => undefined);
+    await prisma.$disconnect();
+  }
+});
+
+test("apps that run the voice themselves get a speech plan for each paragraph", async ({ page }) => {
+  test.skip(test.info().project.name !== "desktop-chrome", "API checks need one browser profile");
+  const prisma = new PrismaClient();
+  const reader = await prisma.user.findUniqueOrThrow({ where: { username: "test-reader" } });
+  const raw = `wby_${randomBytes(24).toString("base64url")}`;
+  const token = await prisma.apiToken.create({ data: { userId: reader.id, name: `Speech ${Date.now()}`, tokenHash: createHash("sha256").update(raw).digest("hex") } });
+  const api = await apiRequest.newContext({ baseURL: e2eBaseUrl, extraHTTPHeaders: { authorization: `Bearer ${raw}` } });
+  try {
+    await signIn(page);
+    const unique = Date.now();
+    const text = "Tides rise twice a day — every 12 hours and 25 minutes.";
+    const saved = await page.request.post("/api/entries", {
+      data: { url: `https://example.com/plan-${unique}`, title: `Plan ${unique}`, content: `<article><h2>Tides</h2><p>${text}</p><ul><li>Spring tides</li></ul></article>` },
+    });
+    const { id } = await saved.json() as { id: string };
+
+    // A plan without the natural voice is told which plan has it.
+    const refused = await api.get(`/api/entries/${id}/speech`);
+    expect(refused.status()).toBe(402);
+    expect((await refused.json()).error.code).toBe("plan_required");
+
+    await prisma.subscription.upsert({ where: { userId: reader.id }, create: { userId: reader.id, plan: "plus", status: "active", source: "admin" }, update: { plan: "plus", status: "active", source: "admin" } });
+    const response = await api.get(`/api/entries/${id}/speech?voice=bm_fable&from=1&count=1`);
+    expect(response.status()).toBe(200);
+    expect(response.headers()["cache-control"]).toContain("no-store");
+    const plan = await response.json() as {
+      model: string; voice: { id: string; index: number }; sampleRate: number; paragraphCount: number; from: number;
+      paragraphs: { index: number; text: string; chunks: { start: number; end: number; inputs: number[][]; aligned: boolean; words: number[][]; edges: number[] }[] }[];
+    };
+    expect(plan).toMatchObject({ model: "paradee-8m-v1.3", voice: { id: "bm_fable", index: 3 }, sampleRate: 24_000, paragraphCount: 3, from: 1 });
+    const [paragraph] = plan.paragraphs;
+    expect(paragraph).toMatchObject({ index: 1, text });
+    const [chunk] = paragraph!.chunks;
+    // One model call: boundary tokens around the phonemes, every word matched to its tokens.
+    expect(chunk!.aligned).toBe(true);
+    expect(chunk!.inputs).toHaveLength(1);
+    expect(chunk!.inputs[0]!.at(0)).toBe(0);
+    expect(chunk!.inputs[0]!.at(-1)).toBe(0);
+    expect(chunk!.words.map(([start, end]) => text.slice(start, end))).toEqual(["Tides", "rise", "twice", "a", "day", "—", "every", "12", "hours", "and", "25", "minutes."]);
+    for (const [, , first, last] of chunk!.words.filter(([start, end]) => /\w/.test(text.slice(start, end)))) {
+      expect(first).toBeGreaterThan(0);
+      expect(last).toBeGreaterThanOrEqual(first!);
+      expect(last).toBeLessThan(chunk!.inputs[0]!.length - 1);
+    }
+
+    // Unknown voices fall back to the default; out-of-range pages are empty; bad numbers are refused.
+    expect((await (await api.get(`/api/entries/${id}/speech?voice=nobody&count=1`)).json()).voice.id).toBe("af_heart");
+    expect((await (await api.get(`/api/entries/${id}/speech?from=9`)).json()).paragraphs).toEqual([]);
+    expect((await api.get(`/api/entries/${id}/speech?count=21`)).status()).toBe(400);
+    expect((await api.get(`/api/entries/${id}/speech?from=-1`)).status()).toBe(400);
+    expect((await api.get(`/api/entries/missing-${unique}/speech`)).status()).toBe(404);
+
+    // The natural voice speaks English only.
+    await prisma.entry.update({ where: { id }, data: { language: "fr" } });
+    const french = await api.get(`/api/entries/${id}/speech`);
+    expect(french.status()).toBe(422);
+    expect((await french.json()).error.code).toBe("unsupported_language");
+  } finally {
+    await api.dispose();
+    await prisma.apiToken.delete({ where: { id: token.id } });
+    await prisma.subscription.deleteMany({ where: { userId: reader.id } });
     await prisma.$disconnect();
   }
 });
