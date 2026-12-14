@@ -9,6 +9,7 @@ import { blockText, rangeForTextOffsets, readableBlocks } from "@/lib/ai/blocks"
 import { isOnDeviceTtsSupported } from "@/lib/ondevice-tts/client";
 import { SpeechQueue, type RenderedSpeech } from "@/lib/ondevice-tts/queue";
 import { DEFAULT_PARADEE_VOICE, PARADEE_ENGLISH_VOICES, PARADEE_VOICE_LABELS, isParadeeEnglishVoice } from "@/lib/ondevice-tts/voices";
+import { useListenMetrics } from "@/components/studio/use-listen-metrics";
 
 type Mode = "browser" | "natural";
 type Preference = { mode: Mode; voice: string; speed: number };
@@ -67,7 +68,7 @@ export function naturalVoiceSpeaks(language: string | null): boolean {
  * paragraph being read is highlighted and kept in view, the natural voice also marks each word as
  * it is spoken, and clicking a paragraph jumps there.
  */
-export function ListenBar({ language, naturalAccess }: { language: string | null; naturalAccess: FeatureAccess }) {
+export function ListenBar({ entryId, language, naturalAccess }: { entryId: string; language: string | null; naturalAccess: FeatureAccess }) {
   const [active, setActive] = useState(false);
   const [mode, setMode] = useState<Mode>("browser");
   const [playing, setPlaying] = useState(false);
@@ -80,11 +81,15 @@ export function ListenBar({ language, naturalAccess }: { language: string | null
   const [loading, setLoading] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [supported, setSupported] = useState(true);
+  /** What screen readers hear: state changes only (started, paused, finished), never each word or paragraph. */
+  const [announcement, setAnnouncement] = useState("");
   const audioRef = useRef<HTMLAudioElement>(null);
   const blocksRef = useRef<Element[]>([]);
   const sessionRef = useRef(0);
   const queueRef = useRef<SpeechQueue | null>(null);
   const spokenRef = useRef<{ index: number; speech: RenderedSpeech } | null>(null);
+  // The natural voice pauses its audio element without leaving the playing state.
+  const { completed } = useListenMetrics(entryId, playing, () => Boolean(spokenRef.current && audioRef.current?.paused));
 
   const speaksLanguage = naturalVoiceSpeaks(language);
   const naturalBlocked = !naturalAccess.available || !naturalAccess.included || !speaksLanguage || !supported;
@@ -157,7 +162,7 @@ export function ListenBar({ language, naturalAccess }: { language: string | null
     const blocks = blocksRef.current;
     const speakBlock = (position: number) => {
       if (session !== sessionRef.current) return;
-      if (position >= blocks.length) { setPlaying(false); clearHighlight(); return; }
+      if (position >= blocks.length) { setPlaying(false); clearHighlight(); setAnnouncement("Finished reading the article."); completed(); return; }
       setCurrent(position);
       highlight(position);
       const parts = utterancesFor(blockText(blocks[position]));
@@ -170,14 +175,14 @@ export function ListenBar({ language, naturalAccess }: { language: string | null
         if (language) utterance.lang = language;
         utterance.rate = speed;
         utterance.onend = () => speakPart(part + 1);
-        utterance.onerror = (event) => { if (event.error !== "interrupted" && event.error !== "canceled") { setError("Your browser stopped reading."); setPlaying(false); } };
+        utterance.onerror = (event) => { if (event.error !== "interrupted" && event.error !== "canceled") { setError("Your browser stopped reading."); setAnnouncement(""); setPlaying(false); } };
         window.speechSynthesis.speak(utterance);
       };
       speakPart(0);
     };
     setPlaying(true);
     speakBlock(index);
-  }, [clearHighlight, highlight, language, speed, stopAll, voiceName, voices]);
+  }, [clearHighlight, completed, highlight, language, speed, stopAll, voiceName, voices]);
 
   const resetQueue = useCallback(() => {
     queueRef.current?.dispose();
@@ -189,6 +194,7 @@ export function ListenBar({ language, naturalAccess }: { language: string | null
     const session = sessionRef.current;
     const audio = audioRef.current;
     if (!audio) return;
+    if (!queueRef.current) setAnnouncement("Preparing the natural voice. Reading starts when it is ready.");
     queueRef.current ??= new SpeechQueue(blocksRef.current.map((block) => ({ text: blockText(block), voice })), (percent) => setLoading(percent));
     const queue = queueRef.current;
     setPlaying(true);
@@ -227,7 +233,9 @@ export function ListenBar({ language, naturalAccess }: { language: string | null
     }
     setPlaying(false);
     clearHighlight();
-  }, [clearHighlight, highlight, naturalVoice, speed, stopAll]);
+    setAnnouncement("Finished reading the article.");
+    completed();
+  }, [clearHighlight, completed, highlight, naturalVoice, speed, stopAll]);
 
   const jump = useCallback((index: number) => {
     const target = Math.max(0, Math.min(index, blocksRef.current.length - 1));
@@ -265,8 +273,8 @@ export function ListenBar({ language, naturalAccess }: { language: string | null
     if (!blocksRef.current.length) { setError("There is nothing to read aloud here."); return; }
     // Wait a frame so the bar (and its <audio>) is mounted.
     requestAnimationFrame(() => {
-      if (mode === "natural" && !naturalBlocked) void speakNaturalFrom(current);
-      else if ("speechSynthesis" in window) { setMode("browser"); speakBrowserFrom(current); }
+      if (mode === "natural" && !naturalBlocked) { setAnnouncement("Reading aloud with the natural voice."); void speakNaturalFrom(current); }
+      else if ("speechSynthesis" in window) { setMode("browser"); setAnnouncement("Reading aloud with the browser voice."); speakBrowserFrom(current); }
       else setError("Your browser cannot read aloud.");
     });
   }
@@ -274,10 +282,12 @@ export function ListenBar({ language, naturalAccess }: { language: string | null
   function toggle() {
     const audio = audioRef.current;
     if (mode === "natural" && audio && spokenRef.current) {
+      setAnnouncement(audio.paused ? "Reading resumed." : "Reading paused.");
       if (audio.paused) void audio.play(); else audio.pause();
       return;
     }
-    if (playing) { stopAll(); setPlaying(false); setLoading(null); return; }
+    if (playing) { stopAll(); setPlaying(false); setLoading(null); setAnnouncement("Reading paused."); return; }
+    setAnnouncement("Reading resumed.");
     if (mode === "natural") void speakNaturalFrom(current);
     else speakBrowserFrom(current);
   }
@@ -289,6 +299,7 @@ export function ListenBar({ language, naturalAccess }: { language: string | null
     setLoading(null);
     setActive(false);
     clearHighlight();
+    setAnnouncement("Stopped reading aloud.");
   }
 
   function switchMode(next: Mode) {
@@ -299,6 +310,7 @@ export function ListenBar({ language, naturalAccess }: { language: string | null
     setLoading(null);
     setMode(next);
     setError(null);
+    setAnnouncement(next === "natural" ? "Switched to the natural voice." : "Switched to the browser voice.");
     remember({ mode: next });
     if (!wasPlaying) return;
     if (next === "natural") void speakNaturalFrom(current);
@@ -340,8 +352,10 @@ export function ListenBar({ language, naturalAccess }: { language: string | null
     if (spoken) void speakNaturalFrom(spoken.index + 1);
   }
 
+  // One polite status region, mounted whether or not the bar is open, so every change is heard.
+  const announcer = <span className="visually-hidden" role="status" aria-live="polite">{announcement}</span>;
   if (!active) {
-    return <button type="button" className="listen-button" onClick={start}><Headphones size={15} /> Listen</button>;
+    return <><button type="button" className="listen-button" onClick={start}><Headphones size={15} /> Listen</button>{announcer}</>;
   }
 
   const status = mode !== "natural" ? ""
@@ -349,6 +363,7 @@ export function ListenBar({ language, naturalAccess }: { language: string | null
       : total ? `Paragraph ${current + 1} of ${total}` : "";
   return (
     <>
+      {announcer}
       <button type="button" className="listen-button active" onClick={close}><Headphones size={15} /> Listening</button>
       <div className="listen-bar" role="region" aria-label="Read aloud">
         <div className="listen-controls">
@@ -381,7 +396,7 @@ export function ListenBar({ language, naturalAccess }: { language: string | null
               {speeds.map((value) => <option key={value} value={value}>{value}×</option>)}
             </select>
           </div>
-          {status ? <p className="listen-status" aria-live="polite">{status}</p> : null}
+          {status ? <p className="listen-status">{status}</p> : null}
           {mode === "browser" && naturalAccess.available && !naturalAccess.included && speaksLanguage ? <p className="listen-status"><Link href="/entries/plans">A natural voice</Link> comes with Wallaby {naturalAccess.planName}.</p> : null}
           {error ? <p className="studio-error" role="alert">{error}</p> : null}
         </div>

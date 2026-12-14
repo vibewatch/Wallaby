@@ -1,7 +1,8 @@
-import { Archive, ArrowLeft, ArrowRight, ExternalLink, RefreshCw, Share2, Star, Trash2, X } from "lucide-react";
+import { Archive, ArrowLeft, ArrowRight, Download, ExternalLink, RefreshCw, Share2, Star, Trash2, X } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { after } from "next/server";
 import type { CSSProperties } from "react";
 
 import { ArticleAnnotator } from "@/components/article-annotator";
@@ -24,6 +25,7 @@ import {
   updateAnnotation,
   updateEntryTitle,
 } from "@/lib/actions";
+import { parseAnchors } from "@/lib/annotation-anchors";
 import { requireUser } from "@/lib/auth-user";
 import { serializeArtifact } from "@/lib/ai/serialize";
 import { studioArtifacts, studioContext, studioOptions, threadMessages } from "@/lib/ai/studio-view";
@@ -31,7 +33,9 @@ import { featureCredits } from "@/lib/billing/plans";
 import { db } from "@/lib/db";
 import { tagSuggestions } from "@/lib/entries";
 import { entryHref, findListNeighbours, libraryHref, readListParam } from "@/lib/entry-list";
+import { parseReaderTint, readerFontFamily } from "@/lib/preferences";
 import { cssUrl } from "@/lib/text";
+import { recordUsageEvent } from "@/lib/usage";
 
 type PageProps = { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
 
@@ -59,6 +63,7 @@ export default async function EntryPage({ params, searchParams }: PageProps) {
     tagSuggestions(user.id),
   ]);
   if (!entry) notFound();
+  after(() => recordUsageEvent(user.id, "opened", { entryId: entry.id }));
   const target = { entryId: entry.id };
   const [neighbours, studio, messages, artifacts, latest, notebooks] = await Promise.all([
     list ? findListNeighbours(user.id, list, entry, preference?.readingSpeed ?? 200) : null,
@@ -73,9 +78,10 @@ export default async function EntryPage({ params, searchParams }: PageProps) {
   const authors = Array.isArray(entry.publishedBy) ? entry.publishedBy.filter((value): value is string => typeof value === "string") : [];
   const readerStyle = {
     "--reader-width": `${preference?.maxWidth ?? 760}px`,
-    "--reader-font": preference?.font === "serif" ? "var(--serif)" : "var(--sans)",
+    "--reader-font": readerFontFamily(preference?.font),
     "--reader-size": `${preference?.fontSize ?? 1}rem`,
     "--reader-line-height": preference?.lineHeight ?? 1.75,
+    "--reader-letter-spacing": `${preference?.letterSpacing ?? 0}em`,
   } as CSSProperties;
   const readingTime = Math.max(1, Math.ceil(entry.readingTime * 200 / (preference?.readingSpeed ?? 200)));
   return (
@@ -97,7 +103,7 @@ export default async function EntryPage({ params, searchParams }: PageProps) {
       </header>
 
       <div className="reader-columns">
-        <article className="reader-article" style={readerStyle} data-reading-target>
+        <article className="reader-article" style={readerStyle} data-tint={parseReaderTint(preference?.readerTint)} data-reading-target>
           {preference?.customCss ? <style>{`.reader-article > .article-content { ${preference.customCss} }`}</style> : null}
           <header className="article-header">
             <p className="article-domain"><Link href={`/entries?view=same-domain&entry=${entry.id}`}>{entry.domainName}</Link></p>
@@ -106,7 +112,7 @@ export default async function EntryPage({ params, searchParams }: PageProps) {
               {authors.length ? <span>By {authors.join(", ")}</span> : null}
               {entry.publishedAt ? <span>{entry.publishedAt.toLocaleDateString("en", { dateStyle: "long" })}</span> : null}
               <span>{readingTime} min read</span>
-              <ListenBar language={entry.language} naturalAccess={studio.access.narration} />
+              <ListenBar entryId={entry.id} language={entry.language} naturalAccess={studio.access.narration} />
             </div>
             <div className="reader-tags">
               {entry.tags.map((tag) => (
@@ -126,7 +132,9 @@ export default async function EntryPage({ params, searchParams }: PageProps) {
             annotations={entry.annotations.map((annotation) => ({
               id: annotation.id,
               quote: annotation.quote,
+              color: annotation.color,
               ranges: Array.isArray(annotation.ranges) ? annotation.ranges.filter(isRangeSelector) : [],
+              anchors: parseAnchors(annotation.anchors),
             }))}
           />
           {neighbours?.previous || neighbours?.next ? (
@@ -159,7 +167,7 @@ export default async function EntryPage({ params, searchParams }: PageProps) {
                 {entry.annotations.map((annotation) => (
                   <article key={annotation.id}>
                     {annotation.quote ? <blockquote>{annotation.quote}</blockquote> : null}
-                    <p>{annotation.text}</p>
+                    {annotation.text ? <p>{annotation.text}</p> : null}
                     {/* Keyed on the edit time so a saved edit closes and shows the new text. */}
                     <details className="annotation-edit" key={annotation.updatedAt.toISOString()}>
                       <summary>Edit note</summary>
@@ -173,6 +181,7 @@ export default async function EntryPage({ params, searchParams }: PageProps) {
                 ))}
                 {!entry.annotations.length ? <p className="annotation-empty">Notes and highlights help ideas survive beyond the reading session.</p> : null}
               </div>
+              {entry.annotations.length ? <a className="secondary-button annotation-export" href={`/api/entries/${entry.id}/annotations/export.md`} download><Download size={13} /> Export highlights as Markdown</a> : null}
             </>
           )}
         />

@@ -24,7 +24,7 @@ import { InvalidEntryUrlError } from "@wallaby/shared";
 import { validateIgnoreOriginRule } from "@/lib/ignore-origin";
 import { enqueueImportFile, processImportJob } from "@/lib/import-queue";
 import { importSources } from "@/lib/importers";
-import { parseLibraryLayout, sanitizeReaderCss } from "@/lib/preferences";
+import { parseLetterSpacing, parseLibraryLayout, parseReaderTint, readerFonts, sanitizeReaderCss } from "@/lib/preferences";
 import { applyTaggingRulesToAll, parseTaggingRuleImport, validateTaggingRule } from "@/lib/rules";
 import { isCredentialEncryptionConfigured } from "@/lib/secret-box";
 import { upsertSiteCredential } from "@/lib/site-credentials";
@@ -33,6 +33,10 @@ import { type ActionResult, parseUndoToken, pluralizeEntries, undoFor } from "@/
 import { signInRevocations, verifyPasswordCredentials } from "@/lib/password-auth";
 import { isPasswordResetAvailable, requestPasswordReset, resetPassword } from "@/lib/password-reset";
 import { administratorIssues } from "@/lib/administrator";
+import { createAnnotation } from "@/lib/annotations";
+import { recordUsageEvent } from "@/lib/usage";
+import { setUsageMetrics } from "@/lib/usage-preferences";
+import { defaultAnnotationTemplate, templateProblems } from "@/lib/annotation-markdown";
 import { completeSetup } from "@/lib/setup";
 import { cancelLoginChallenge, confirmEmailSetup, confirmTotpSetup, createEmailSetup, createLoginChallenge, createTotpSetup, disableTwoFactor as disableTwoFactorForUser, isTrustedDevice, issueSignInGrant, isTwoFactorEmailConfigured, isTwoFactorEncryptionConfigured, registerTrustedDevice, regenerateRecoveryCodes, revokeTrustedDevices, TRUSTED_DEVICE_COOKIE, TWO_FACTOR_CHALLENGE_COOKIE, verifyLoginChallenge } from "@/lib/two-factor";
 
@@ -208,6 +212,7 @@ export async function addEntry(_state: AddEntryState, formData: FormData): Promi
     throw error;
   }
   if (!result.created) await mergeIntoExistingEntry(user.id, result.entry.id, { tags });
+  else await recordUsageEvent(user.id, "saved", { entryId: result.entry.id });
   revalidatePath("/entries", "layout");
   redirect(result.created ? `/entries/${result.entry.id}` : `/entries/${result.entry.id}?saved=existing`);
 }
@@ -459,9 +464,10 @@ export async function addAnnotation(entryId: string, formData: FormData) {
     text: formData.get("text"),
     quote: formData.get("quote") ?? "",
   });
-  const entry = await db.entry.findFirst({ where: { id: entryId, userId: user.id }, select: { id: true } });
+  const entry = await db.entry.findFirst({ where: { id: entryId, userId: user.id }, select: { id: true, content: true } });
   if (!entry) return;
-  await db.annotation.create({ data: { userId: user.id, entryId, text: input.text, quote: input.quote, ranges: [] } });
+  // A typed quote is highlighted when it is in the article; otherwise the note keeps it as written.
+  await createAnnotation(user.id, entry, { ...input, color: "yellow" }, { strict: false });
   revalidatePath(`/entries/${entryId}`);
 }
 
@@ -500,7 +506,7 @@ export async function updatePreferences(formData: FormData) {
     readingSpeed: z.coerce.number().min(50).max(1_000),
     language: z.string().trim().min(2).max(20),
     theme: z.enum(themes),
-    font: z.enum(["sans", "serif"]),
+    font: z.enum(readerFonts),
     fontSize: z.coerce.number().min(0.75).max(2),
     lineHeight: z.coerce.number().min(1.2).max(2.5),
     maxWidth: z.coerce.number().int().min(480).max(1_400),
@@ -512,10 +518,34 @@ export async function updatePreferences(formData: FormData) {
     libraryLayout: parseLibraryLayout(formData.get("libraryLayout")),
     displayThumbnails: formData.get("displayThumbnails") === "1",
     customCss: sanitizeReaderCss(String(formData.get("customCss") ?? "")),
+    letterSpacing: parseLetterSpacing(formData.get("letterSpacing")),
+    readerTint: parseReaderTint(formData.get("readerTint")),
   };
   await db.userPreference.upsert({ where: { userId: user.id }, create: { userId: user.id, ...parsed, ...presentation }, update: { ...parsed, ...presentation } });
   await writeThemeCookie(parsed.theme);
   revalidatePath("/entries/settings");
+}
+
+/** The reader's usage-metrics switch; turning it off also deletes their recorded events. */
+export async function saveUsageMetrics(_state: ActionResult, formData: FormData): Promise<ActionResult> {
+  const user = await requireUser();
+  const enabled = formData.get("usageMetrics") === "1";
+  await setUsageMetrics(user.id, enabled);
+  revalidatePath("/entries/settings");
+  return { message: enabled ? "Usage metrics are on" : "Usage metrics are off and your recorded events were deleted", tone: "success" };
+}
+
+/** The Markdown template for highlight exports; an empty or default template stores nothing. */
+export async function saveAnnotationTemplate(_state: ActionResult, formData: FormData): Promise<ActionResult> {
+  const user = await requireUser();
+  const reset = formData.get("intent") === "reset";
+  const template = reset ? "" : String(formData.get("template") ?? "").replace(/\r\n?/g, "\n");
+  const problems = template.trim() ? templateProblems(template) : [];
+  if (problems.length) return { message: problems.join(". "), tone: "danger" };
+  const annotationTemplate = template.trim() && template !== defaultAnnotationTemplate ? template : null;
+  await db.userPreference.upsert({ where: { userId: user.id }, create: { userId: user.id, annotationTemplate }, update: { annotationTemplate } });
+  revalidatePath("/entries/settings");
+  return { message: annotationTemplate ? "Export template saved" : "Export template reset to the default", tone: "success" };
 }
 
 /** The library's list/grid switch, which re-renders the list it was used on. */
