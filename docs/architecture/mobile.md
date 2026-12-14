@@ -47,10 +47,16 @@ Android uses the core's JVM build. iOS links it as the static framework
 
 ## Offline
 
-- `OfflineStore` keeps entries, reader content, speech plans, the queue, and
-  the pending changes on disk.
-- Stars, archive state, progress, and queue edits apply locally first. When the
-  same article was changed on two devices, the last write wins.
+- `OfflineStore` keeps entries, reader content, the text view's paragraphs,
+  highlights, speech plans, the queue, and the pending changes on disk.
+- Stars, archive state, progress, queue edits, and highlights apply locally
+  first. When the same article was changed on two devices, the last write
+  wins.
+- A highlight made offline gets a `local-` id and is drawn from the selection's
+  place in the paragraphs. When it is sent, later edits to it are renamed to
+  the instance's id; one made and removed offline is never sent. If the
+  instance refuses it (`quote_not_found`, because the article's text changed),
+  it is dropped and the reader is told, with its words to copy.
 - Stored data is sealed. Android encrypts it with an AES-GCM key held in the
   Keystore. iOS uses file protection until first unlock and excludes the files
   from backups.

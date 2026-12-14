@@ -32,7 +32,7 @@ final class LiveServerTests: XCTestCase {
         }
     }
 
-    /// Reading, the text view, listening with the natural voice, the mini player, the queue,
+    /// Reading, the text view with a highlight and its note, listening with the natural voice, the mini player, the queue,
     /// settings saved on the instance, and Studio's notice when the instance has no AI provider.
     func testReadListenQueueSettingsAndStudio() throws {
         // The reader shows the article.
@@ -42,6 +42,29 @@ final class LiveServerTests: XCTestCase {
         // The text view shows the paragraphs from the instance, and switches back.
         app.buttons["Show as text, to highlight"].tap()
         XCTAssertTrue(containing("The moon pulls on the oceans").waitForExistence(timeout: 30), "The text view shows the paragraphs")
+
+        // Selecting a word offers Highlight; the highlight then takes a note, and both reach the instance.
+        let paragraph = app.textViews.matching(NSPredicate(format: "value CONTAINS %@", "The moon pulls on the oceans")).firstMatch
+        paragraph.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.2)).press(forDuration: 1.2)
+        let highlight = app.buttons["Highlight"]
+        XCTAssertTrue(highlight.waitForExistence(timeout: 15), "Selecting words offers Highlight")
+        highlight.tap()
+        XCTAssertTrue(highlight.waitForNonExistence(timeout: 15))
+        app.buttons["More"].tap()
+        app.buttons["Highlights"].tap()
+        XCTAssertTrue(app.navigationBars["Highlights"].waitForExistence(timeout: 15))
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "“")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 15), "The highlight is listed")
+        row.press(forDuration: 1.2)
+        app.buttons["Add a note"].tap()
+        let note = app.alerts.textFields.firstMatch
+        XCTAssertTrue(note.waitForExistence(timeout: 15))
+        note.typeText("Remember the tides")
+        app.alerts.buttons["Save"].tap()
+        XCTAssertTrue(containing("Remember the tides").waitForExistence(timeout: 15), "The note shows under the highlight")
+        app.navigationBars["Highlights"].buttons["Done"].tap()
+        XCTAssertTrue(app.navigationBars["Highlights"].waitForNonExistence(timeout: 15))
+
         app.buttons["Show the page"].tap()
         XCTAssertTrue(element("article").waitForExistence(timeout: 30))
 

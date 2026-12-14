@@ -1,5 +1,6 @@
 package com.vibewatch.wallaby.core.offline
 
+import com.vibewatch.wallaby.core.api.Annotation
 import com.vibewatch.wallaby.core.api.Entry
 import com.vibewatch.wallaby.core.api.OverviewSpeech
 import com.vibewatch.wallaby.core.api.QueueItem
@@ -8,6 +9,7 @@ import com.vibewatch.wallaby.core.speech.SpeechPlanPage
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.serializer
 import okio.FileSystem
 import okio.Path
 
@@ -39,7 +41,37 @@ sealed class Change {
 
     @Serializable @SerialName("delete")
     data class Delete(val entryId: String) : Change()
+
+    /** A highlight made offline, shown at once as [localId] until the instance gives it its own id. */
+    @Serializable @SerialName("addAnnotation")
+    data class AddAnnotation(val localId: String, val entryId: String, val quote: String, val prefix: String? = null, val suffix: String? = null, val text: String? = null) : Change()
+
+    @Serializable @SerialName("editAnnotation")
+    data class EditAnnotation(val annotationId: String, val entryId: String, val text: String) : Change()
+
+    @Serializable @SerialName("deleteAnnotation")
+    data class DeleteAnnotation(val annotationId: String, val entryId: String) : Change()
+
+    /** The highlight this change is about, if any. */
+    internal val highlightId: String?
+        get() = when (this) {
+            is AddAnnotation -> localId
+            is EditAnnotation -> annotationId
+            is DeleteAnnotation -> annotationId
+            else -> null
+        }
+
+    /** This change with the highlight [from] (a local id) renamed to [to] (the instance's id). */
+    internal fun renamed(from: String, to: String): Change = when {
+        this is EditAnnotation && annotationId == from -> copy(annotationId = to)
+        this is DeleteAnnotation && annotationId == from -> copy(annotationId = to)
+        else -> this
+    }
 }
+
+/** Highlights that could not be saved when replayed (the article's text changed), by article, to tell the reader. */
+@Serializable
+internal data class SyncNotes(val unsynced: Map<String, List<String>> = emptyMap(), val serverIds: Map<String, String> = emptyMap())
 
 @Serializable
 data class StoredPlan(val page: SpeechPlanPage, val etag: String? = null)
@@ -94,6 +126,8 @@ class OfflineStore(
     fun removeEntry(id: String) {
         files.delete(entryPath(id))
         files.list(root).filter { it.name.startsWith("plan-${safe(id)}-") }.forEach { files.delete(it) }
+        files.delete(textPath(id))
+        files.delete(notesPath(id))
         update { it.copy(items = it.items - key(id)) }
     }
 
@@ -137,6 +171,21 @@ class OfflineStore(
                 pending[at] = Change.Update(change.entryId, change.archived ?: earlier.archived, change.starred ?: earlier.starred, change.tags ?: earlier.tags)
                 true
             } ?: false
+            is Change.EditAnnotation -> {
+                val added = pending.indexOfFirst { it is Change.AddAnnotation && it.localId == change.annotationId }
+                val edited = pending.indexOfLast { it is Change.EditAnnotation && it.annotationId == change.annotationId }
+                when {
+                    added >= 0 -> { pending[added] = (pending[added] as Change.AddAnnotation).copy(text = change.text); true }
+                    edited >= 0 -> { pending[edited] = change; true }
+                    else -> false
+                }
+            }
+            is Change.DeleteAnnotation -> {
+                val neverSent = pending.any { it is Change.AddAnnotation && it.localId == change.annotationId }
+                pending.removeAll { it.highlightId == change.annotationId && it !is Change.DeleteAnnotation }
+                // A highlight made and removed offline never reaches the instance at all.
+                neverSent
+            }
             else -> false
         }
         if (!folded) pending += change
@@ -144,6 +193,22 @@ class OfflineStore(
     }
 
     fun putChanges(changes: List<Change>) = write(root / "changes", ListSerializer(Change.serializer()), changes, null)
+
+    // Text and highlights
+
+    /** The article's readable paragraphs (the instance's split), for the text view offline. */
+    fun paragraphs(entryId: String): List<String>? = read(textPath(entryId), ListSerializer(String.serializer()))
+
+    fun putParagraphs(entryId: String, paragraphs: List<String>) = write(textPath(entryId), ListSerializer(String.serializer()), paragraphs, key(entryId))
+
+    /** The article's highlights as last seen, with ones made offline applied. */
+    fun annotations(entryId: String): List<Annotation>? = read(notesPath(entryId), ListSerializer(Annotation.serializer()))
+
+    fun putAnnotations(entryId: String, annotations: List<Annotation>) = write(notesPath(entryId), ListSerializer(Annotation.serializer()), annotations, key(entryId))
+
+    internal fun syncNotes(): SyncNotes = read(root / "sync-notes", SyncNotes.serializer()) ?: SyncNotes()
+
+    internal fun putSyncNotes(notes: SyncNotes) = write(root / "sync-notes", SyncNotes.serializer(), notes, null)
 
     // Space
 
@@ -182,6 +247,8 @@ class OfflineStore(
 
     private fun key(entryId: String) = "entry:$entryId"
     private fun entryPath(id: String) = root / "entry-${safe(id)}"
+    private fun textPath(id: String) = root / "text-${safe(id)}"
+    private fun notesPath(id: String) = root / "notes-${safe(id)}"
     private fun planPath(entryId: String, voice: String) = root / "plan-${safe(entryId)}-${safe(voice)}"
 
     private fun touch(key: String) {

@@ -1,6 +1,8 @@
 package com.vibewatch.wallaby.core.offline
 
 import com.vibewatch.wallaby.core.speech.ModelDownload
+import com.vibewatch.wallaby.core.api.Annotation
+import com.vibewatch.wallaby.core.api.AnnotationAnchor
 import com.vibewatch.wallaby.core.api.Entry
 import com.vibewatch.wallaby.core.api.EntryPage
 import com.vibewatch.wallaby.core.api.Fetched
@@ -9,12 +11,14 @@ import com.vibewatch.wallaby.core.api.QueueItem
 import com.vibewatch.wallaby.core.api.WallabyApi
 import com.vibewatch.wallaby.core.api.WallabyException
 import com.vibewatch.wallaby.core.listen.overviewPlans
+import com.vibewatch.wallaby.core.reader.QuoteSelection
 import com.vibewatch.wallaby.core.speech.PlanSource
 import com.vibewatch.wallaby.core.speech.SpeechPlanPage
 import com.vibewatch.wallaby.core.speech.speechLanguageOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.random.Random
 
 /** What a prefetch run did, for logs and the Settings screen. */
 data class PrefetchReport(val articles: Int, val plans: Int, val failed: Int)
@@ -88,6 +92,103 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
             ))
         }
         offlineOr(Change.Progress(id, fraction, paragraph), { }) { api.progress(id, fraction, paragraph) }
+    }
+
+    // Text and highlights
+
+    /** The article's readable paragraphs for the text view; offline, the copy kept with the article. */
+    @Throws(Exception::class)
+    suspend fun paragraphs(id: String): List<String> = try {
+        api.paragraphs(id).also { store.putParagraphs(id, it) }
+    } catch (error: WallabyException) {
+        if (!error.unreachable) throw error
+        store.paragraphs(id) ?: throw WallabyException("This article’s text isn’t saved for offline reading.", 0, "offline")
+    }
+
+    /**
+     * The article's highlights. Ones made offline are sent first, so the list is the instance's;
+     * while it cannot be reached, the copy kept on the phone, with the offline changes applied.
+     */
+    @Throws(Exception::class)
+    suspend fun annotations(entryId: String): List<Annotation> {
+        if (store.changes().any { it.highlightId != null }) sync()
+        val pending = store.changes().any { it.highlightId != null && it.entryOf() == entryId }
+        if (!pending) {
+            try {
+                return api.annotations(entryId).also { store.putAnnotations(entryId, it) }
+            } catch (error: WallabyException) {
+                if (!error.unreachable) throw error
+            }
+        }
+        return store.annotations(entryId).orEmpty()
+    }
+
+    /** Highlights [selection]; offline, it shows at once and is sent later. */
+    @Throws(Exception::class)
+    suspend fun highlight(entryId: String, selection: QuoteSelection, note: String? = null): Annotation {
+        val text = note?.takeIf { it.isNotBlank() }
+        val local = Annotation(
+            id = LOCAL + Random.nextLong().toULong().toString(16),
+            entryId = entryId,
+            text = text,
+            quote = selection.quote,
+            anchors = listOf(AnnotationAnchor(selection.paragraph, selection.start, selection.end)),
+        )
+        val change = Change.AddAnnotation(local.id, entryId, selection.quote, selection.prefix, selection.suffix, text)
+        return offlineOr(change, { keepAnnotations(entryId) { it + local }; local }) {
+            api.highlight(entryId, selection.quote, selection.prefix, selection.suffix, text).also { fresh -> keepAnnotations(entryId) { it + fresh } }
+        }
+    }
+
+    /** Sets a highlight's note; offline, the change shows at once and is sent later. */
+    @Throws(Exception::class)
+    suspend fun editNote(annotation: Annotation, note: String): Annotation {
+        val id = serverId(annotation.id)
+        val edited = annotation.copy(id = id, text = note.takeIf { it.isNotBlank() })
+        keepAnnotations(annotation.entryId) { list -> list.map { if (it.id == id) edited else it } }
+        if (id.startsWith(LOCAL)) {
+            // Not sent yet: the note goes with it, now if the instance can be reached.
+            store.addChange(Change.EditAnnotation(id, annotation.entryId, note))
+            sync()
+            return edited
+        }
+        return offlineOr(Change.EditAnnotation(id, annotation.entryId, note), { edited }) {
+            api.updateAnnotation(id, note).also { fresh -> keepAnnotations(annotation.entryId) { list -> list.map { if (it.id == id) fresh else it } } }
+        }
+    }
+
+    /** Removes a highlight; offline, it disappears at once and is removed on the instance later. */
+    @Throws(Exception::class)
+    suspend fun deleteAnnotation(annotation: Annotation) {
+        val id = serverId(annotation.id)
+        keepAnnotations(annotation.entryId) { list -> list.filterNot { it.id == id } }
+        if (id.startsWith(LOCAL)) {
+            store.addChange(Change.DeleteAnnotation(id, annotation.entryId))
+            sync()
+            return
+        }
+        offlineOr(Change.DeleteAnnotation(id, annotation.entryId), { }) {
+            try {
+                api.deleteAnnotation(id)
+            } catch (error: WallabyException) {
+                if (error.status != 404) throw error
+            }
+        }
+    }
+
+    /** Quotes of highlights made offline that the instance refused (the article's text changed), to tell the reader. */
+    fun unsyncedHighlights(entryId: String): List<String> = store.syncNotes().unsynced[entryId].orEmpty()
+
+    fun dismissUnsyncedHighlights(entryId: String) {
+        val notes = store.syncNotes()
+        store.putSyncNotes(notes.copy(unsynced = notes.unsynced - entryId))
+    }
+
+    /** The instance's id for a highlight made offline, once it has been sent. */
+    private fun serverId(id: String): String = if (id.startsWith(LOCAL)) store.syncNotes().serverIds[id] ?: id else id
+
+    private fun keepAnnotations(entryId: String, change: (List<Annotation>) -> List<Annotation>) {
+        store.putAnnotations(entryId, change(store.annotations(entryId).orEmpty()))
     }
 
     // Queue
@@ -164,7 +265,10 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
         while (pending.isNotEmpty()) {
             val change = pending.first()
             try {
-                apply(change)
+                val sent = apply(change)
+                if (change is Change.AddAnnotation && sent != null) {
+                    for (i in 1 until pending.size) pending[i] = pending[i].renamed(change.localId, sent)
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: WallabyException) {
@@ -173,6 +277,7 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
                     return false
                 }
                 // Deleted on the server, or no longer valid: the server's state wins.
+                if (change is Change.AddAnnotation) refused(change)
             }
             pending.removeAt(0)
             store.putChanges(pending)
@@ -204,7 +309,7 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
         val voicesReady = mutableSetOf<String>()
         for (id in ids) {
             try {
-                val entry = if (store.isFresh(id, DAY_MS)) store.entry(id)!! else api.entry(id).also(store::putEntry).also { articles++ }
+                val entry = if (store.isFresh(id, DAY_MS)) store.entry(id)!! else api.entry(id).also(store::putEntry).also { articles++; keepText(id) }
                 if (voiceAllowed && speechLanguageOf(entry.language) != null) {
                     if (fetchPlan(id, voice)) plans++
                     val download = store.plan(id, voice)?.page?.download
@@ -225,6 +330,17 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
         }
         store.evict(keep = queue.mapNotNull { it.entry?.id }.toSet())
         return PrefetchReport(articles, plans, failed)
+    }
+
+    /** Keeps an article's paragraphs and highlights with it, so they can be read and highlighted offline. */
+    private suspend fun keepText(id: String) {
+        try {
+            store.putParagraphs(id, api.paragraphs(id))
+            if (store.changes().none { it.highlightId != null && it.entryOf() == id }) store.putAnnotations(id, api.annotations(id))
+        } catch (error: WallabyException) {
+            if (error.unreachable) throw error
+            // Without them the article still reads in the page view.
+        }
     }
 
     /** Fetches an article's whole plan, paging when it is too large to send at once. True when it changed. */
@@ -252,14 +368,40 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
     /** Disconnecting forgets everything kept offline. */
     fun clear() = store.clear()
 
-    private suspend fun apply(change: Change) {
+    /** Sends [change]; for a highlight made offline, returns the id the instance gave it. */
+    private suspend fun apply(change: Change): String? {
         when (change) {
             is Change.Update -> api.update(change.entryId, change.archived, change.starred, change.tags)
             is Change.Progress -> api.progress(change.entryId, change.fraction, change.paragraph)
             is Change.Enqueue -> api.enqueue(change.entryId, change.artifactId, change.next)
             is Change.Dequeue -> api.dequeue(change.itemId)
             is Change.Delete -> api.delete(change.entryId)
+            is Change.AddAnnotation -> {
+                val fresh = api.highlight(change.entryId, change.quote, change.prefix, change.suffix, change.text)
+                val notes = store.syncNotes()
+                store.putSyncNotes(notes.copy(serverIds = notes.serverIds + (change.localId to fresh.id)))
+                keepAnnotations(change.entryId) { list -> list.map { if (it.id == change.localId) fresh else it } }
+                return fresh.id
+            }
+            is Change.EditAnnotation -> api.updateAnnotation(change.annotationId, change.text)
+            is Change.DeleteAnnotation -> api.deleteAnnotation(change.annotationId)
         }
+        return null
+    }
+
+    /** A highlight made offline that the instance would not take: drop it and remember its words for the reader. */
+    private fun refused(change: Change.AddAnnotation) {
+        keepAnnotations(change.entryId) { list -> list.filterNot { it.id == change.localId } }
+        val notes = store.syncNotes()
+        val quotes = notes.unsynced[change.entryId].orEmpty() + change.quote
+        store.putSyncNotes(notes.copy(unsynced = notes.unsynced + (change.entryId to quotes)))
+    }
+
+    private fun Change.entryOf(): String? = when (this) {
+        is Change.AddAnnotation -> entryId
+        is Change.EditAnnotation -> entryId
+        is Change.DeleteAnnotation -> entryId
+        else -> null
     }
 
     /** Runs [online]; when the instance cannot be reached, keeps [change] for later and returns [offline]. */
@@ -280,6 +422,7 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
 
     private companion object {
         const val PAGE = 20
+        const val LOCAL = "local-"
         const val DAY_MS = 24L * 60 * 60 * 1000
     }
 }

@@ -26,6 +26,9 @@ struct ReaderScreen: View {
     @State private var typography = false
     @State private var studio = false
     @State private var highlightsOpen = false
+    @State private var editing: Annotation?
+    @State private var noteText = ""
+    @State private var unsynced: [String] = []
     @State private var confirmDelete = false
     @State private var notice: String?
     @State private var started = false
@@ -57,6 +60,19 @@ struct ReaderScreen: View {
                 }
             }
             .sheet(isPresented: $highlightsOpen) { highlightsSheet }
+            .alert("Note", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
+                TextField("Your note", text: $noteText, axis: .vertical)
+                Button("Save") { if let editing { saveNote(editing, noteText) } }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(editing.map { "“\($0.quote)”" } ?? "")
+            }
+            .alert(unsynced.count == 1 ? "A highlight made offline couldn’t be saved" : "\(unsynced.count) highlights made offline couldn’t be saved", isPresented: Binding(get: { !unsynced.isEmpty }, set: { if !$0 { unsynced = [] } })) {
+                Button("Copy the words") { UIPasteboard.general.string = unsynced.map { "“\($0)”" }.joined(separator: "\n\n") }
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("The article’s text changed before they could be sent.")
+            }
             .confirmationDialog("Delete this article?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Delete", role: .destructive) { delete() }
             } message: {
@@ -205,11 +221,17 @@ struct ReaderScreen: View {
                     }
                     .swipeActions {
                         Button(role: .destructive) { removeHighlight(annotation) } label: { Label("Remove highlight", systemImage: "trash") }
+                        Button { noteText = annotation.text ?? ""; editing = annotation } label: { Label(annotation.text == nil ? "Add a note" : "Edit the note", systemImage: "square.and.pencil") }
+                    }
+                    .contextMenu {
+                        Button { noteText = annotation.text ?? ""; editing = annotation } label: { Label(annotation.text == nil ? "Add a note" : "Edit the note", systemImage: "square.and.pencil") }
+                        Button(role: .destructive) { removeHighlight(annotation) } label: { Label("Remove highlight", systemImage: "trash") }
                     }
                 }
             }
             .navigationTitle("Highlights")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { highlightsOpen = false } } }
         }
         .presentationDetents([.medium, .large])
     }
@@ -233,13 +255,18 @@ struct ReaderScreen: View {
     private func loadText() async {
         guard textMode, paragraphs == nil else { return }
         do {
-            paragraphs = try await graph.api.paragraphs(id: entryId)
+            paragraphs = try await graph.library.paragraphs(id: entryId)
         } catch {
             notice = error.message
             textMode = false
             return
         }
-        annotations = (try? await graph.api.annotations(entryId: entryId)) ?? []
+        annotations = (try? await graph.library.annotations(entryId: entryId)) ?? []
+        let refused = graph.library.unsyncedHighlights(entryId: entryId)
+        if !refused.isEmpty {
+            graph.library.dismissUnsyncedHighlights(entryId: entryId)
+            unsynced = refused
+        }
     }
 
     private func listen(from paragraph: Int) {
@@ -311,9 +338,9 @@ struct ReaderScreen: View {
         else { return }
         Task {
             do {
-                let annotation = try await graph.api.highlight(entryId: entryId, quote: selection.quote, prefix: selection.prefix, suffix: selection.suffix, note: nil)
+                let annotation = try await graph.library.highlight(entryId: entryId, selection: selection, note: nil)
                 annotations.append(annotation)
-                notice = "Highlighted"
+                notice = annotation.id.hasPrefix("local-") ? "Highlighted. It’s saved to Wallaby when you’re back online." : "Highlighted"
             } catch {
                 notice = error.message
             }
@@ -322,14 +349,25 @@ struct ReaderScreen: View {
 
     private func openHighlights() {
         highlightsOpen = true
-        Task { if let fresh = try? await graph.api.annotations(entryId: entryId) { annotations = fresh } }
+        Task { if let fresh = try? await graph.library.annotations(entryId: entryId) { annotations = fresh } }
     }
 
     private func removeHighlight(_ annotation: Annotation) {
         Task {
             do {
-                try await graph.api.deleteAnnotation(id: annotation.id)
+                try await graph.library.deleteAnnotation(annotation: annotation)
                 annotations.removeAll { $0.id == annotation.id }
+            } catch {
+                notice = error.message
+            }
+        }
+    }
+
+    private func saveNote(_ annotation: Annotation, _ note: String) {
+        Task {
+            do {
+                let edited = try await graph.library.editNote(annotation: annotation, note: note)
+                annotations = annotations.map { $0.id == annotation.id ? edited : $0 }
             } catch {
                 notice = error.message
             }

@@ -12,8 +12,12 @@ data class TextParagraph(
 
 data class Highlight(val annotationId: String, val range: IntRange, val note: String?)
 
-/** A selection to highlight, as the API takes it: the words, and a little text either side to tell repeats apart. */
-data class QuoteSelection(val quote: String, val prefix: String, val suffix: String)
+/**
+ * A selection to highlight, as the API takes it: the words, and a little text either side to tell
+ * repeats apart. [paragraph], [start], and [end] place it in the text, to draw it before the
+ * instance has seen it.
+ */
+data class QuoteSelection(val quote: String, val prefix: String, val suffix: String, val paragraph: Int = 0, val start: Int = 0, val end: Int = 0)
 
 /**
  * The article as plain paragraphs (the instance's split, the one the voice and highlights use),
@@ -51,7 +55,7 @@ object ArticleText {
         val quoteEnd = quoteStart + quote.length
         val before = (texts.take(index).joinToString("\n") + (if (index > 0) "\n" else "") + text.substring(0, quoteStart)).takeLast(CONTEXT)
         val after = (text.substring(quoteEnd) + (if (index < texts.lastIndex) "\n" else "") + texts.drop(index + 1).joinToString("\n")).take(CONTEXT)
-        return QuoteSelection(quote, before, after)
+        return QuoteSelection(quote, before, after, index, quoteStart, quoteEnd)
     }
 
     /** The sentence-sized piece to find in the page, so the reader can scroll to and mark it without JavaScript. */

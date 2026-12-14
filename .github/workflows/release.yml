@@ -151,7 +151,9 @@ jobs:
           echo "$preferences" | python3 -c 'import json, sys; assert json.load(sys.stdin)["autoArchiveListened"] is True, "auto-archive was not saved"'
           queue=$(curl -sf -H "Authorization: Bearer $WALLABY_E2E_TOKEN" http://127.0.0.1:3400/api/listen-queue)
           echo "$queue" | python3 -c 'import json, sys; titles = [i["entry"]["title"] for i in json.load(sys.stdin)["items"] if i.get("entry")]; assert "Why bees dance" in titles, titles'
-          echo "The instance has the app's settings and queue"
+          notes=$(curl -sf -H "Authorization: Bearer $WALLABY_E2E_TOKEN" http://127.0.0.1:3400/api/annotations)
+          echo "$notes" | python3 -c 'import json, sys; items = json.load(sys.stdin)["items"]; assert any(i["entry"]["title"] == "How tides work" and i.get("text") == "Remember the tides" for i in items), items'
+          echo "The instance has the app's settings, queue, and highlight"
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

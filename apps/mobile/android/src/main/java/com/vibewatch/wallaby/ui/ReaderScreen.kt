@@ -90,6 +90,7 @@ fun ReaderScreen(
     var typography by remember { mutableStateOf(false) }
     var studio by remember { mutableStateOf(false) }
     var highlightsOpen by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<Annotation?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     var progress by remember { mutableDoubleStateOf(0.0) }
     var textMode by rememberSaveable { mutableStateOf(startParagraph != null) }
@@ -113,9 +114,10 @@ fun ReaderScreen(
     }
     LaunchedEffect(entryId, textMode) {
         if (!textMode || paragraphs != null) return@LaunchedEffect
-        runCatching { api.paragraphs(entryId) }.onSuccess { paragraphs = it }.onFailure { snackbar.showSnackbar(it.message ?: "The text view could not load.") }
-        annotations = runCatching { api.annotations(entryId) }.getOrDefault(emptyList())
+        runCatching { library.paragraphs(entryId) }.onSuccess { paragraphs = it }.onFailure { snackbar.showSnackbar(it.message ?: "The text view could not load.") }
+        annotations = runCatching { library.annotations(entryId) }.getOrDefault(emptyList())
         startParagraph?.let { textList.scrollToItem(it.coerceAtLeast(0)) }
+        reportUnsynced(context, library, entryId, snackbar)
     }
     // Save progress while reading, at most every few seconds, and once more on leaving.
     LaunchedEffect(entryId) {
@@ -168,8 +170,8 @@ fun ReaderScreen(
         val texts = paragraphs ?: return
         val selection = ArticleText.selection(texts, paragraph, range) ?: return
         scope.launch {
-            runCatching { api.highlight(entryId, selection.quote, selection.prefix, selection.suffix) }
-                .onSuccess { annotations = annotations + it; snackbar.showSnackbar("Highlighted") }
+            runCatching { library.highlight(entryId, selection) }
+                .onSuccess { annotations = annotations + it; snackbar.showSnackbar(if (it.id.startsWith("local-")) "Highlighted. It’s saved to Wallaby when you’re back online." else "Highlighted") }
                 .onFailure { snackbar.showSnackbar(it.message ?: "The highlight could not be saved.") }
         }
     }
@@ -200,7 +202,7 @@ fun ReaderScreen(
                                 DropdownMenuItem(text = { Text("Highlights") }, leadingIcon = { Icon(Icons.Rounded.BorderColor, null) }, onClick = {
                                     menu = false
                                     highlightsOpen = true
-                                    scope.launch { annotations = runCatching { api.annotations(entryId) }.getOrDefault(annotations) }
+                                    scope.launch { annotations = runCatching { library.annotations(entryId) }.getOrDefault(annotations) }
                                 })
                                 DropdownMenuItem(
                                     text = { Text(if (translating) "Translating…" else if (translation != null) "Hide translation" else "Translate (from ${StudioCredits.translation(current.readingTime * 1_200)} credits)") },
@@ -310,11 +312,37 @@ fun ReaderScreen(
                 textMode = true
                 annotation.anchors.firstOrNull()?.let { anchor -> scope.launch { delay(300); textList.animateScrollToItem(anchor.paragraph) } }
             },
+            onEdit = { annotation -> editing = annotation },
             onDelete = { annotation ->
                 scope.launch {
-                    runCatching { api.deleteAnnotation(annotation.id) }.onSuccess { annotations = annotations - annotation }.onFailure { snackbar.showSnackbar(it.message ?: "The highlight could not be removed.") }
+                    runCatching { library.deleteAnnotation(annotation) }.onSuccess { annotations = annotations - annotation }.onFailure { snackbar.showSnackbar(it.message ?: "The highlight could not be removed.") }
                 }
             },
+        )
+    }
+
+    editing?.let { annotation ->
+        var note by remember(annotation.id) { mutableStateOf(annotation.text.orEmpty()) }
+        AlertDialog(
+            onDismissRequest = { editing = null },
+            title = { Text("Note") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("“${annotation.quote}”", maxLines = 3, overflow = TextOverflow.Ellipsis, fontFamily = FontFamily.Serif, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedTextField(note, { note = it }, label = { Text("Your note") }, modifier = Modifier.fillMaxWidth().testTag("note-field"), minLines = 2)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    editing = null
+                    scope.launch {
+                        runCatching { library.editNote(annotation, note) }
+                            .onSuccess { edited -> annotations = annotations.map { if (it.id == annotation.id) edited else it } }
+                            .onFailure { snackbar.showSnackbar(it.message ?: "The note could not be saved.") }
+                    }
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { editing = null }) { Text("Cancel") } },
         )
     }
 
@@ -339,6 +367,21 @@ fun ReaderScreen(
     }
 }
 
+/**
+ * Tells the reader about highlights made offline that could not be saved because the article's
+ * text changed meanwhile, and offers to copy their words.
+ */
+private suspend fun reportUnsynced(context: Context, library: com.vibewatch.wallaby.core.offline.Library, entryId: String, snackbar: SnackbarHostState) {
+    val quotes = library.unsyncedHighlights(entryId)
+    if (quotes.isEmpty()) return
+    library.dismissUnsyncedHighlights(entryId)
+    val message = if (quotes.size == 1) "A highlight made offline couldn’t be saved: the article’s text changed." else "${quotes.size} highlights made offline couldn’t be saved: the article’s text changed."
+    if (snackbar.showSnackbar(message, actionLabel = "Copy", duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) {
+        val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
+        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Highlights", quotes.joinToString("\n\n") { "“$it”" }))
+    }
+}
+
 /** Saves reading progress from the app-wide scope, so leaving the article does not cancel it. */
 private fun persist(graph: AppGraph, entryId: String, progress: Double) {
     graph.scope.launch { runCatching { graph.library.progress(entryId, progress) } }
@@ -346,7 +389,7 @@ private fun persist(graph: AppGraph, entryId: String, progress: Double) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun HighlightsSheet(annotations: List<Annotation>, onDismiss: () -> Unit, onOpen: (Annotation) -> Unit, onDelete: (Annotation) -> Unit) {
+private fun HighlightsSheet(annotations: List<Annotation>, onDismiss: () -> Unit, onOpen: (Annotation) -> Unit, onEdit: (Annotation) -> Unit, onDelete: (Annotation) -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.padding(bottom = 24.dp).navigationBarsPadding()) {
             Text("Highlights", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
@@ -358,7 +401,12 @@ private fun HighlightsSheet(annotations: List<Annotation>, onDismiss: () -> Unit
                     ListItem(
                         headlineContent = { Text("“${annotation.quote}”", maxLines = 3, overflow = TextOverflow.Ellipsis, fontFamily = FontFamily.Serif) },
                         supportingContent = annotation.text?.let { note -> { Text(note) } },
-                        trailingContent = { IconButton(onClick = { onDelete(annotation) }) { Icon(Icons.Rounded.DeleteOutline, "Remove highlight") } },
+                        trailingContent = {
+                            Row {
+                                IconButton(onClick = { onEdit(annotation) }) { Icon(Icons.Rounded.EditNote, if (annotation.text == null) "Add a note" else "Edit the note") }
+                                IconButton(onClick = { onDelete(annotation) }) { Icon(Icons.Rounded.DeleteOutline, "Remove highlight") }
+                            }
+                        },
                         modifier = Modifier.clickable { onOpen(annotation) },
                     )
                 }
