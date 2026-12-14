@@ -13,10 +13,11 @@ Studio is split in two:
   credentials and picks the provider from its environment (Anthropic, Azure OpenAI, OpenAI, or
   any OpenAI-compatible server), so web, extension, and Android clients all use the same
   `/api/ai/*` endpoints whichever model is behind them. These are what plans and credits meter.
-- **On-device voice**, which costs nothing to run: an 8M-parameter neural text-to-speech model
-  (Paradee-8M) that runs in the reader's browser, reads articles with word-by-word highlighting,
-  and performs audio overview scripts with two voices. Nothing an article says leaves the device
-  to be spoken.
+- **On-device voice**, which costs nothing to run: neural text-to-speech that runs in the
+  reader's browser or phone, reads articles with word-by-word (for Chinese, character-by-character)
+  highlighting, and performs audio overview scripts with two voices. English uses an
+  8M-parameter model (Paradee-8M); Chinese uses Kokoro-82M v1.1-zh, downloaded on first use. Nothing
+  an article says leaves the reader's own Wallaby instance and device to be spoken.
 
 This document is both the design and the operator's guide.
 
@@ -48,7 +49,7 @@ assistant can ground every answer in the reader's own library instead of the ope
 | **Parallel translation**: an article translated paragraph by paragraph, under the original | | ✓ | ✓ |
 | **Notebooks**: group articles and PDFs into a research space | | ✓ | ✓ |
 | **Studio**: briefing doc, study guide with quiz, FAQ, timeline, mind map | | ✓ | ✓ |
-| **Natural voice (English)**: a neural voice on your device, word-by-word read-along | | ✓ | ✓ |
+| **Natural voice (English and Chinese)**: a neural voice on your device, word-by-word read-along | | ✓ | ✓ |
 | **Audio overview**: a two-host podcast about a notebook or article | | | ✓ |
 | **Daily briefing**: a short episode about what you saved, every morning | | | ✓ |
 | **Illustrations**: a cover image drawn from the article | | | ✓ |
@@ -56,8 +57,8 @@ assistant can ground every answer in the reader's own library instead of the ope
 
 The line follows one principle (issue #24): the free plan keeps the daily habit (saving, reading,
 listening) and has no per-use cost to the instance; the paid plans save time with the provider,
-which costs money per use. The English natural voice also runs on the device and costs nothing
-per use, but stays a Plus perk as a clear reason to upgrade.
+which costs money per use. The natural voice (English and Chinese, one `narration` feature) also
+runs on the device and costs nothing per use, but stays a Plus perk as a clear reason to upgrade.
 
 Every server-side AI action costs credits, so heavy use is bounded per plan and the instance's
 provider bill stays predictable:
@@ -94,6 +95,7 @@ reader / notebook UI ──► server actions & /api/ai/* ──► lib/ai/llm.t
         │                lib/billing: plan, entitlements, credit ledger ◄── Stripe webhooks
         ▼
  lib/ondevice-tts (Web Worker) ──► Paradee-8M on ONNX Runtime WASM, files served from /tts/
+                              └──► Kokoro v1.1-zh (Chinese), server plans + /api/speech-models/
 ```
 
 - **`lib/ai/sources.ts`** turns saved entries into plain-text sources: block elements become
@@ -122,6 +124,18 @@ reader / notebook UI ──► server actions & /api/ai/* ──► lib/ai/llm.t
   eSpeak-NG compiled to WebAssembly, synthesizes sentence-sized chunks, and reads each word's
   timing from the model's duration output. `queue.ts` renders one paragraph (or podcast turn)
   ahead of the one playing. The model is cached in the browser after the first download.
+- **`lib/ondevice-tts/zh/`** is the Chinese voice's text front-end on the server, a TypeScript
+  port of misaki's v1.1 Chinese G2P (Apache-2.0, from PaddleSpeech): jieba (`jieba-wasm`, MIT)
+  segments and tags, pinyin-pro (MIT) reads each character in context, the 不/一, neutral-tone,
+  and third-tone sandhi rules and erhua follow misaki, numbers are spelled out (年份 digit by
+  digit, 两 before measure words, 百分之, 点), and Latin words go through the English phonemizer.
+  Each syllable becomes misaki's bopomofo-like symbols with a tone digit, and every character
+  keeps the tokens it is spoken in (`zh/plan.ts`), so devices light up one character at a time
+  from Kokoro's per-token `duration` output. `speech-models.ts` pins every model file to a
+  Hugging Face revision and SHA-256 in one place; `model-store.ts` fetches each file once,
+  checks it, and serves it from `WALLABY_SPEECH_MODEL_DIR`. In the browser, `kokoro.worker.ts`
+  runs the plans on ONNX Runtime WASM with the float32 graph (see the speeds below), and the
+  apps run the int8 graph with ONNX Runtime's CPU provider.
 - **Jobs.** Long server work (Studio documents, audio overview scripts, illustrations) is an
   `AiArtifact` row. Saving the request schedules it immediately with `after()`, and the import
   worker also claims queued artifacts, so a restart never loses one. Claims are atomic, so the
@@ -192,19 +206,41 @@ asset. Wallaby serves both itself, so browsers never contact a third party. A bu
 and the reader offers only the browser's voices; set `WALLABY_TTS_ASSETS=required` to make a
 missing model fail the build, or `WALLABY_TTS_MODEL_BASE_URL` to download from a mirror.
 
-The voice reads English (two American and two British voices). Articles in other languages use
-the browser's voices. Pages allow `'wasm-unsafe-eval'` in their content security policy so the
+The voice reads English (two American and two British voices) and Chinese (three female and three
+male Mandarin voices). Articles in other languages use the browser's voices.
+
+#### The Chinese voice
+
+Chinese is read by Kokoro-82M v1.1-zh, which is too large to ship with every client. The server
+fetches its files on first use from a pinned Hugging Face revision into `WALLABY_SPEECH_MODEL_DIR`
+(default `storage/speech-models`; the Docker image uses `/app/storage/speech-models`), checks their
+SHA-256, and serves them at `/api/speech-models/…`; set `WALLABY_SPEECH_MODEL_MIRROR` to fetch
+from a mirror (Hugging Face is not reachable from mainland China), or put the files there by hand
+under the names in `lib/ondevice-tts/speech-models.ts`. Phones fetch the int8 graph (127 MB) and a
+voice (510 KB), browsers the float32 graph (339 MB); each checks the hash again and keeps the file.
+
+Measured with the int8 graph on the development VM's x86 CPU (ONNX Runtime 1.32): a 30-token
+sentence (2.8 s of speech) took 5.8 s on one thread, 3.3 s on two, and 1.7 s on four (about
+0.6 × real time); through the iOS app's C runner on four threads, 2.0 s of speech took 1.25 s;
+the JVM test (`KokoroModelTest`, four threads) spoke 2.0 s in 1.3 s and 3.3 s in 2.2 s. In
+ONNX Runtime Web's single-threaded WASM (measured in Node 26), int8 took 36 s for 2.0 s of speech
+and float32 4.9 s, which is why browsers use float32; even so the browser is about 2.4 × slower
+than real time, so it pauses between paragraphs while the next one is made. On the Android
+emulator (x86_64, four cores, API 36) the app's ONNX Runtime loaded the model in 1.3 s and spoke
+2.0 s in 4.1 s; real phones have not been measured yet. Planning Chinese on the server takes about 2 ms a paragraph. Pages allow `'wasm-unsafe-eval'` in their content security policy so the
 worker can compile WebAssembly; this does not allow `eval()`.
 
-#### On Android
+#### On Android and iOS
 
-The Android app runs the same model with ONNX Runtime for Android (bundled in the app, fetched
+The apps run the same model with ONNX Runtime (for Android; on iOS through its C API) (bundled in the app, fetched
 and checked at build time by the same pins). It has no eSpeak-NG, so the server phonemizes for it:
 `GET /api/entries/:id/speech` returns, for each paragraph, the model's input tokens and which
 tokens each word is spoken in. The phone runs the model, plays the audio, and times each word from
 the duration frames the model returns, so it highlights words exactly as the web reader does. The
 server makes no audio, and the article text goes nowhere but the reader's own instance. The app
-removes ONNX Runtime's telemetry, which would otherwise report to Microsoft.
+removes ONNX Runtime's telemetry, which would otherwise report to Microsoft. For a Chinese
+article the plan names the Chinese model's files; the app downloads them from the instance once,
+keeps them only when the SHA-256 matches, and speaks with them the same way, one character at a time.
 
 ### Checks and identity
 
@@ -226,7 +262,9 @@ User* role (MAI images) on the resource.
   Wallaby reads paragraph by paragraph, highlights the one being read, and keeps it in view;
   clicking a paragraph jumps there. With Plus, **Natural voice** reads with the on-device model
   and also marks each word as it is spoken. The first use downloads the voice once (about 25 MB);
-  the voice, speed, and mode are remembered in the browser.
+  the voice, speed, and mode are remembered in the browser. A Chinese article is read by the
+  Chinese voice, which lights up each character; its first use downloads 340 MB in the browser
+  (the float32 model) or 128 MB on a phone (int8), once, from the instance.
 - Listening keeps going while the reader moves around the library: away from the article the bar
   becomes a mini player, and the browser's lock screen and headphone buttons play, pause, and
   skip paragraphs (Media Session). The position is saved, so the reader offers **Continue from
@@ -268,6 +306,10 @@ User* role (MAI images) on the resource.
 ## Licenses
 
 - Paradee-8M v1.3: Apache-2.0 (its license is served next to the model, at `/tts/paradee-8m-v1.3/LICENSE`).
+- Kokoro-82M v1.1-zh and its ONNX export (onnx-community): Apache-2.0. Its Chinese training data
+  was granted by LongMaoData for this use, per the model card; confirm before shipping.
+- The Chinese front-end: a port of misaki and PaddleSpeech (Apache-2.0); jieba-wasm and
+  pinyin-pro: MIT.
 - The on-device engine code: Apache-2.0, from huangyingting/neural-readalong by way of ReadWise.
 - ONNX Runtime Web: MIT.
 - The `phonemizer` package is published as Apache-2.0 but bundles eSpeak-NG, which is GPL-3.0,
@@ -356,8 +398,10 @@ Studio is available to every client over the JSON API, with the same plan and cr
   `GET /api/ai/artifacts/:id` reports it (an audio
   overview's `content.segments` are the turns to voice), and `GET /api/ai/artifacts/:id/media`
   serves an illustration.
-- The voice model files are static: `/tts/paradee-8m-v1.3/config.json` and `…/paradee_int8.onnx`.
-- `GET /api/entries/:id/speech?voice=af_heart&from=0&count=4` (or `all=1`): speech plans for
+- The English voice model files are static: `/tts/paradee-8m-v1.3/config.json` and `…/paradee_int8.onnx`.
+  The Chinese voice's files are served from `GET /api/speech-models/kokoro-82m-v1.1-zh-int8/…`
+  (see [API](API.md#get-apispeech-modelsmodelfile)).
+- `GET /api/entries/:id/speech?voice=af_heart,zf_001&from=0&count=4` (or `all=1`): speech plans for
   apps that run the voice themselves, cached and tagged with an ETag (see
   [API](API.md#get-apientriesidspeech)), and `GET /api/ai/artifacts/:id/speech` for an audio
   overview's turns. Free with the plans that include the natural voice.
@@ -384,6 +428,14 @@ Studio is available to every client over the JSON API, with the same plan and cr
   and synthesizes speech with the real model on ONNX Runtime in Node.
 - `lib/ondevice-tts/speech-plan.test.ts` checks that a speech plan gives the model the browser's
   inputs and times every word the same way, for American and British voices.
+- `lib/ondevice-tts/zh/zh.test.ts` checks the Chinese front-end against misaki's own output
+  (golden token strings), polyphones, 一/不, third-tone and neutral-tone sandhi, erhua, numbers,
+  and each character's tokens in a plan; `model-store.test.ts` covers the pinned files, the
+  download check, and the mirror; `kokoro-client.test.ts` times characters from durations.
+- `KokoroModelTest` (JVM) runs the real Chinese model on a server-made plan and checks each
+  token's duration and each character's time; it is skipped unless `WALLABY_KOKORO_DIR` names a
+  directory with `model_int8.onnx` and `zf_001.bin`. `ChineseVoiceTest` does the same on an
+  Android device when the two files are pushed to the app's external files (`kokoro/`).
 - The mobile apps' shared Kotlin tests (`apps/mobile/shared/src/commonTest/.../speech/`) check
   word timing against `SpeechFixtureData.kt` (written by `npm run tts:mobile-fixture -w @wallaby/web`
   from the server's plan and the browser's model run) on the JVM and on iOS, and run the real model

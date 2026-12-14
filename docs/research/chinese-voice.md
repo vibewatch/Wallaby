@@ -1,8 +1,9 @@
 # Research: a natural Chinese voice (issue #17)
 
-Status: research only, nothing implemented. Written 2026-12-14 from model cards, repositories, and
-documentation linked below. Sizes and speeds are as published; none were measured on a phone for
-this note.
+Status: implemented as recommended (Kokoro-82M v1.1-zh, int8, with a server-side front-end that
+follows misaki); see "Implementation and measurements" at the end. Written 2026-12-14 from model
+cards, repositories, and documentation linked below; the measurements were added the same day.
+None were made on a phone.
 
 ## What Wallaby needs
 
@@ -98,6 +99,42 @@ The plan already names its `model`; a Chinese voice needs:
 - `GET /api/entries/:id/speech` picks the model from the entry's language (`zh*` → Chinese) and
   answers `422 unsupported_language` only when neither model speaks it; the plan cache key
   already includes the model.
+
+## Implementation and measurements
+
+Built for issue #17 (`apps/web/lib/ondevice-tts/zh/`, `speech-models.ts`, `model-store.ts`,
+`kokoro.worker.ts`; `apps/mobile/shared/…/speech/Kokoro.kt`, `SpeechModelFiles.kt`,
+`SpeechModels.kt`, `KokoroModel.kt`; the iOS C runner).
+
+- **Model**: `onnx-community/Kokoro-82M-v1.1-zh-ONNX` at revision `6cc0f0d2ebe3…`,
+  `onnx/model_int8.onnx`, 127,356,504 bytes, SHA-256 `58b9b997faea…7acb1`. The export already
+  has a `duration` output (int64 frames per token, pads included); no graph patch is needed, and
+  the frames × 600 equal the waveform's length exactly. Inputs are `input_ids` [1, n], `style`
+  [1, 256], and `speed` [1]; a voice file (`voices/zf_001.bin` etc., 522,240 bytes, float32
+  [510, 1, 256]) gives row n for a call of n tokens without pads. Its vocabulary has 172 symbols:
+  misaki's bopomofo-like set plus IPA and misaki's English symbols, so English words phonemized
+  for Paradee mostly fit.
+- **Front-end**: a TypeScript port of misaki v1.1 with `jieba-wasm` and `pinyin-pro` (both MIT).
+  On the test sentences in `zh.test.ts` its output equals misaki 0.9.4's exactly; jieba-wasm's
+  dictionary splits a few words differently (胡同儿 → 胡同 / 儿里), and pinyin-pro misreads
+  some polyphones misaki's pypinyin gets right (还钱 as hái), and the reverse. Two deliberate
+  changes from cn2an: 2 before a measure word is 两, and numbers over ten digits are read digit by
+  digit. Planning takes about 2 ms a paragraph (100 paragraphs of 78 characters in 186 ms).
+- **Speed, int8, ONNX Runtime 1.32 CPU on the development VM (x86)**: a 30-token sentence (2.8 s
+  of speech) took 5,799 ms on one thread, 3,321 ms on two, and 1,730 ms on four (0.6 × real
+  time). The iOS app's C runner, compiled and run on the same machine against ONNX Runtime's
+  Linux library: 17 tokens (2.0 s of speech) in 1,254 ms on four threads. The JVM test: 2.0 s in
+  1.3 s and 3.3 s in 2.2 s on four threads.
+- **Speed in the browser (ONNX Runtime Web 1.31, WASM, one thread, measured in Node 26)**: int8
+  took 36.1 s for 2.0 s of speech and 50.0 s for 3.3 s; its dynamically quantized products are
+  slow in WASM. float32 (`onnx/model.onnx`, 339 MB, SHA-256 `94b973941b18…9895ca`) took 4.9 s and
+  7.8 s, so browsers fetch float32, about 2.4 × slower than real time: the reader pauses between
+  paragraphs. Threads (cross-origin isolation) or WebGPU would be needed to keep up.
+- **Android emulator** (x86_64, four cores, API 36, ONNX Runtime for Android 1.32): the model
+  loaded in 1,255 ms and spoke 2.05 s in 4,118 ms (about 2 × slower than real time); an emulator
+  says little about a phone.
+- **Not yet measured**: a mid-range Android phone and an iPhone; the listening test; written
+  confirmation of the LongMaoData grant.
 
 ## Sources
 

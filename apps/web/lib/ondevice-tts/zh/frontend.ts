@@ -283,10 +283,10 @@ export async function phonemizeChinese(text: string, english: EnglishPhonemizer)
     words.push({ start: piece.start, end: piece.end, first: length, last: length + symbols.length, punctuation: piece.punctuation });
     phonemes += piece.phonemes;
     length += symbols.length;
+    // Nothing trails the last piece: the model's pad follows it.
     const after = index === pieces.length - 1 ? "" : piece.after;
     phonemes += after;
     length += Array.from(after).length;
   });
-  // Leading separators are dropped by the caller's trim; keep offsets stable by trimming only the end.
   return { phonemes, words };
 }
