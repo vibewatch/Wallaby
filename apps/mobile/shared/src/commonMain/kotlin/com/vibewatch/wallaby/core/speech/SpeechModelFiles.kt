@@ -1,5 +1,7 @@
 package com.vibewatch.wallaby.core.speech
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import okio.FileSystem
@@ -22,9 +24,11 @@ class SpeechModelFiles(
 ) {
     private val lock = Mutex()
 
+    private val progressFlow = MutableStateFlow<Pair<Long, Long>?>(null)
+
     /** Bytes received of the file being fetched, and its size; null when nothing is downloading. */
-    var progress: Pair<Long, Long>? = null
-        private set
+    val downloads: StateFlow<Pair<Long, Long>?> get() = progressFlow
+    val progress: Pair<Long, Long>? get() = progressFlow.value
 
     /** Whether [file] is already here. */
     fun has(file: ModelFile): Boolean = pathOf(file)?.let { fileSystem.exists(it) } == true
@@ -40,13 +44,13 @@ class SpeechModelFiles(
             val partial = scratch / "download"
             val hashing = HashingSink.sha256(fileSystem.sink(partial))
             var received = 0L
-            progress = 0L to file.bytes
+            progressFlow.value = 0L to file.bytes
             hashing.buffer().use { out ->
                 download(file.url) { bytes, count ->
                     received += count
                     if (received > file.bytes) throw SpeechModelException("The voice download is larger than expected.")
                     out.write(bytes, 0, count)
-                    progress = received to file.bytes
+                    progressFlow.value = received to file.bytes
                 }
             }
             if (received != file.bytes || hashing.hash.hex() != file.sha256.lowercase()) {
@@ -56,7 +60,7 @@ class SpeechModelFiles(
             fileSystem.atomicMove(partial, target)
             target
         } finally {
-            progress = null
+            progressFlow.value = null
             fileSystem.deleteRecursively(scratch)
         }
     }

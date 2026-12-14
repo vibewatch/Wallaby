@@ -10,6 +10,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -89,6 +90,8 @@ data class NarrationState(
     val chineseVoice: NarrationVoice = NarrationVoice.ChineseFemale1,
     /** The language of what is being read, from its plan: `en` or `zh`. */
     val language: String = "en",
+    /** How much of a voice download has arrived, from 0 to 1, while the Chinese voice is first fetched. */
+    val download: Float? = null,
 ) {
     /** The voice reading now: the one for [language]. */
     val currentVoice: NarrationVoice get() = if (language == "zh") chineseVoice else voice
@@ -115,11 +118,22 @@ class Narrator(
     speed: Float = 1f,
     private val compute: CoroutineDispatcher = Dispatchers.Default,
     chineseVoice: NarrationVoice = NarrationVoice.ChineseFemale1,
+    /** Bytes received and expected of a voice being downloaded ([SpeechModelFiles.downloads]). */
+    downloads: StateFlow<Pair<Long, Long>?>? = null,
 ) {
     private val flow = MutableStateFlow(NarrationState(voice = voice, speed = speed, chineseVoice = chineseVoice))
 
     /** The narration as it changes, for the apps' screens and media controls. */
     val states: StateFlow<NarrationState> get() = flow
+
+    init {
+        if (downloads != null) scope.launch {
+            downloads.collect { progress ->
+                val fraction = progress?.let { (received, total) -> if (total > 0) (received.toFloat() / total).coerceIn(0f, 1f) else 0f }
+                flow.update { it.copy(download = fraction) }
+            }
+        }
+    }
 
     var state: NarrationState
         get() = flow.value

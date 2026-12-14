@@ -4,7 +4,9 @@ import WallabyCore
 /// What the narration is doing, in words, for the panel and for VoiceOver.
 func statusLine(_ state: NarrationState) -> String {
     switch state.status {
-    case .preparing: return "Preparing the voice…"
+    case .preparing:
+        if let download = state.download { return "Downloading the Chinese voice (one time)… \(Int(download.floatValue * 100))%" }
+        return "Preparing the voice…"
     case .failed: return state.message ?? "The voice stopped."
     case .finished: return "Finished"
     default: return state.paragraphCount > 0 ? "Paragraph \(state.paragraph + 1) of \(state.paragraphCount)" : "Natural voice"

@@ -12,6 +12,7 @@ import com.vibewatch.wallaby.core.offline.OfflineStore
 import com.vibewatch.wallaby.core.speech.NarrationVoice
 import com.vibewatch.wallaby.core.speech.Narrator
 import com.vibewatch.wallaby.core.speech.PlanSource
+import com.vibewatch.wallaby.core.speech.ModelDownload
 import com.vibewatch.wallaby.core.speech.SpeechModelFiles
 import com.vibewatch.wallaby.core.speech.SpeechModels
 import com.vibewatch.wallaby.data.KeystoreSealer
@@ -65,7 +66,14 @@ class AppGraph(context: Context, val connection: Connection, onRejected: () -> U
         voice = NarrationVoice.of(listenSettings.voice),
         speed = listenSettings.speed,
         chineseVoice = NarrationVoice.of(listenSettings.voice, "zh"),
+        downloads = modelFiles.downloads,
     )
+
+    /** Fetches a downloaded voice's files ahead of listening, for offline use. */
+    suspend fun prepareVoice(download: ModelDownload) {
+        modelFiles.get(download.model)
+        modelFiles.get(download.voice)
+    }
     val backend = LibraryListenBackend(library, scope) { mutablePreferences.value ?: loadPreferences() }
     val listen = ListenSession(scope, narrator, backend) { SystemClock.elapsedRealtime() }
 

@@ -1,5 +1,6 @@
 package com.vibewatch.wallaby.core.offline
 
+import com.vibewatch.wallaby.core.speech.ModelDownload
 import com.vibewatch.wallaby.core.api.Entry
 import com.vibewatch.wallaby.core.api.EntryPage
 import com.vibewatch.wallaby.core.api.Fetched
@@ -184,7 +185,12 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
      * unread, then starred. Plans are fetched whole and only when they changed.
      */
     @Throws(Exception::class)
-    suspend fun prefetch(voice: String, unread: Int = 30, withVoice: Boolean = true): PrefetchReport {
+    /**
+     * Keeps the listen queue, the newest unread and the starred articles, with their speech plans
+     * for [voice]. [prepareVoice] fetches a voice the plans need that the app does not ship (the
+     * Chinese one), once, so those articles can be heard offline too.
+     */
+    suspend fun prefetch(voice: String, unread: Int = 30, withVoice: Boolean = true, prepareVoice: (suspend (ModelDownload) -> Unit)? = null): PrefetchReport {
         sync()
         val queue = queue()
         val ids = LinkedHashSet<String>()
@@ -195,11 +201,16 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
         var plans = 0
         var failed = 0
         var voiceAllowed = withVoice
+        val voicesReady = mutableSetOf<String>()
         for (id in ids) {
             try {
                 val entry = if (store.isFresh(id, DAY_MS)) store.entry(id)!! else api.entry(id).also(store::putEntry).also { articles++ }
                 if (voiceAllowed && speechLanguageOf(entry.language) != null) {
                     if (fetchPlan(id, voice)) plans++
+                    val download = store.plan(id, voice)?.page?.download
+                    if (download != null && prepareVoice != null && voicesReady.add(download.model.sha256 + download.voice.sha256)) {
+                        try { prepareVoice(download) } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { failed++ }
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled

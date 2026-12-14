@@ -249,7 +249,7 @@ private fun VoicePicker(voice: NarrationVoice, options: List<NarrationVoice>, on
 }
 
 fun statusLine(state: NarrationState): String = when (state.status) {
-    NarrationStatus.Preparing -> if (state.paragraphCount == 0) "Preparing the voice…" else "Preparing paragraph ${state.paragraph + 1} of ${state.paragraphCount}…"
+    NarrationStatus.Preparing -> if (state.download != null) "Downloading the Chinese voice (one time)… ${(state.download!! * 100).toInt()}%" else if (state.paragraphCount == 0) "Preparing the voice…" else "Preparing paragraph ${state.paragraph + 1} of ${state.paragraphCount}…"
     NarrationStatus.Finished -> "Finished reading"
     NarrationStatus.Failed -> "Natural voice"
     NarrationStatus.Paused -> if (state.paragraphCount > 0) "Paused · paragraph ${state.paragraph + 1} of ${state.paragraphCount}" else "Paused"

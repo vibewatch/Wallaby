@@ -89,6 +89,7 @@ class WallabyGraph(
         voice = NarrationVoice.of(voice),
         speed = speed,
         chineseVoice = NarrationVoice.of(voice, "zh"),
+        downloads = modelFiles.downloads,
     )
     val backend = LibraryListenBackend(library, scope) { mutablePreferences.value ?: loadPreferences() }
     val listen = ListenSession(scope, narrator, backend) { (NSProcessInfo.processInfo.systemUptime * 1000).toLong() }
@@ -118,7 +119,7 @@ class WallabyGraph(
     /** Keeps articles for offline in the background; [done] gets the report, or null when it failed. */
     fun prefetch(voice: String, unread: Int, withVoice: Boolean, done: (com.vibewatch.wallaby.core.offline.PrefetchReport?) -> Unit) {
         scope.launch {
-            val report = runCatching { library.sync(); library.prefetch(NarrationVoice.preference(voice), unread, withVoice) }.getOrNull()
+            val report = runCatching { library.sync(); library.prefetch(NarrationVoice.preference(voice), unread, withVoice) { download -> modelFiles.get(download.model); modelFiles.get(download.voice) } }.getOrNull()
             done(report)
         }
     }

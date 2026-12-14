@@ -31,6 +31,7 @@ class LibraryTest {
         val requests = mutableListOf<String>()
         var planVersion = 1
         var planTooLarge = false
+        var chinese = false
 
         class Article(val id: String, var archived: Boolean = false, var starred: Boolean = false, var progress: Double = 0.0, var paragraph: Int? = null)
 
@@ -42,7 +43,8 @@ class LibraryTest {
             val paragraphs = (from until minOf(total, from + count)).joinToString(",") { i ->
                 """{"index":$i,"text":"P$i v$planVersion","chunks":[{"start":0,"end":2,"inputs":[[0,5,0]],"aligned":true,"words":[[0,2,1,1,-1]],"edges":[1,1]}]}"""
             }
-            return """{"entryId":"$id","model":"paradee-8m-v1.3","voice":{"id":"af_heart","index":0},"sampleRate":24000,"paragraphCount":$total,"from":$from,"paragraphs":[$paragraphs]}"""
+            return """{"entryId":"$id","model":"paradee-8m-v1.3","voice":{"id":"af_heart","index":0},"sampleRate":24000,"paragraphCount":$total,"from":$from,"paragraphs":[$paragraphs]""" +
+                (if (chinese) ""","language":"zh","download":{"model":{"url":"/api/speech-models/kokoro-zh/model.onnx","sha256":"m1","bytes":10},"voice":{"url":"/api/speech-models/kokoro-zh/voices/zf_001.bin","sha256":"v1","bytes":2}}""" else "") + "}"
         }
 
         val api = WallabyApi(Connection("https://w.example", "t")) { method, url, headers, body ->
@@ -162,6 +164,18 @@ class LibraryTest {
         library.update(library.entry("e2"), archived = true)
         assertTrue(server.articles.getValue("e1").starred)
         assertTrue(server.articles.getValue("e2").archived)
+    }
+
+    @Test fun fetchesADownloadedVoiceOnceForAllTheArticlesThatNeedIt() = runTest {
+        val server = Server().apply { chinese = true }
+        val library = Library(server.api, store())
+        val prepared = mutableListOf<String>()
+        val report = library.prefetch("af_heart,zf_001", unread = 5, prepareVoice = { prepared += it.voice.url })
+        assertEquals(listOf("/api/speech-models/kokoro-zh/voices/zf_001.bin"), prepared)
+        assertEquals(0, report.failed)
+
+        val failing = Library(server.api, OfflineStore(files, "/other".toPath(), Sealer.None) { clock })
+        assertEquals(1, failing.prefetch("af_heart,zf_001", unread = 5, prepareVoice = { error("disk full") }).failed)
     }
 
     @Test fun downloadsAPlanOnlyWhenItChangedAndPagesLargeOnes() = runTest {
