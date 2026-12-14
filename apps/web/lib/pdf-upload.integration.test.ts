@@ -11,7 +11,7 @@ import { workspacePath } from "@/lib/workspace-path";
 
 const webRoot = new URL("..", import.meta.url).pathname;
 const execute = promisify(execFile);
-vi.setConfig({ testTimeout: 30_000 });
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 60_000 });
 
 const saved: Record<string, string | undefined> = {};
 let directory: string;

@@ -509,6 +509,10 @@ form.dragging .pdf-upload-field, .pdf-upload-field:focus-within { color: var(--f
 .token-list form { display: contents; }
 .token-list button { padding: 5px; color: var(--quiet); background: transparent; border: 0; }
 .token-list button:hover { color: var(--danger); }
+.feed-list small { overflow-wrap: anywhere; }
+.feed-list .feed-error { color: var(--danger); }
+.opml-import { position: relative; display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+.opml-import input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .credential-form { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .credential-form input { min-width: 0; padding: 10px 11px; background: var(--white); border: 1px solid var(--line-strong); border-radius: 4px; font-size: .72rem; }
 .credential-form input:first-child { grid-column: 1 / -1; }

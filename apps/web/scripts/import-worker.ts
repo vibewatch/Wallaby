@@ -1,5 +1,6 @@
 import { runAiWorker } from "../lib/ai/artifacts";
 import { db } from "../lib/db";
+import { runFeedWorker } from "../lib/feeds/subscriptions";
 import { runImportWorker } from "../lib/import-queue";
 import { pruneExpiredRecords } from "../lib/maintenance";
 import { validateProductionEnvironment } from "../lib/production-config";
@@ -36,12 +37,14 @@ async function main(): Promise<void> {
     timer.unref();
   }
   try {
-    // Imports and Wallaby Studio's queued work (documents, audio overview scripts, illustrations) share the worker.
-    const [processed, generated] = await Promise.all([
+    // Imports, Wallaby Studio's queued work (documents, audio overview scripts, illustrations), and
+    // feed checks share the worker. New feed items join the import queue.
+    const [processed, generated, feeds] = await Promise.all([
       runImportWorker({ once, signal: controller.signal }),
       runAiWorker({ once, signal: controller.signal }),
+      runFeedWorker({ once, signal: controller.signal }),
     ]);
-    if (once) console.info(`Processed ${processed} import job${processed === 1 ? "" : "s"} and ${generated} Studio item${generated === 1 ? "" : "s"}.`);
+    if (once) console.info(`Processed ${processed} import job${processed === 1 ? "" : "s"} and ${generated} Studio item${generated === 1 ? "" : "s"}, and checked ${feeds} feed${feeds === 1 ? "" : "s"}.`);
   } finally {
     clearInterval(timer);
     await db.$disconnect();
