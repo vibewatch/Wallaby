@@ -145,7 +145,7 @@ struct ReaderScreen: View {
                 }
                 Menu {
                     Button { typography = true } label: { Label("Text settings", systemImage: "textformat.size") }
-                    Button { tagging = true } label: { Label(entry?.tags.isEmpty == false ? "Tags" : "Add tags", systemImage: "tag") }
+                    Button { tagging = true } label: { Label(entry.tags.isEmpty ? "Add tags" : "Tags", systemImage: "tag") }
                     Button { openHighlights() } label: { Label("Highlights", systemImage: "highlighter") }
                     Button { translation == nil ? translate() : (translation = nil) } label: {
                         Label(translating ? "Translating…" : translation != nil ? "Hide translation" : "Translate (from \(StudioCredits.shared.translation(characters: entry.readingTime * 1200)) credits)", systemImage: "character.book.closed")
