@@ -25,6 +25,31 @@ const mono = localFont({
   preload: false,
 });
 
+// Reader typefaces for dyslexia and low vision (SIL Open Font Licence 1.1). Not preloaded:
+// browsers fetch them only when a reader chooses one in Settings.
+const dyslexic = localFont({
+  src: [
+    { path: "../../../node_modules/@fontsource/opendyslexic/files/opendyslexic-latin-400-normal.woff2", weight: "400", style: "normal" },
+    { path: "../../../node_modules/@fontsource/opendyslexic/files/opendyslexic-latin-400-italic.woff2", weight: "400", style: "italic" },
+    { path: "../../../node_modules/@fontsource/opendyslexic/files/opendyslexic-latin-700-normal.woff2", weight: "700", style: "normal" },
+    { path: "../../../node_modules/@fontsource/opendyslexic/files/opendyslexic-latin-700-italic.woff2", weight: "700", style: "italic" },
+  ],
+  variable: "--font-dyslexic",
+  display: "swap",
+  preload: false,
+});
+const hyperlegible = localFont({
+  src: [
+    { path: "../../../node_modules/@fontsource/atkinson-hyperlegible/files/atkinson-hyperlegible-latin-400-normal.woff2", weight: "400", style: "normal" },
+    { path: "../../../node_modules/@fontsource/atkinson-hyperlegible/files/atkinson-hyperlegible-latin-400-italic.woff2", weight: "400", style: "italic" },
+    { path: "../../../node_modules/@fontsource/atkinson-hyperlegible/files/atkinson-hyperlegible-latin-700-normal.woff2", weight: "700", style: "normal" },
+    { path: "../../../node_modules/@fontsource/atkinson-hyperlegible/files/atkinson-hyperlegible-latin-700-italic.woff2", weight: "700", style: "italic" },
+  ],
+  variable: "--font-hyperlegible",
+  display: "swap",
+  preload: false,
+});
+
 export const metadata: Metadata = {
   title: { default: "Wallaby", template: "%s · Wallaby" },
   description: "A quiet, self-hosted home for the articles you want to keep.",
@@ -47,7 +72,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   const theme = parseTheme((await cookies()).get(THEME_COOKIE)?.value);
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
-    <html lang="en" className={`${mona.variable} ${mono.variable}`} data-scroll-behavior="smooth" suppressHydrationWarning data-theme={themeAttribute(theme)} data-theme-preference={theme}>
+    <html lang="en" className={`${mona.variable} ${mono.variable} ${dyslexic.variable} ${hyperlegible.variable}`} data-scroll-behavior="smooth" suppressHydrationWarning data-theme={themeAttribute(theme)} data-theme-preference={theme}>
       {/* The theme script below sets data-theme from the system preference before hydration, on purpose. */}
       <head>
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: themeBootstrapScript(theme) }} />
