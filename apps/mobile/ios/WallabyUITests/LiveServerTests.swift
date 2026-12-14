@@ -26,14 +26,17 @@ final class LiveServerTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["How tides work"].waitForExistence(timeout: 60), "The library lists the seeded articles")
         // The system offers to keep the token with the passwords; the test doesn't want it to.
         let notNow = app.buttons["Not Now"]
-        if notNow.waitForExistence(timeout: 10) { notNow.tap() }
+        if notNow.waitForExistence(timeout: 10) {
+            notNow.tap()
+            XCTAssertTrue(notNow.waitForNonExistence(timeout: 10))
+        }
     }
 
     /// Reading, the text view, listening with the natural voice, the mini player, the queue,
     /// settings saved on the instance, and Studio's notice when the instance has no AI provider.
     func testReadListenQueueSettingsAndStudio() throws {
         // The reader shows the article.
-        app.staticTexts["How tides work"].tap()
+        openArticle("How tides work")
         XCTAssertTrue(element("article").waitForExistence(timeout: 30), "The article page renders")
 
         // The text view shows the paragraphs from the instance, and switches back.
@@ -62,7 +65,7 @@ final class LiveServerTests: XCTestCase {
         XCTAssertTrue(mini.waitForNonExistence(timeout: 15), "Stopping hides the mini player")
 
         // Another article goes into the listen queue from the reader, and shows on the queue screen.
-        app.staticTexts["Why bees dance"].tap()
+        openArticle("Why bees dance")
         XCTAssertTrue(element("article").waitForExistence(timeout: 30))
         app.buttons["More"].tap()
         app.buttons["Add to listen queue"].tap()
@@ -92,10 +95,18 @@ final class LiveServerTests: XCTestCase {
         app.navigationBars.buttons.element(boundBy: 0).tap()
 
         // Studio says plainly that the instance has no AI provider.
-        app.staticTexts["A short history of bread"].tap()
+        openArticle("A short history of bread")
         XCTAssertTrue(element("article").waitForExistence(timeout: 30))
         app.buttons["Studio: summary and questions"].tap()
         XCTAssertTrue(app.staticTexts["studio-unavailable"].waitForExistence(timeout: 30), "Studio explains that it is not set up")
+    }
+
+    /// The library row is one button whose label ends with the title; tapping the title text
+    /// inside it doesn't always open it.
+    private func openArticle(_ title: String) {
+        let row = app.buttons.matching(NSPredicate(format: "label ENDSWITH %@", title)).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 30), "The library lists “\(title)”")
+        row.tap()
     }
 
     private func element(_ identifier: String) -> XCUIElement {
