@@ -1,0 +1,223 @@
+/**
+ * Cached speech plans. Planning a paragraph runs eSpeak-NG, one chunk at a time per process, so
+ * a long article (hundreds of paragraphs) takes seconds; the plan only changes with the article's
+ * text, the voice, or the model. Plans are kept per entry, voice, and model with the SHA-256 of
+ * the article's paragraphs: in memory for the most recent articles, and gzipped in the
+ * `SpeechPlanCache` table so they survive restarts and the worker can make them ahead of time.
+ * Paragraphs are planned as they are first asked for, so a paged request plans only its page.
+ */
+import { createHash } from "node:crypto";
+import { gunzipSync, gzipSync } from "node:zlib";
+
+import { onDeviceVoiceDirectory } from "@/lib/ai/availability";
+import { articleParagraphs } from "@/lib/ai/sources";
+import { db } from "@/lib/db";
+import { loadParadeeConfig, planParagraph, planVoice, type ParadeeConfig, type PlannedParagraph, type SpeechPlanVoice } from "@/lib/ondevice-tts/speech-plan";
+
+/** Plans are only valid for this model; a device with another one must not use them. */
+export const speechModel = "paradee-8m-v1.3";
+
+const defaultMaximumPlanBytes = 2 * 1024 * 1024;
+let planByteLimit = defaultMaximumPlanBytes;
+
+/** A whole-article plan larger than this (2 MB of JSON) is refused so the client pages instead. */
+export function maximumPlanBytes(): number {
+  return planByteLimit;
+}
+
+/** For tests: a smaller limit, so a small article is "too large"; null restores 2 MB. */
+export function setMaximumPlanBytes(bytes: number | null): void {
+  planByteLimit = bytes ?? defaultMaximumPlanBytes;
+}
+
+/** A small least-recently-used map: reading moves an item to the end, and the oldest go first. */
+export class LruMap<V> {
+  private readonly items = new Map<string, V>();
+  constructor(private readonly limit: number) {}
+
+  get(key: string): V | undefined {
+    const value = this.items.get(key);
+    if (value !== undefined) {
+      this.items.delete(key);
+      this.items.set(key, value);
+    }
+    return value;
+  }
+
+  set(key: string, value: V): void {
+    this.items.delete(key);
+    this.items.set(key, value);
+    while (this.items.size > this.limit) this.items.delete(this.items.keys().next().value!);
+  }
+
+  clear(): void {
+    this.items.clear();
+  }
+
+  get size(): number {
+    return this.items.size;
+  }
+}
+
+const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
+
+export type ArticleText = { contentHash: string; paragraphs: string[] };
+
+/** Splitting HTML into paragraphs needs a DOM; the result is remembered by the HTML's hash. */
+const texts = new LruMap<ArticleText>(200);
+/** Plans by entry, voice, and model; at most 200 articles. */
+const plans = new LruMap<{ contentHash: string; planned: (PlannedParagraph | null)[] }>(200);
+
+/** The article's speech paragraphs and their hash (the cache key and the ETag's basis). */
+export function articleText(html: string): ArticleText {
+  const key = sha256(html);
+  const known = texts.get(key);
+  if (known) return known;
+  const paragraphs = articleParagraphs(html);
+  const text = { contentHash: sha256(JSON.stringify(paragraphs)), paragraphs };
+  texts.set(key, text);
+  return text;
+}
+
+/** For tests: forget everything held in memory, as a restarted process would. */
+export function clearSpeechPlanMemory(): void {
+  texts.clear();
+  plans.clear();
+  artifactPlans.clear();
+}
+
+export function speechConfig(): Promise<ParadeeConfig> {
+  return loadParadeeConfig(onDeviceVoiceDirectory);
+}
+
+/** A strong validator for one response: the same text, voice, model, and range give the same plan. */
+export function speechPlanTag(contentHash: string, voice: string, range: string): string {
+  return `"${sha256([contentHash, voice, speechModel, range].join("|")).slice(0, 32)}"`;
+}
+
+/** Whether an `If-None-Match` header names this ETag. */
+export function matchesTag(header: string | null, tag: string): boolean {
+  if (!header) return false;
+  return header.split(",").map((value) => value.trim().replace(/^W\//, "")).some((value) => value === tag || value === "*");
+}
+
+export type PlanSource = "memory" | "database" | "planned";
+
+function logTiming(fields: Record<string, unknown>): void {
+  console.info(JSON.stringify({ level: "info", event: "speech.plan", service: "wallaby", ...fields, timestamp: new Date().toISOString() }));
+}
+
+/**
+ * The planned paragraphs `from` to `from + count` (or all of them) of an entry's article, planning
+ * and storing any not planned before. Logs how long it took and where the plan came from.
+ */
+export async function planEntryParagraphs(
+  entryId: string,
+  text: ArticleText,
+  config: ParadeeConfig,
+  voice: SpeechPlanVoice,
+  range: { from: number; count: number } | "all",
+): Promise<{ paragraphs: PlannedParagraph[]; source: PlanSource }> {
+  const started = performance.now();
+  const key = `${entryId}|${voice.id}|${speechModel}`;
+  let cached = plans.get(key);
+  let source: PlanSource = "memory";
+  if (!cached || cached.contentHash !== text.contentHash) {
+    source = "database";
+    const row = await db.speechPlanCache.findUnique({ where: { entryId_voice_model: { entryId, voice: voice.id, model: speechModel } } });
+    const stored = row && row.contentHash === text.contentHash ? decodePlan(row.plan, text.paragraphs.length) : null;
+    cached = { contentHash: text.contentHash, planned: stored ?? text.paragraphs.map(() => null) };
+    if (!stored) source = "planned";
+  }
+
+  const from = range === "all" ? 0 : Math.min(range.from, text.paragraphs.length);
+  const to = range === "all" ? text.paragraphs.length : Math.min(text.paragraphs.length, range.from + range.count);
+  let planned = 0;
+  for (let index = from; index < to; index++) {
+    if (cached.planned[index]) continue;
+    cached.planned[index] = await planParagraph(index, text.paragraphs[index]!, config, voice);
+    planned += 1;
+  }
+  plans.set(key, cached);
+  if (planned) {
+    source = "planned";
+    const plan = encodePlan(cached.planned);
+    await db.speechPlanCache.upsert({
+      where: { entryId_voice_model: { entryId, voice: voice.id, model: speechModel } },
+      create: { entryId, voice: voice.id, model: speechModel, contentHash: text.contentHash, paragraphCount: text.paragraphs.length, plan },
+      update: { contentHash: text.contentHash, paragraphCount: text.paragraphs.length, plan },
+    }).catch((error: unknown) => {
+      // The entry was deleted meanwhile; there is nothing to keep the plan for.
+      if (!(error instanceof Error && "code" in error && (error.code === "P2003" || error.code === "P2025"))) throw error;
+    });
+  }
+  if (source !== "memory") {
+    logTiming({ entryId, voice: voice.id, source, paragraphs: to - from, planned, paragraphCount: text.paragraphs.length, durationMs: Math.round(performance.now() - started) });
+  }
+  return { paragraphs: cached.planned.slice(from, to) as PlannedParagraph[], source };
+}
+
+function encodePlan(planned: (PlannedParagraph | null)[]): Uint8Array<ArrayBuffer> {
+  return new Uint8Array(gzipSync(JSON.stringify(planned)));
+}
+
+function decodePlan(plan: Uint8Array, length: number): (PlannedParagraph | null)[] | null {
+  try {
+    const value = JSON.parse(gunzipSync(plan).toString("utf8")) as unknown;
+    return Array.isArray(value) && value.length === length ? value as (PlannedParagraph | null)[] : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Plans an entry's whole article ahead of listening, as the worker does for queued entries. */
+export async function warmEntryPlan(entryId: string, voiceId?: string): Promise<boolean> {
+  const entry = await db.entry.findUnique({ where: { id: entryId }, select: { id: true, content: true, language: true } });
+  if (!entry || (entry.language && !entry.language.toLowerCase().startsWith("en"))) return false;
+  const config = await speechConfig();
+  await planEntryParagraphs(entry.id, articleText(entry.content ?? ""), config, planVoice(config, voiceId), "all");
+  return true;
+}
+
+/** The two voices of an audio overview, the same as the web podcast player. */
+export const podcastVoiceIds = { host: "af_heart", guest: "bm_fable" } as const;
+export type PodcastSpeaker = keyof typeof podcastVoiceIds;
+export type PodcastSegment = { speaker: PodcastSpeaker; text: string };
+
+export type ArtifactSpeechPlan = {
+  voices: Record<PodcastSpeaker, SpeechPlanVoice>;
+  turns: { index: number; speaker: PodcastSpeaker; voice: SpeechPlanVoice; paragraph: PlannedParagraph }[];
+};
+
+const artifactPlans = new LruMap<ArtifactSpeechPlan>(50);
+
+/** The hash an audio overview's speech plan is cached and tagged by. */
+export function segmentsHash(segments: PodcastSegment[]): string {
+  return sha256(JSON.stringify([speechModel, segments]));
+}
+
+/** Plans every turn of an audio overview's script with its speaker's voice. */
+export async function planPodcast(artifactId: string, segments: PodcastSegment[], config: ParadeeConfig): Promise<ArtifactSpeechPlan> {
+  const key = `${artifactId}|${segmentsHash(segments)}`;
+  const known = artifactPlans.get(key);
+  if (known) return known;
+  const started = performance.now();
+  const voices = { host: planVoice(config, podcastVoiceIds.host), guest: planVoice(config, podcastVoiceIds.guest) };
+  const turns: ArtifactSpeechPlan["turns"] = [];
+  for (const [index, segment] of segments.entries()) {
+    const voice = voices[segment.speaker];
+    turns.push({ index, speaker: segment.speaker, voice, paragraph: await planParagraph(index, segment.text, config, voice) });
+  }
+  const plan = { voices, turns };
+  artifactPlans.set(key, plan);
+  logTiming({ artifactId, source: "planned", paragraphs: segments.length, planned: segments.length, durationMs: Math.round(performance.now() - started) });
+  return plan;
+}
+
+/** An audio overview's script, or null when the content is not one. */
+export function podcastSegments(content: unknown): PodcastSegment[] | null {
+  const segments = (content as { segments?: unknown } | null)?.segments;
+  if (!Array.isArray(segments)) return null;
+  return segments.filter((segment): segment is PodcastSegment =>
+    Boolean(segment) && typeof segment.text === "string" && (segment.speaker === "host" || segment.speaker === "guest"));
+}
