@@ -2,7 +2,8 @@
 
 How to use Wallaby on the web, from the browser companion, and on Android and
 iOS. The screenshots were taken from a test instance filled with sample
-articles.
+articles: the web and Android ones locally, and the iOS ones on a simulator in
+CI.
 
 - [Sign in](#sign-in)
 - [The library](#the-library)
@@ -258,15 +259,30 @@ The sparkle button opens **Studio**:
 ## The iOS app
 
 The iOS app (iOS 17 and newer) has the same screens and features as the Android
-app, on the same shared core. It differs in a few ways:
-- Listening shows on the lock screen, in Control Center, and in CarPlay.
-- It saves from the **Share** menu through its own share extension.
-- It keeps articles offline with background app refresh, and downloads voices
-  only on networks that are not metered.
+app, on the same shared core. Connect it the same way: scan the QR code, or
+type the address and paste a token.
 
-No iOS screenshots yet: they need a Mac with Xcode, which the documentation
-machine doesn't have. See [the mobile README](../apps/mobile/README.md#ios) for
-building it.
+| Connect | Library | Reader |
+| --- | --- | --- |
+| ![The connect screen](images/ios/connect.png) | ![The library](images/ios/library.png) | ![The reader](images/ios/reader.png) |
+
+| Listening | Listen queue | Settings |
+| --- | --- | --- |
+| ![Listening with the natural voice](images/ios/listen.png) | ![The listen queue](images/ios/queue.png) | ![Settings](images/ios/settings.png) |
+
+| Studio | Audio overview | Parallel translation | A Chinese article |
+| --- | --- | --- | --- |
+| ![A Studio summary](images/ios/studio.png) | ![An audio overview](images/ios/audio-overview.png) | ![A parallel translation](images/ios/translation.png) | ![A Chinese article](images/ios/reader-chinese.png) |
+
+Where it differs from Android:
+- Listening shows on the lock screen, in Control Center, and in CarPlay, and
+  keeps playing in the background.
+- **Share → Wallaby** saves links and PDFs from any app through the app's share
+  extension.
+- Background app refresh keeps articles offline, and voices are downloaded only
+  on networks that are not metered.
+
+[The mobile README](../apps/mobile/README.md#ios) covers building it.
 
 ## The browser companion
 
