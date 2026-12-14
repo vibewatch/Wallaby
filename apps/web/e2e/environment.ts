@@ -24,4 +24,6 @@ export const e2eEnvironment: Record<string, string> = {
   TWO_FACTOR_EMAIL_FROM: "Wallaby <wallaby@example.test>",
   // The browser suite stays offline: an unreachable test address must not send a lookup to the Internet Archive.
   WALLABY_ARCHIVE_FALLBACK: "false",
+  // Never reach a real AI provider, whatever the shell running the suite exports.
+  WALLABY_AI_PROVIDER: "none",
 };
