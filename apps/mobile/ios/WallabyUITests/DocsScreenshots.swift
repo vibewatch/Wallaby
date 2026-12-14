@@ -114,7 +114,7 @@ final class DocsScreenshots: XCTestCase {
     }
 
     private func openArticle(_ title: String) {
-        let row = app.buttons.matching(NSPredicate(format: "label ENDSWITH %@", title)).firstMatch
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 30), "The library lists “\(title)”")
         row.tap()
     }
