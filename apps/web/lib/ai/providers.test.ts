@@ -94,9 +94,11 @@ describe("plans", () => {
 describe("audio overviews", () => {
   it("fit their length to the sources", async () => {
     const { podcastMinutes, podcastInstruction } = await import("@/lib/ai/prompts");
-    expect(podcastMinutes(800)).toBe(3);
+    expect(podcastMinutes(800)).toBe(1);
+    expect(podcastMinutes(4_000)).toBe(3);
     expect(podcastMinutes(6 * 250 * 7)).toBe(7);
     expect(podcastMinutes(500_000)).toBe(12);
-    expect(podcastInstruction(800)).toContain("about 3 minutes (450 words)");
+    expect(podcastInstruction(800)).toContain("about 1 minute (150 words)");
+    expect(podcastInstruction(4_000)).toContain("about 3 minutes (450 words)");
   });
 });

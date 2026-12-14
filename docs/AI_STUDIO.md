@@ -181,7 +181,7 @@ order below.
 | Provider | Variables |
 |---|---|
 | `anthropic` | `ANTHROPIC_API_KEY`, or `ANTHROPIC_AUTH_TOKEN` with `ANTHROPIC_BASE_URL` for a gateway. `WALLABY_AI_MODEL` defaults to `claude-opus-5-5`. `WALLABY_AI_FALLBACKS=off` for gateways that reject the server-side fallback parameter |
-| `azure-openai` | `AZURE_OPENAI_ENDPOINT` (such as `https://<resource>.openai.azure.com`), `AZURE_OPENAI_DEPLOYMENT` (the deployment name), and `AZURE_OPENAI_API_KEY`; without a key, Microsoft Entra ID is used |
+| `azure-openai` | `AZURE_OPENAI_ENDPOINT` (such as `https://<resource>.openai.azure.com`, or a Foundry resource's `https://<resource>.services.ai.azure.com`), `AZURE_OPENAI_DEPLOYMENT` (the deployment name), and `AZURE_OPENAI_API_KEY`; without a key, Microsoft Entra ID is used |
 | `openai` | `OPENAI_API_KEY` and `WALLABY_AI_MODEL`; `OPENAI_BASE_URL` points it at any OpenAI-compatible server instead |
 
 `WALLABY_AI_REASONING=on` sends each feature's effort as `reasoning_effort`, for OpenAI reasoning
@@ -247,8 +247,7 @@ keeps them only when the SHA-256 matches, and speaks with them the same way, one
 The production start-up check rejects half-configured providers (a chosen provider missing its
 settings, an Azure OpenAI or image endpoint that is not HTTPS, an image endpoint without a model,
 a Stripe key without its webhook secret), and warns about a test-mode Stripe key, Stripe without
-prices, Studio settings without a text provider, and leftover `AZURE_SPEECH_*` settings, which
-are no longer used.
+prices, and Studio settings without a text provider.
 
 Microsoft Entra ID authentication uses `@azure/identity`'s default chain: a managed identity on
 Azure (set `AZURE_CLIENT_ID` when the host has several), workload identity, a service principal
@@ -409,6 +408,16 @@ Studio is available to every client over the JSON API, with the same plan and cr
 
 ## Testing
 
+- `scripts/prompt-evaluation/evaluate.ts` checks the prompts themselves with the configured
+  provider (billed): every feature runs on the purpose-written articles in `fixtures.ts` (figures,
+  dates, an opinion, Chinese, an instruction planted in an article, a two-paragraph item) through
+  the production prompt code. Automatic checks catch citations, counts, chronology, markup in
+  scripts read aloud, source markers in summaries, and obeyed planted instructions, and the
+  model grades each output against criteria for its task. `--only summary,podcast,…` runs some
+  tasks, `--label` names the result in `.tmp/prompt-evaluation/`, and `WALLABY_EVAL_BUDGET`
+  (default $1.50) stops a run before it costs more. Run it after changing `lib/ai/prompts.ts`
+  or the model. With `gpt-6-luna` on Azure (December 2026) every task scored 4.5–5 of 5;
+  reasoning effort (`WALLABY_AI_REASONING=on`) did not improve the results, so it stays off.
 - `lib/ai/text-providers.test.ts` covers provider selection, Azure OpenAI and OpenAI-compatible
   client settings, streaming, structured outputs, refusals, content filtering, and error
   messages, against stand-in clients.
