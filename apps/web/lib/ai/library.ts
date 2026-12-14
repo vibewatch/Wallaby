@@ -28,7 +28,7 @@ const paragraphCharacterLimit = 2_400;
 
 /** Words that say what kind of question it is rather than what it is about. */
 const stopwords = new Set(`a about above after again against all also am an and any are as at be because been before being below between both but by can could did do does doing down during each few for from further had has have having he her here hers him his how i if in into is it its itself just me more most my no nor not now of off on once only or other our ours out over own said same she should so some such than that the their theirs them then there these they this those through to too under until up very was we were what when where which while who whom why will with would you your yours
-  according anything article articles collected discuss discussed does explain find know library mention mentioned mentions read saved say says something tell thing things think wallaby write written wrote`.split(/\s+/));
+  according anything article articles collected discuss discussed does explain find know library mention mentioned mentions read save saved saving say says something tell thing things think wallaby write written wrote`.split(/\s+/));
 
 const cjk = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
 
@@ -37,7 +37,7 @@ function stem(word: string): string {
   if (word.length >= 6 && word.endsWith("ing")) return word.slice(0, -3);
   if (word.length >= 7 && word.endsWith("ic")) return word.slice(0, -2);
   if (word.length >= 5 && word.endsWith("ies")) return word.slice(0, -3);
-  if (word.length >= 5 && (word.endsWith("es") || word.endsWith("ed"))) return word.slice(0, -2);
+  if (word.length >= 5 && (/(?:s|x|z|ch|sh)es$/.test(word) || word.endsWith("ed"))) return word.slice(0, -2);
   if (word.length >= 4 && word.endsWith("s") && !word.endsWith("ss")) return word.slice(0, -1);
   return word;
 }
