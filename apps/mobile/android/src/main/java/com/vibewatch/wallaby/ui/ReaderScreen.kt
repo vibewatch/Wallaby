@@ -1,73 +1,33 @@
 package com.vibewatch.wallaby.ui
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Archive
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.Headphones
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.OpenInBrowser
-import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.StarBorder
-import androidx.compose.material.icons.rounded.TextFields
-import androidx.compose.material.icons.rounded.Unarchive
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableDoubleStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.StrokeCap
@@ -79,76 +39,93 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
+import com.vibewatch.wallaby.app.AppGraph
+import com.vibewatch.wallaby.core.api.Annotation
+import com.vibewatch.wallaby.core.api.CitedSource
 import com.vibewatch.wallaby.core.api.Entry
-import com.vibewatch.wallaby.data.ListenSettings
-import com.vibewatch.wallaby.data.ReaderSettings
+import com.vibewatch.wallaby.core.api.UsageEvent
+import com.vibewatch.wallaby.core.api.WallabyException
+import com.vibewatch.wallaby.core.listen.Track
+import com.vibewatch.wallaby.core.reader.ArticleText
 import com.vibewatch.wallaby.core.reader.ReaderStyle
+import com.vibewatch.wallaby.core.reader.ReaderTint
 import com.vibewatch.wallaby.core.reader.readerDocument
-import com.vibewatch.wallaby.core.api.WallabyApi
-import com.vibewatch.wallaby.speech.AudioTrackPlayer
-import com.vibewatch.wallaby.core.speech.NarrationVoice
-import com.vibewatch.wallaby.core.speech.Narrator
-import com.vibewatch.wallaby.speech.VoiceModel
+import com.vibewatch.wallaby.core.speech.NarrationStatus
+import com.vibewatch.wallaby.core.studio.StudioCredits
+import com.vibewatch.wallaby.core.studio.Translation
+import com.vibewatch.wallaby.data.ReaderSettings
+import com.vibewatch.wallaby.playback.PlaybackConnection
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * One saved article. [onChanged] receives the entry after archiving or
- * starring; [onDeleted] after deletion; [persistProgress] runs outside this
- * screen so leaving it does not cancel the last save.
+ * One saved article, in the web reader or as plain paragraphs (for highlighting and translations).
+ * Listening goes through the app-wide session, so it carries on after leaving the article; while
+ * this article is being read the sentence is marked and followed in the page. [onChanged] receives
+ * the entry after archiving or starring, [onDeleted] after deletion, and [onOpenEntry] a cited article.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReaderScreen(
     entryId: String,
-    api: WallabyApi,
+    graph: AppGraph,
     onBack: () -> Unit,
     onChanged: (Entry) -> Unit,
     onDeleted: (String) -> Unit,
-    persistProgress: (String, Double) -> Unit,
+    onOpenEntry: (String, Int?) -> Unit,
+    startParagraph: Int? = null,
 ) {
     val context = LocalContext.current
     val dark = isSystemInDarkTheme()
+    val api = graph.api
+    val library = graph.library
     val settings = remember { ReaderSettings(context) }
     var style by remember { mutableStateOf(settings.load()) }
     var entry by remember { mutableStateOf<Entry?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var menu by remember { mutableStateOf(false) }
+    var listenMenu by remember { mutableStateOf(false) }
     var typography by remember { mutableStateOf(false) }
+    var studio by remember { mutableStateOf(false) }
+    var highlightsOpen by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var progress by remember { mutableDoubleStateOf(0.0) }
+    var textMode by rememberSaveable { mutableStateOf(startParagraph != null) }
+    var paragraphs by remember { mutableStateOf<List<String>?>(null) }
+    var annotations by remember { mutableStateOf<List<Annotation>>(emptyList()) }
+    var translation by remember { mutableStateOf<Translation?>(null) }
+    var translating by remember { mutableStateOf(false) }
+    var following by remember { mutableStateOf(true) }
+    val textList = rememberLazyListState()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    var listening by remember { mutableStateOf(false) }
-    val listenSettings = remember { ListenSettings(context) }
-    val narrator = remember(entryId) {
-        Narrator(
-            scope,
-            plans = { voice, from -> api.speech(entryId, voice, from) },
-            model = { VoiceModel.get(context) },
-            player = AudioTrackPlayer(),
-            voice = NarrationVoice.of(listenSettings.voice),
-            speed = listenSettings.speed,
-        )
-    }
-    DisposableEffect(narrator) { onDispose { narrator.release() } }
+    val listen by graph.listen.states.collectAsState()
+    val listeningHere = (listen.track as? Track.Article)?.entryId == entryId && listen.narration.status != NarrationStatus.Idle
+    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     BackHandler(onBack = onBack)
     LaunchedEffect(entryId) {
-        runCatching { api.entry(entryId) }
-            .onSuccess { entry = it; progress = it.readingProgress }
+        runCatching { library.entry(entryId) }
+            .onSuccess { entry = it; progress = it.readingProgress; graph.backend.usage(UsageEvent("opened", entryId)) }
             .onFailure { error = it.message ?: "The article could not load." }
+    }
+    LaunchedEffect(entryId, textMode) {
+        if (!textMode || paragraphs != null) return@LaunchedEffect
+        runCatching { api.paragraphs(entryId) }.onSuccess { paragraphs = it }.onFailure { snackbar.showSnackbar(it.message ?: "The text view could not load.") }
+        annotations = runCatching { api.annotations(entryId) }.getOrDefault(emptyList())
+        startParagraph?.let { textList.scrollToItem(it.coerceAtLeast(0)) }
     }
     // Save progress while reading, at most every few seconds, and once more on leaving.
     LaunchedEffect(entryId) {
         var saved = -1.0
         while (true) {
             delay(5_000)
-            if (entry != null && progress > saved + 0.02) { saved = progress; persistProgress(entryId, progress) }
+            if (entry != null && progress > saved + 0.02) { saved = progress; persist(graph, entryId, progress) }
         }
     }
-    DisposableEffect(entryId) { onDispose { if (entry != null) persistProgress(entryId, progress) } }
+    DisposableEffect(entryId) { onDispose { if (entry != null) persist(graph, entryId, progress) } }
 
     fun change(update: suspend () -> Entry, message: String) {
         scope.launch {
@@ -158,28 +135,83 @@ fun ReaderScreen(
         }
     }
 
+    fun listen(from: Int?) {
+        val current = entry ?: return
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            // For the playback controls in the notification; listening works without it too.
+            askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        PlaybackConnection.ensure(context)
+        following = true
+        graph.listen.play(Track.Article(current.id, current.displayTitle, current.domain, current.previewImage, current.listenParagraph), from)
+    }
+
+    fun translate() {
+        if (translating) return
+        translating = true
+        scope.launch {
+            try {
+                val language = graph.preferences.value?.translationLanguage ?: graph.loadPreferences()?.translationLanguage
+                var artifact = api.requestArtifact("translation", entryId = entryId, language = language)
+                while (artifact.pending) { delay(2_000); artifact = api.artifact(artifact.id) }
+                translation = Translation.of(artifact) ?: throw WallabyException(artifact.error ?: "The translation could not be made.")
+                textMode = true
+            } catch (problem: WallabyException) {
+                snackbar.showSnackbar(if (problem.code == "plan_required") "Translations come with Wallaby Plus. See Plans on the web." else problem.message ?: "The translation could not be made.")
+            } finally {
+                translating = false
+            }
+        }
+    }
+
+    fun highlight(paragraph: Int, range: IntRange) {
+        val texts = paragraphs ?: return
+        val selection = ArticleText.selection(texts, paragraph, range) ?: return
+        scope.launch {
+            runCatching { api.highlight(entryId, selection.quote, selection.prefix, selection.suffix) }
+                .onSuccess { annotations = annotations + it; snackbar.showSnackbar("Highlighted") }
+                .onFailure { snackbar.showSnackbar(it.message ?: "The highlight could not be saved.") }
+        }
+    }
+
     Scaffold(
         topBar = {
             Column {
                 TopAppBar(
                     title = {
-                        Text(
-                            entry?.domain?.removePrefix("www.").orEmpty(),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Text(entry?.domain?.removePrefix("www.").orEmpty(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     },
                     navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") } },
                     actions = {
                         val current = entry ?: return@TopAppBar
-                        if (!listening) IconButton(onClick = { listening = true; narrator.start(0) }) { Icon(Icons.Rounded.Headphones, "Listen") }
-                        IconButton(onClick = { typography = true }) { Icon(Icons.Rounded.TextFields, "Text settings") }
-                        IconButton(onClick = { share(context, current) }) { Icon(Icons.Rounded.Share, "Share") }
+                        if (!listeningHere) Box {
+                            IconButton(onClick = { if ((current.listenParagraph ?: 0) > 0) listenMenu = true else listen(0) }) { Icon(Icons.Rounded.Headphones, "Listen") }
+                            DropdownMenu(expanded = listenMenu, onDismissRequest = { listenMenu = false }) {
+                                DropdownMenuItem(text = { Text("Continue from paragraph ${(current.listenParagraph ?: 0) + 1}") }, onClick = { listenMenu = false; listen(current.listenParagraph) })
+                                DropdownMenuItem(text = { Text("Start from the beginning") }, onClick = { listenMenu = false; listen(0) })
+                            }
+                        }
+                        IconButton(onClick = { studio = true }) { Icon(Icons.Rounded.AutoAwesome, "Studio: summary and questions") }
+                        IconButton(onClick = { textMode = !textMode }) { Icon(if (textMode) Icons.Rounded.Article else Icons.Rounded.Notes, if (textMode) "Show the page" else "Show as text, to highlight") }
                         Box {
                             IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                DropdownMenuItem(text = { Text("Text settings") }, leadingIcon = { Icon(Icons.Rounded.TextFields, null) }, onClick = { menu = false; typography = true })
+                                DropdownMenuItem(text = { Text("Highlights") }, leadingIcon = { Icon(Icons.Rounded.BorderColor, null) }, onClick = {
+                                    menu = false
+                                    highlightsOpen = true
+                                    scope.launch { annotations = runCatching { api.annotations(entryId) }.getOrDefault(annotations) }
+                                })
+                                DropdownMenuItem(
+                                    text = { Text(if (translating) "Translating…" else if (translation != null) "Hide translation" else "Translate (from ${StudioCredits.translation(current.readingTime * 1_200)} credits)") },
+                                    leadingIcon = { Icon(Icons.Rounded.Translate, null) },
+                                    onClick = { menu = false; if (translation != null) translation = null else translate() },
+                                )
+                                DropdownMenuItem(text = { Text("Add to listen queue") }, leadingIcon = { Icon(Icons.Rounded.QueueMusic, null) }, onClick = {
+                                    menu = false
+                                    scope.launch { runCatching { library.enqueue(current) }.onSuccess { graph.listen.setQueue(it); snackbar.showSnackbar("Added to the listen queue") }.onFailure { snackbar.showSnackbar(it.message ?: "The queue could not be changed.") } }
+                                })
+                                DropdownMenuItem(text = { Text("Share") }, leadingIcon = { Icon(Icons.Rounded.Share, null) }, onClick = { menu = false; share(context, current) })
                                 DropdownMenuItem(text = { Text("Open original") }, leadingIcon = { Icon(Icons.Rounded.OpenInBrowser, null) }, onClick = { menu = false; openInBrowser(context, current.url) })
                                 DropdownMenuItem(
                                     text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
@@ -208,30 +240,41 @@ fun ReaderScreen(
             val current = entry
             when {
                 current != null -> {
-                    // A new style re-sets the article, keeping the reader's place.
-                    key(style) {
-                        val resumeAt = remember { progress }
-                        ArticleView(current, api, dark, style, initialProgress = resumeAt) { progress = it }
+                    val texts = paragraphs
+                    if (textMode && texts != null) {
+                        ArticleTextView(
+                            paragraphs = ArticleText.paragraphs(texts, annotations, translation?.paragraphs),
+                            style = style,
+                            narration = if (listeningHere) listen.narration else null,
+                            list = textList,
+                            following = following,
+                            onHighlight = ::highlight,
+                        )
+                    } else if (textMode) {
+                        CircularProgressIndicator(strokeWidth = 3.dp)
+                    } else {
+                        // A new style re-sets the article, keeping the reader's place.
+                        key(style) {
+                            val resumeAt = remember { progress }
+                            val sentence = if (listeningHere && following) ArticleText.findableSentence(listen.narration.text, listen.narration.sentence) else null
+                            ArticleView(current, api.baseUrl, dark, style, initialProgress = resumeAt, follow = sentence, onManualScroll = { if (listeningHere) following = false }) { progress = it }
+                        }
                     }
-                    if (listening) {
-                        val state by narrator.states.collectAsState()
+                    if (listeningHere) {
                         ListenPanel(
-                            state = state,
-                            onToggle = narrator::toggle,
-                            onPrevious = narrator::previous,
-                            onNext = narrator::next,
-                            onVoice = { narrator.setVoice(it); listenSettings.save(it.id, narrator.state.speed) },
-                            onSpeed = { narrator.setSpeed(it); listenSettings.save(narrator.state.voice.id, it) },
-                            onClose = { narrator.stop(); listening = false },
+                            state = listen,
+                            session = graph.listen,
+                            onVoice = { graph.narrator.setVoice(it); graph.listenSettings.save(it.id, listen.narration.speed) },
+                            onSpeed = { graph.narrator.setSpeed(it); graph.listenSettings.save(listen.narration.voice.id, it) },
+                            onClose = graph.listen::stop,
+                            onFollow = if (following) null else ({ following = true }),
                             modifier = Modifier.align(Alignment.BottomCenter),
                         )
                     } else ActionPill(
                         entry = current,
                         finished = progress > 0.92,
-                        onStar = { change({ api.update(current.id, starred = !current.starred) }, if (current.starred) "Removed from favorites" else "Added to favorites") },
-                        onArchive = {
-                            change({ api.update(current.id, archived = !current.archived) }, if (current.archived) "Moved back to Unread" else "Archived. Nicely done.")
-                        },
+                        onStar = { change({ library.update(current, starred = !current.starred) }, if (current.starred) "Removed from favorites" else "Added to favorites") },
+                        onArchive = { change({ library.update(current, archived = !current.archived) }, if (current.archived) "Moved back to Unread" else "Archived. Nicely done.") },
                         onOriginal = { openInBrowser(context, current.url) },
                         modifier = Modifier.align(Alignment.BottomCenter),
                     )
@@ -246,6 +289,35 @@ fun ReaderScreen(
         TypographySheet(style, onDismiss = { typography = false }) { style = it; settings.save(it) }
     }
 
+    if (studio) {
+        StudioSheet(graph, entryId, entry?.displayTitle.orEmpty(), onDismiss = { studio = false }) { source: CitedSource ->
+            studio = false
+            if (source.entryId == entryId) {
+                textMode = true
+                source.paragraph?.let { index -> scope.launch { delay(300); textList.animateScrollToItem(index) } }
+            } else {
+                onOpenEntry(source.entryId, source.paragraph)
+            }
+        }
+    }
+
+    if (highlightsOpen) {
+        HighlightsSheet(
+            annotations = annotations,
+            onDismiss = { highlightsOpen = false },
+            onOpen = { annotation ->
+                highlightsOpen = false
+                textMode = true
+                annotation.anchors.firstOrNull()?.let { anchor -> scope.launch { delay(300); textList.animateScrollToItem(anchor.paragraph) } }
+            },
+            onDelete = { annotation ->
+                scope.launch {
+                    runCatching { api.deleteAnnotation(annotation.id) }.onSuccess { annotations = annotations - annotation }.onFailure { snackbar.showSnackbar(it.message ?: "The highlight could not be removed.") }
+                }
+            },
+        )
+    }
+
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
@@ -256,7 +328,7 @@ fun ReaderScreen(
                 TextButton(onClick = {
                     confirmDelete = false
                     scope.launch {
-                        runCatching { api.delete(entryId) }
+                        runCatching { library.delete(entryId) }
                             .onSuccess { entry = null; onDeleted(entryId) }
                             .onFailure { snackbar.showSnackbar(it.message ?: "The article could not be deleted.") }
                     }
@@ -264,6 +336,34 @@ fun ReaderScreen(
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
         )
+    }
+}
+
+/** Saves reading progress from the app-wide scope, so leaving the article does not cancel it. */
+private fun persist(graph: AppGraph, entryId: String, progress: Double) {
+    graph.scope.launch { runCatching { graph.library.progress(entryId, progress) } }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HighlightsSheet(annotations: List<Annotation>, onDismiss: () -> Unit, onOpen: (Annotation) -> Unit, onDelete: (Annotation) -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Column(Modifier.padding(bottom = 24.dp).navigationBarsPadding()) {
+            Text("Highlights", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+            if (annotations.isEmpty()) {
+                Text("Switch to the text view and select words to highlight them. Highlights show on the web too.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp))
+            }
+            LazyColumn {
+                items(annotations, key = { it.id }) { annotation ->
+                    ListItem(
+                        headlineContent = { Text("“${annotation.quote}”", maxLines = 3, overflow = TextOverflow.Ellipsis, fontFamily = FontFamily.Serif) },
+                        supportingContent = annotation.text?.let { note -> { Text(note) } },
+                        trailingContent = { IconButton(onClick = { onDelete(annotation) }) { Icon(Icons.Rounded.DeleteOutline, "Remove highlight") } },
+                        modifier = Modifier.clickable { onOpen(annotation) },
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -301,7 +401,7 @@ private fun ActionPill(entry: Entry, finished: Boolean, onStar: () -> Unit, onAr
 @Composable
 private fun TypographySheet(style: ReaderStyle, onDismiss: () -> Unit, onChange: (ReaderStyle) -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
-        Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 32.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 32.dp).navigationBarsPadding().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(18.dp)) {
             Text("Reading", style = MaterialTheme.typography.headlineSmall)
             SettingLabel("Text size", "${style.fontSize}")
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -318,9 +418,15 @@ private fun TypographySheet(style: ReaderStyle, onDismiss: () -> Unit, onChange:
             SettingLabel("Typeface", null)
             Choice(listOf("Serif" to FontFamily.Serif, "Sans" to FontFamily.SansSerif), selected = if (style.serif) 0 else 1) { onChange(style.copy(serif = it == 0)) }
             SettingLabel("Line spacing", null)
-            Choice(listOf("Compact" to null, "Comfortable" to null, "Airy" to null), selected = ReaderStyle.lineHeights.indexOf(style.lineHeight).coerceAtLeast(0)) {
+            Choice(listOf("Compact" to null, "Comfortable" to null, "Airy" to null, "Widest" to null), selected = ReaderStyle.lineHeights.indexOf(style.lineHeight).coerceAtLeast(0)) {
                 onChange(style.copy(lineHeight = ReaderStyle.lineHeights[it]))
             }
+            SettingLabel("Letter spacing", null)
+            Choice(listOf("Normal" to null, "Wide" to null, "Wider" to null, "Widest" to null), selected = ReaderStyle.letterSpacings.indexOf(style.letterSpacing).coerceAtLeast(0)) {
+                onChange(style.copy(letterSpacing = ReaderStyle.letterSpacings[it]))
+            }
+            SettingLabel("Background tint", null)
+            Choice(ReaderTint.entries.map { it.label to null }, selected = style.tint.ordinal) { onChange(style.copy(tint = ReaderTint.entries[it])) }
         }
     }
 }
@@ -349,8 +455,24 @@ private fun Choice(options: List<Pair<String, FontFamily?>>, selected: Int, onSe
 }
 
 @Composable
-private fun ArticleView(entry: Entry, api: WallabyApi, dark: Boolean, style: ReaderStyle, initialProgress: Double, onProgress: (Double) -> Unit) {
+private fun ArticleView(
+    entry: Entry,
+    baseUrl: String,
+    dark: Boolean,
+    style: ReaderStyle,
+    initialProgress: Double,
+    follow: String?,
+    onManualScroll: () -> Unit,
+    onProgress: (Double) -> Unit,
+) {
     val context = LocalContext.current
+    var view by remember { mutableStateOf<WebView?>(null) }
+    // The sentence being read is found and marked with the WebView's own find-in-page, which also
+    // scrolls to it: no JavaScript needed, so the reader's sandbox stays as it is.
+    LaunchedEffect(view, follow) {
+        val web = view ?: return@LaunchedEffect
+        if (follow == null) web.clearMatches() else web.findAllAsync(follow)
+    }
     AndroidView(
         modifier = Modifier.fillMaxSize().testTag("article"),
         factory = { viewContext ->
@@ -359,6 +481,8 @@ private fun ArticleView(entry: Entry, api: WallabyApi, dark: Boolean, style: Rea
                 settings.allowFileAccess = false
                 settings.allowContentAccess = false
                 settings.domStorageEnabled = false
+                // Images come from the cache when offline.
+                settings.cacheMode = WebSettings.LOAD_CACHE_ELSE_NETWORK
                 setBackgroundColor(android.graphics.Color.TRANSPARENT)
                 webViewClient = object : WebViewClient() {
                     // Links leave the reading view for the browser instead of navigating inside it.
@@ -376,8 +500,15 @@ private fun ArticleView(entry: Entry, api: WallabyApi, dark: Boolean, style: Rea
                     val height = scrollableHeight(view as WebView)
                     if (height > 0) onProgress((scrollY.toDouble() / height).coerceIn(0.0, 1.0))
                 }
+                // A drag means the reader is looking elsewhere: stop following the voice until asked.
+                setOnTouchListener { touched, event ->
+                    if (event.actionMasked == android.view.MotionEvent.ACTION_MOVE) onManualScroll()
+                    if (event.actionMasked == android.view.MotionEvent.ACTION_UP) touched.performClick()
+                    false
+                }
                 // Relative URLs, such as images Wallaby stored locally under /media/, resolve against the instance.
-                loadDataWithBaseURL("${api.baseUrl}/", readerDocument(entry, dark, style), "text/html", "utf-8", null)
+                loadDataWithBaseURL("$baseUrl/", readerDocument(entry, dark, style), "text/html", "utf-8", null)
+                view = this
             }
         },
     )

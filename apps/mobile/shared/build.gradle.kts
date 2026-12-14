@@ -29,14 +29,16 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
+            api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
             implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
             implementation("org.jetbrains.kotlinx:kotlinx-datetime:0.8.0")
             implementation("io.ktor:ktor-client-core:3.6.2")
+            api("com.squareup.okio:okio:3.18.2")
         }
         commonTest.dependencies {
             implementation(kotlin("test"))
             implementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
+            implementation("com.squareup.okio:okio-fakefilesystem:3.18.2")
         }
         jvmMain.dependencies {
             implementation("io.ktor:ktor-client-okhttp:3.6.2")

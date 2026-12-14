@@ -1,0 +1,102 @@
+package com.vibewatch.wallaby.work
+
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import androidx.core.content.edit
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import com.vibewatch.wallaby.MainActivity
+import com.vibewatch.wallaby.R
+import com.vibewatch.wallaby.app.wallaby
+import com.vibewatch.wallaby.core.api.WallabyException
+import com.vibewatch.wallaby.core.speech.NarrationVoice
+import java.util.concurrent.TimeUnit
+
+/** Background work: keeping articles and their voice offline, and telling the reader their briefing is ready. */
+object BackgroundWork {
+    private const val PREFETCH = "prefetch"
+    private const val BRIEFING = "briefing"
+    const val CHANNEL = "briefing"
+
+    fun schedule(context: Context) {
+        val work = WorkManager.getInstance(context)
+        // Wi-Fi only, and not when the battery is low: a full article's voice plan can be a few megabytes.
+        val wifi = Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED).setRequiresBatteryNotLow(true).build()
+        work.enqueueUniquePeriodicWork(PREFETCH, ExistingPeriodicWorkPolicy.KEEP, PeriodicWorkRequestBuilder<PrefetchWorker>(6, TimeUnit.HOURS).setConstraints(wifi).build())
+        val online = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+        work.enqueueUniquePeriodicWork(BRIEFING, ExistingPeriodicWorkPolicy.KEEP, PeriodicWorkRequestBuilder<BriefingWorker>(1, TimeUnit.HOURS).setConstraints(online).build())
+    }
+
+    /** Saves for offline now, from Settings or after the queue changed. */
+    fun prefetchNow(context: Context) {
+        val online = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+        WorkManager.getInstance(context).enqueueUniqueWork("$PREFETCH-now", ExistingWorkPolicy.REPLACE, OneTimeWorkRequestBuilder<PrefetchWorker>().setConstraints(online).build())
+    }
+
+    fun cancel(context: Context) {
+        WorkManager.getInstance(context).cancelAllWork()
+    }
+}
+
+class PrefetchWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
+    override suspend fun doWork(): Result {
+        val graph = applicationContext.wallaby.graph ?: return Result.success()
+        if (!graph.offlineSettings.enabled) return Result.success()
+        return try {
+            graph.store.limitBytes = graph.offlineSettings.limitMb * 1024L * 1024L
+            graph.library.prefetch(NarrationVoice.of(graph.listenSettings.voice).id, unread = graph.offlineSettings.unread)
+            Result.success()
+        } catch (error: WallabyException) {
+            if (error.unreachable) Result.retry() else Result.failure()
+        }
+    }
+}
+
+/** Looks for today's briefing and says so once, with a notification made on the phone (no push service). */
+class BriefingWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
+    override suspend fun doWork(): Result {
+        val graph = applicationContext.wallaby.graph ?: return Result.success()
+        val briefing = runCatching { graph.api.latestBriefing() }.getOrNull() ?: return Result.success()
+        if (briefing.status != "ready") return Result.success()
+        val seen = applicationContext.getSharedPreferences("briefing", Context.MODE_PRIVATE)
+        if (seen.getString("notified", null) == briefing.id) return Result.success()
+        seen.edit { putString("notified", briefing.id) }
+        notify(applicationContext, if (briefing.minutes > 0) "Today’s briefing is ready (${briefing.minutes} min)" else "Today’s briefing is ready")
+        return Result.success()
+    }
+
+    private fun notify(context: Context, text: String) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+            android.os.Build.VERSION.SDK_INT >= 33) return
+        val manager = context.getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(NotificationChannel(BackgroundWork.CHANNEL, "Daily briefing", NotificationManager.IMPORTANCE_DEFAULT))
+        val open = PendingIntent.getActivity(context, 1, Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_BRIEFING, true), PendingIntent.FLAG_IMMUTABLE)
+        val notification = NotificationCompat.Builder(context, BackgroundWork.CHANNEL)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("Wallaby")
+            .setContentText(text)
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .build()
+        runCatching { NotificationManagerCompat.from(context).notify(BRIEFING_ID, notification) }
+    }
+
+    private companion object {
+        const val BRIEFING_ID = 1
+    }
+}

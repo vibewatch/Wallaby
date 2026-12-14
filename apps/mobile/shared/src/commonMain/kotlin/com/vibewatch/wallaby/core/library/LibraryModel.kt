@@ -2,7 +2,7 @@ package com.vibewatch.wallaby.core.library
 
 import com.vibewatch.wallaby.core.api.Entry
 import com.vibewatch.wallaby.core.api.LibraryView
-import com.vibewatch.wallaby.core.api.WallabyApi
+import com.vibewatch.wallaby.core.api.EntryPage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,10 +20,12 @@ data class LibraryState(
     val loading: Boolean = false,
     val refreshing: Boolean = false,
     val error: String? = null,
+    /** Showing the articles kept on the phone, because the instance could not be reached. */
+    val offline: Boolean = false,
 )
 
 /** The library list: a view or a search, paged in as the reader scrolls. Shared by the apps. */
-class LibraryModel(private val api: WallabyApi, private val scope: CoroutineScope) {
+class LibraryModel(private val scope: CoroutineScope, private val load: suspend (view: LibraryView, query: String, page: Int) -> EntryPage) {
     private val mutableState = MutableStateFlow(LibraryState())
     val state: StateFlow<LibraryState> = mutableState
 
@@ -91,11 +93,11 @@ class LibraryModel(private val api: WallabyApi, private val scope: CoroutineScop
         val query = mutableState.value.query
         scope.launch {
             try {
-                val result = api.entries(view, query, page)
+                val result = load(view, query, page)
                 if (request != generation) return@launch
                 mutableState.update { state ->
                     val items = if (page == 1) result.items else state.items + result.items.filter { new -> state.items.none { it.id == new.id } }
-                    state.copy(items = items, page = result.page, perPage = result.perPage, total = result.total, hasMore = result.hasMore, loading = false, refreshing = false)
+                    state.copy(items = items, page = result.page, perPage = result.perPage, total = result.total, hasMore = result.hasMore && !result.offline, loading = false, refreshing = false, offline = result.offline)
                 }
             } catch (error: Exception) {
                 if (error is kotlinx.coroutines.CancellationException) throw error

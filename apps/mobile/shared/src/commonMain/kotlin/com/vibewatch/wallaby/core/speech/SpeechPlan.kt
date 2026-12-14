@@ -37,8 +37,12 @@ class PlannedChunk(
     val lastPhoneme: Int get() = edges.getOrElse(1) { 0 }
 }
 
+/**
+ * A paragraph and its chunks. [voice] is set when the paragraph has its own speaker (an audio
+ * overview's turns); otherwise the page's voice reads it.
+ */
 @Serializable
-class PlannedParagraph(val index: Int, val text: String, val chunks: List<PlannedChunk>)
+class PlannedParagraph(val index: Int, val text: String, val chunks: List<PlannedChunk>, val voice: Voice? = null)
 
 @Serializable
 data class Voice(val id: String, val index: Int)

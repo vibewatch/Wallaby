@@ -1,0 +1,52 @@
+package com.vibewatch.wallaby.app
+
+import android.app.Application
+import android.content.Context
+import com.vibewatch.wallaby.core.api.Connection
+import com.vibewatch.wallaby.data.ConnectionStore
+import com.vibewatch.wallaby.data.KeystoreSealer
+import com.vibewatch.wallaby.work.BackgroundWork
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+
+/** Holds the connection and its [AppGraph] for every screen, the playback service, and background work. */
+class WallabyApplication : Application() {
+    private val connections by lazy { ConnectionStore(this) }
+    private val mutableGraph = MutableStateFlow<AppGraph?>(null)
+    val graphs: StateFlow<AppGraph?> get() = mutableGraph
+    /** Set when the instance rejected the token, for the connect screen to explain. */
+    val rejected = MutableStateFlow<String?>(null)
+
+    override fun onCreate() {
+        super.onCreate()
+        connections.load()?.let { open(it) }
+    }
+
+    val graph: AppGraph? get() = mutableGraph.value
+
+    fun connect(connection: Connection) {
+        connections.save(connection)
+        rejected.value = null
+        open(connection)
+    }
+
+    /** Disconnecting forgets the token and everything kept offline. */
+    fun disconnect() {
+        mutableGraph.value?.let { it.library.clear(); it.close() }
+        mutableGraph.value = null
+        connections.clear()
+        KeystoreSealer.forget()
+        BackgroundWork.cancel(this)
+    }
+
+    private fun open(connection: Connection) {
+        mutableGraph.value?.close()
+        mutableGraph.value = AppGraph(this, connection) {
+            rejected.value = connection.baseUrl
+            disconnect()
+        }
+        BackgroundWork.schedule(this)
+    }
+}
+
+val Context.wallaby: WallabyApplication get() = applicationContext as WallabyApplication

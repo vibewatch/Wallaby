@@ -39,13 +39,14 @@ class NarratorTest {
         override fun pause() { paused = true }
         override fun resume() { paused = false }
         override fun setSpeed(speed: Float) { rate = speed }
+        override fun setVolume(volume: Float) = Unit
         override fun release() = Unit
     }
 
     private fun TestScope.narrator(player: PcmPlayer, plans: PlanSource) =
         Narrator(this, plans, { model }, player, compute = StandardTestDispatcher(testScheduler))
 
-    @Test fun `reads every paragraph in order, a page of plans at a time`() = runTest {
+    @Test fun readsEveryParagraphInOrderAPageOfPlansAtATime() = runTest {
         val requests = mutableListOf<Pair<String, Int>>()
         val player = FakePlayer()
         val narrator = narrator(player) { voice, from -> requests += voice to from; page(voice, from) }
@@ -57,7 +58,7 @@ class NarratorTest {
         assertEquals(3, narrator.state.paragraphCount)
     }
 
-    @Test fun `highlights the word being heard and pauses`() = runTest {
+    @Test fun highlightsTheWordBeingHeardAndPauses() = runTest {
         val player = FakePlayer().apply { gate = CompletableDeferred() }
         val narrator = narrator(player) { voice, from -> page(voice, from) }
         narrator.start(0)
@@ -77,7 +78,7 @@ class NarratorTest {
         narrator.release()
     }
 
-    @Test fun `skips paragraphs and remakes the speech in another voice`() = runTest {
+    @Test fun skipsParagraphsAndRemakesTheSpeechInAnotherVoice() = runTest {
         val requests = mutableListOf<Pair<String, Int>>()
         val player = FakePlayer().apply { gate = CompletableDeferred() }
         val narrator = narrator(player) { voice, from -> requests += voice to from; page(voice, from) }
@@ -97,7 +98,7 @@ class NarratorTest {
         narrator.release()
     }
 
-    @Test fun `explains why the voice cannot start`() = runTest {
+    @Test fun explainsWhyTheVoiceCannotStart() = runTest {
         val narrator = narrator(FakePlayer()) { _, _ -> throw WallabyException("Natural voice come with Wallaby Plus.", 402, "plan_required") }
         narrator.start(0)
         advanceUntilIdle()

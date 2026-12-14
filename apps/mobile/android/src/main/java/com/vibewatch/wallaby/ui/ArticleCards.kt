@@ -1,6 +1,10 @@
 package com.vibewatch.wallaby.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -39,20 +44,23 @@ import com.vibewatch.wallaby.core.api.readingTimeLabel
 
 /** One saved article in the library: source, title, a line of summary, and a thumbnail when it has one. */
 @Composable
-fun ArticleCard(entry: Entry, baseUrl: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+@OptIn(ExperimentalFoundationApi::class)
+fun ArticleCard(entry: Entry, baseUrl: String, onClick: () -> Unit, modifier: Modifier = Modifier, offline: Boolean = false, onLongClick: (() -> Unit)? = null) {
     val image = previewAddress(baseUrl, entry.previewImage)
     Surface(
-        onClick = onClick,
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         tonalElevation = 0.dp,
         shadowElevation = 1.dp,
-        modifier = modifier.fillMaxWidth().testTag("entry"),
+        modifier = modifier.fillMaxWidth().clip(MaterialTheme.shapes.large)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = if (onLongClick != null) "More actions" else null)
+            .semantics { if (offline) stateDescription = "Saved for offline" }
+            .testTag("entry"),
     ) {
         Column(Modifier.padding(16.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SourceLine(entry)
+                    SourceLine(entry, offline)
                     Text(
                         entry.title,
                         style = MaterialTheme.typography.titleMedium,
@@ -84,7 +92,7 @@ fun ArticleCard(entry: Entry, baseUrl: String, onClick: () -> Unit, modifier: Mo
 }
 
 @Composable
-private fun SourceLine(entry: Entry) {
+private fun SourceLine(entry: Entry, offline: Boolean = false) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         SiteMonogram(entry.domain, 18.dp)
         Text(
@@ -95,6 +103,7 @@ private fun SourceLine(entry: Entry) {
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f, fill = false),
         )
+        if (offline) Icon(Icons.Rounded.OfflinePin, "Saved for offline", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
         if (entry.starred) Icon(Icons.Rounded.Star, "Starred", tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(16.dp))
     }
 }

@@ -1,6 +1,25 @@
 package com.vibewatch.wallaby.ui
 
 import android.content.ClipboardManager
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.Podcasts
+import androidx.compose.material.icons.rounded.QueuePlayNext
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import com.vibewatch.wallaby.app.AppGraph
+import androidx.compose.material3.Surface
+import com.vibewatch.wallaby.core.api.Briefing
+import com.vibewatch.wallaby.core.listen.Track
+import com.vibewatch.wallaby.playback.PlaybackConnection
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -124,7 +143,20 @@ private val LibraryView.icon: ImageVector
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LibraryScreen(model: LibraryModel, api: WallabyApi, onOpen: (Entry) -> Unit, onDisconnect: () -> Unit) {
+fun LibraryScreen(
+    model: LibraryModel,
+    graph: AppGraph,
+    onOpen: (Entry) -> Unit,
+    onQueue: () -> Unit,
+    onSettings: () -> Unit,
+    onDisconnect: () -> Unit,
+    bottomInset: Dp = 0.dp,
+) {
+    val api = graph.api
+    val library = graph.library
+    var menuFor by remember { mutableStateOf<Entry?>(null) }
+    var briefing by remember { mutableStateOf<Briefing?>(null) }
+    LaunchedEffect(graph) { briefing = runCatching { api.latestBriefing() }.getOrNull()?.takeIf { it.status == "ready" && it.artifactId != null } }
     val state by model.state.collectAsState()
     val context = LocalContext.current
     var searching by remember { mutableStateOf(false) }
@@ -148,7 +180,7 @@ fun LibraryScreen(model: LibraryModel, api: WallabyApi, onOpen: (Entry) -> Unit,
     fun toggle(entry: Entry, archive: Boolean) {
         scope.launch {
             val result = runCatching {
-                if (archive) api.update(entry.id, archived = !entry.archived) else api.update(entry.id, starred = !entry.starred)
+                if (archive) library.update(entry, archived = !entry.archived) else library.update(entry, starred = !entry.starred)
             }
             val updated = result.getOrElse { snackbar.showSnackbar(it.message ?: "The change could not be saved."); return@launch }
             model.replace(updated)
@@ -159,7 +191,7 @@ fun LibraryScreen(model: LibraryModel, api: WallabyApi, onOpen: (Entry) -> Unit,
                 duration = SnackbarDuration.Short,
             )
             if (outcome == SnackbarResult.ActionPerformed) {
-                runCatching { api.update(entry.id, archived = entry.archived) }.onSuccess { model.replace(it); model.refresh() }
+                runCatching { library.update(updated, archived = entry.archived) }.onSuccess { model.replace(it); model.refresh() }
             }
         }
     }
@@ -187,9 +219,11 @@ fun LibraryScreen(model: LibraryModel, api: WallabyApi, onOpen: (Entry) -> Unit,
                         navigationIcon = { Box(Modifier.padding(start = 12.dp, end = 4.dp)) { BrandMark(32.dp) } },
                         actions = {
                             IconButton(onClick = { searching = true }) { Icon(Icons.Rounded.Search, "Search") }
+                            IconButton(onClick = onQueue) { Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, "Listen queue") }
                             OverflowMenu(
                                 host = runCatching { URI(api.baseUrl).host }.getOrNull().orEmpty(),
                                 onOpenWeb = { openInBrowser(context, "${api.baseUrl}/entries") },
+                                onSettings = onSettings,
                                 onDisconnect = { confirmDisconnect = true },
                             )
                         },
@@ -204,7 +238,7 @@ fun LibraryScreen(model: LibraryModel, api: WallabyApi, onOpen: (Entry) -> Unit,
         },
         bottomBar = {
             if (state.query.isEmpty()) {
-                NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+                NavigationBar(modifier = Modifier.padding(bottom = bottomInset), containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                     LibraryView.entries.forEach { view ->
                         NavigationBarItem(
                             selected = state.view == view,
@@ -253,6 +287,18 @@ fun LibraryScreen(model: LibraryModel, api: WallabyApi, onOpen: (Entry) -> Unit,
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxSize().testTag("entries"),
                 ) {
+                    if (state.offline) {
+                        item(key = "offline") { OfflineBanner() }
+                    }
+                    val today = briefing
+                    if (today != null && state.view == LibraryView.Unread && state.query.isEmpty()) {
+                        item(key = "briefing") {
+                            BriefingCard(today, onPlay = {
+                                PlaybackConnection.ensure(context)
+                                graph.listen.play(Track.Overview(today.artifactId!!, "Today’s briefing"))
+                            })
+                        }
+                    }
                     if (state.query.isNotEmpty()) {
                         item(key = "results") {
                             Text(
@@ -268,7 +314,7 @@ fun LibraryScreen(model: LibraryModel, api: WallabyApi, onOpen: (Entry) -> Unit,
                     }
                     items(state.items.filter { it.id != resume?.id }, key = { it.id }) { entry ->
                         SwipeableCard(entry, onStar = { toggle(entry, archive = false) }, onArchive = { toggle(entry, archive = true) }, modifier = Modifier.animateItem()) {
-                            ArticleCard(entry, api.baseUrl, onClick = { onOpen(entry) })
+                            ArticleCard(entry, api.baseUrl, onClick = { onOpen(entry) }, offline = state.offline || library.isOffline(entry.id), onLongClick = { menuFor = entry })
                         }
                     }
                     if (state.loading) item(key = "more") {
@@ -279,12 +325,37 @@ fun LibraryScreen(model: LibraryModel, api: WallabyApi, onOpen: (Entry) -> Unit,
         }
     }
 
+    menuFor?.let { entry ->
+        EntryActionsSheet(
+            entry,
+            onDismiss = { menuFor = null },
+            onQueue = { next ->
+                menuFor = null
+                scope.launch {
+                    val result = runCatching { library.enqueue(entry, next) }
+                    result.onSuccess { queue ->
+                        graph.listen.setQueue(queue)
+                        val outcome = snackbar.showSnackbar(if (next) "Plays next" else "Added to the listen queue", actionLabel = "Undo", duration = SnackbarDuration.Short)
+                        if (outcome == SnackbarResult.ActionPerformed) queue.firstOrNull { it.entry?.id == entry.id }?.let { item -> graph.listen.setQueue(library.dequeue(item)) }
+                    }.onFailure { snackbar.showSnackbar(it.message ?: "The queue could not be changed.") }
+                }
+            },
+            onListen = {
+                menuFor = null
+                PlaybackConnection.ensure(context)
+                graph.listen.play(Track.Article(entry.id, entry.displayTitle, entry.domain, entry.previewImage, entry.listenParagraph))
+            },
+            onStar = { menuFor = null; toggle(entry, archive = false) },
+            onArchive = { menuFor = null; toggle(entry, archive = true) },
+        )
+    }
+
     if (adding) {
         SaveLinkSheet(onDismiss = { adding = false }) { link, tags ->
             adding = false
             scope.launch {
                 val message = try {
-                    val result = api.save(link, tags)
+                    val result = graph.api.save(link, tags)
                     model.refresh()
                     if (result.created) "Saved “${result.entry.title.take(48)}”" else "Already in your library"
                 } catch (error: Exception) {
@@ -355,7 +426,7 @@ private fun SearchBar(query: String, onQuery: (String) -> Unit, onSearch: () -> 
 }
 
 @Composable
-private fun OverflowMenu(host: String, onOpenWeb: () -> Unit, onDisconnect: () -> Unit) {
+private fun OverflowMenu(host: String, onOpenWeb: () -> Unit, onSettings: () -> Unit, onDisconnect: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }) { Icon(Icons.Rounded.MoreVert, "More") }
@@ -366,6 +437,7 @@ private fun OverflowMenu(host: String, onOpenWeb: () -> Unit, onDisconnect: () -
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
+            DropdownMenuItem(text = { Text("Settings") }, leadingIcon = { Icon(Icons.Rounded.Settings, null) }, onClick = { open = false; onSettings() })
             DropdownMenuItem(text = { Text("Open web library") }, leadingIcon = { Icon(Icons.Rounded.OpenInBrowser, null) }, onClick = { open = false; onOpenWeb() })
             DropdownMenuItem(text = { Text("Disconnect") }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Logout, null) }, onClick = { open = false; onDisconnect() })
         }
@@ -463,4 +535,57 @@ private fun clipboardText(context: Context): String? {
     val clip = clipboard.primaryClip ?: return null
     if (clip.itemCount == 0) return null
     return clip.getItemAt(0).coerceToText(context)?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+}
+
+@Composable
+private fun OfflineBanner() {
+    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(Icons.Rounded.CloudOff, null)
+            Text("Offline. Showing the articles saved on this phone; changes are sent when you’re back online.", style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+/** Today's personal briefing, an audio overview of recent saves made each morning. */
+@Composable
+private fun BriefingCard(briefing: Briefing, onPlay: () -> Unit) {
+    Surface(onClick = onPlay, shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth().testTag("briefing")) {
+        Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Icon(Icons.Rounded.Podcasts, null, Modifier.size(32.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Today’s briefing", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                val about = briefing.entries.take(3).joinToString(" · ") { it.title }.ifBlank { "Your recent saves" }
+                Text(listOfNotNull(briefing.minutes.takeIf { it > 0 }?.let { "$it min" }, about).joinToString(" · "), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            Icon(Icons.Rounded.PlayCircle, "Play today’s briefing", Modifier.size(40.dp))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EntryActionsSheet(entry: Entry, onDismiss: () -> Unit, onQueue: (next: Boolean) -> Unit, onListen: () -> Unit, onStar: () -> Unit, onArchive: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Column(Modifier.padding(bottom = 24.dp).navigationBarsPadding()) {
+            Text(entry.displayTitle, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+            SheetAction(Icons.Rounded.Headphones, "Listen now", onListen)
+            SheetAction(Icons.AutoMirrored.Rounded.PlaylistAdd, "Add to listen queue") { onQueue(false) }
+            SheetAction(Icons.Rounded.QueuePlayNext, "Play next") { onQueue(true) }
+            SheetAction(if (entry.starred) Icons.Rounded.StarBorder else Icons.Rounded.Star, if (entry.starred) "Remove star" else "Star", onStar)
+            SheetAction(if (entry.archived) Icons.Rounded.Unarchive else Icons.Rounded.Archive, if (entry.archived) "Move to Unread" else "Archive", onArchive)
+        }
+    }
+}
+
+@Composable
+fun SheetAction(icon: ImageVector, label: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClick = onClick).padding(horizontal = 24.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        Icon(icon, null)
+        Text(label, style = MaterialTheme.typography.bodyLarge)
+    }
 }

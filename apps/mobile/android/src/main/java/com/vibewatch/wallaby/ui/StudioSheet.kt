@@ -1,0 +1,322 @@
+package com.vibewatch.wallaby.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.Podcasts
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SecondaryTabRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import com.vibewatch.wallaby.app.AppGraph
+import com.vibewatch.wallaby.core.api.AiStatus
+import com.vibewatch.wallaby.core.api.Artifact
+import com.vibewatch.wallaby.core.api.AskTarget
+import com.vibewatch.wallaby.core.api.CitedSource
+import com.vibewatch.wallaby.core.api.ThreadMessage
+import com.vibewatch.wallaby.core.api.WallabyException
+import com.vibewatch.wallaby.core.listen.Track
+import com.vibewatch.wallaby.core.studio.StudioCredits
+import com.vibewatch.wallaby.core.studio.Summary
+import com.vibewatch.wallaby.playback.PlaybackConnection
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/**
+ * Studio on the phone: the article's summary, questions answered from it with citations, and
+ * audio overviews to listen to or queue. Plans and payment stay on the web; this only explains them.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun StudioSheet(graph: AppGraph, entryId: String, title: String, onDismiss: () -> Unit, onCitation: (CitedSource) -> Unit) {
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var tab by remember { mutableIntStateOf(0) }
+    var status by remember { mutableStateOf<AiStatus?>(null) }
+    LaunchedEffect(entryId) { status = runCatching { graph.api.aiStatus() }.getOrNull() }
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Column(Modifier.fillMaxHeight(0.92f).navigationBarsPadding().imePadding()) {
+            Row(Modifier.padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary)
+                Text("  Studio", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                status?.let { Text("${it.credits.left} credits left", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+            SecondaryTabRow(selectedTabIndex = tab, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+                listOf("Summary", "Ask", "Audio overview").forEachIndexed { index, label -> Tab(selected = tab == index, onClick = { tab = index }, text = { Text(label) }) }
+            }
+            when (tab) {
+                0 -> SummaryTab(graph, entryId, status) { question -> tab = 1; pendingQuestion = question }
+                1 -> AskTab(graph, AskTarget.Article(entryId), status, onCitation)
+                else -> OverviewTab(graph, entryId, title, status)
+            }
+        }
+    }
+}
+
+/** A question picked from the summary, asked when the Ask tab opens. */
+private var pendingQuestion: String? = null
+
+@Composable
+private fun PlanNotice(feature: String, status: AiStatus?, graph: AppGraph): Boolean {
+    val context = LocalContext.current
+    val access = status?.features?.get(feature) ?: return false
+    if (access.included && access.available) return false
+    Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (!access.available) {
+            Text("This isn’t set up on your Wallaby instance yet. Its administrator can turn it on in the web app’s settings.", style = MaterialTheme.typography.bodyLarge)
+        } else {
+            Text("This comes with Wallaby Plus. Plans are chosen on the web; the app picks up the change straight away.", style = MaterialTheme.typography.bodyLarge)
+            OutlinedButton(onClick = { openInBrowser(context, "${graph.api.baseUrl}/plans") }) { Text("See plans on the web") }
+        }
+    }
+    return true
+}
+
+@Composable
+private fun SummaryTab(graph: AppGraph, entryId: String, status: AiStatus?, onQuestion: (String) -> Unit) {
+    if (PlanNotice("summary", status, graph)) return
+    var summary by remember { mutableStateOf<Summary?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var loading by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    fun load() {
+        loading = true
+        error = null
+        scope.launch {
+            try {
+                var artifact = graph.api.summary(entryId)
+                while (artifact.pending) { delay(1_500); artifact = graph.api.artifact(artifact.id) }
+                summary = Summary.of(artifact) ?: throw WallabyException(artifact.error ?: "The summary could not be made.")
+            } catch (problem: WallabyException) {
+                error = problem.message
+            } finally {
+                loading = false
+            }
+        }
+    }
+    LaunchedEffect(entryId) { load() }
+    LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 24.dp).testTag("summary"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { Spacer(Modifier.height(8.dp)) }
+        val current = summary
+        when {
+            loading -> item { Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp); Text("  Summarizing… (${featureCost(status, "summary")})") } }
+            error != null -> item { Column { Text(error!!, color = MaterialTheme.colorScheme.error); TextButton(onClick = ::load) { Text("Try again") } } }
+            current != null -> {
+                item { Text(current.tldr, style = MaterialTheme.typography.bodyLarge) }
+                item { Text("Key points", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold) }
+                items(current.keyPoints) { point -> Text("• $point", style = MaterialTheme.typography.bodyMedium) }
+                if (current.questions.isNotEmpty()) {
+                    item { Text("Ask next", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold) }
+                    items(current.questions) { question -> AssistChip(onClick = { onQuestion(question) }, label = { Text(question) }) }
+                }
+            }
+        }
+        item { Spacer(Modifier.height(24.dp)) }
+    }
+}
+
+private fun featureCost(status: AiStatus?, feature: String): String = when (feature) {
+    "summary" -> "${StudioCredits.SUMMARY} credits, once"
+    "ask", "library_ask" -> "${StudioCredits.ASK} credits"
+    "audio_overview" -> "${StudioCredits.AUDIO_OVERVIEW} credits"
+    else -> ""
+}.takeIf { status?.plan != null }.orEmpty()
+
+@Composable
+fun AskTab(graph: AppGraph, target: AskTarget, status: AiStatus?, onCitation: (CitedSource) -> Unit) {
+    if (PlanNotice(if (target is AskTarget.Library) "library_ask" else "ask", status, graph)) return
+    val messages = remember { mutableStateListOf<ThreadMessage>() }
+    var threadId by remember { mutableStateOf<String?>(null) }
+    var draft by remember { mutableStateOf("") }
+    var streaming by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val list = rememberLazyListState()
+    LaunchedEffect(target) {
+        runCatching { graph.api.thread(target) }.onSuccess { thread -> threadId = thread.threadId; messages.clear(); messages.addAll(thread.messages) }
+        pendingQuestion?.let { draft = it; pendingQuestion = null }
+    }
+    LaunchedEffect(messages.size, streaming) { if (messages.isNotEmpty() || streaming != null) list.animateScrollToItem(messages.size + 1) }
+    fun ask() {
+        val question = draft.trim()
+        if (question.isEmpty() || streaming != null) return
+        draft = ""
+        error = null
+        messages += ThreadMessage(role = "user", content = question)
+        streaming = ""
+        scope.launch {
+            try {
+                val (thread, answer) = graph.api.ask(target, question, threadId) { piece -> streaming = (streaming ?: "") + piece }
+                threadId = thread.ifBlank { threadId }
+                messages += answer
+            } catch (problem: WallabyException) {
+                error = problem.message
+            } finally {
+                streaming = null
+            }
+        }
+    }
+    Column {
+        LazyColumn(state = list, modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item { Spacer(Modifier.height(8.dp)) }
+            if (messages.isEmpty() && streaming == null) item {
+                Text(
+                    if (target is AskTarget.Library) "Ask about everything you’ve saved. Answers cite the articles they come from." else "Ask about this article. Answers cite the paragraphs they come from.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(8.dp),
+                )
+            }
+            items(messages) { message -> MessageBubble(message, onCitation) }
+            streaming?.let { text ->
+                item { MessageBubble(ThreadMessage(role = "assistant", content = text.ifEmpty { "…" }), onCitation, live = true) }
+            }
+            error?.let { item { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(8.dp)) } }
+        }
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = draft,
+                onValueChange = { draft = it },
+                placeholder = { Text("Ask a question (${featureCost(status, "ask")})") },
+                modifier = Modifier.weight(1f).testTag("question"),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = { ask() }),
+                maxLines = 4,
+            )
+            IconButton(onClick = ::ask, enabled = draft.isNotBlank() && streaming == null) { Icon(Icons.AutoMirrored.Rounded.Send, "Ask") }
+        }
+    }
+}
+
+@Composable
+private fun MessageBubble(message: ThreadMessage, onCitation: (CitedSource) -> Unit, live: Boolean = false) {
+    val mine = message.role == "user"
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
+        Surface(
+            shape = MaterialTheme.shapes.large,
+            color = if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+            modifier = Modifier.semantics { if (live) liveRegion = LiveRegionMode.Polite },
+        ) {
+            Text(message.content, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(12.dp))
+        }
+        message.sources.forEach { source ->
+            TextButton(onClick = { onCitation(source) }) {
+                Text("[${source.n}] ${source.title}${source.paragraph?.let { " · paragraph ${it + 1}" }.orEmpty()}", style = MaterialTheme.typography.labelMedium)
+            }
+        }
+    }
+}
+
+@Composable
+private fun OverviewTab(graph: AppGraph, entryId: String, title: String, status: AiStatus?) {
+    if (PlanNotice("audio_overview", status, graph)) return
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var overviews by remember { mutableStateOf<List<Artifact>>(emptyList()) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var notice by remember { mutableStateOf<String?>(null) }
+    suspend fun refresh() {
+        overviews = runCatching { graph.api.artifacts(entryId = entryId) }.getOrDefault(emptyList()).filter { it.kind == "audio_overview" }
+    }
+    LaunchedEffect(entryId) {
+        refresh()
+        // Keep an eye on ones still being written.
+        while (true) { delay(3_000); if (overviews.any { it.pending }) refresh() }
+    }
+    LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { Spacer(Modifier.height(8.dp)) }
+        item {
+            Text("Two voices talk through the article: something to listen to on the way. Played on this phone with the natural voice.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        item {
+            Button(onClick = {
+                error = null
+                scope.launch {
+                    runCatching { graph.api.requestArtifact("audio_overview", entryId = entryId) }.onSuccess { refresh() }.onFailure { error = it.message }
+                }
+            }, enabled = overviews.none { it.pending }) {
+                Icon(Icons.Rounded.Podcasts, null)
+                Text("  Make an audio overview (${featureCost(status, "audio_overview")})")
+            }
+        }
+        error?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }
+        notice?.let { item { Text(it, color = MaterialTheme.colorScheme.primary) } }
+        items(overviews, key = { it.id }) { overview ->
+            Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(overview.title ?: "Audio overview", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            when { overview.ready -> overview.createdAt.take(10); overview.pending -> "Writing the script…"; else -> overview.error ?: "Failed" },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (overview.pending) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    if (overview.ready) {
+                        IconButton(onClick = {
+                            PlaybackConnection.ensure(context)
+                            graph.listen.play(Track.Overview(overview.id, overview.title ?: "Audio overview: $title"))
+                        }) { Icon(Icons.Rounded.PlayArrow, "Play") }
+                        IconButton(onClick = {
+                            scope.launch {
+                                runCatching { graph.library.enqueueOverview(overview.id) }
+                                    .onSuccess { graph.listen.setQueue(it); notice = "Added to the listen queue" }
+                                    .onFailure { error = it.message }
+                            }
+                        }) { Icon(Icons.Rounded.PlaylistAdd, "Add to the listen queue") }
+                    }
+                }
+            }
+        }
+        item { Spacer(Modifier.height(24.dp)) }
+    }
+}

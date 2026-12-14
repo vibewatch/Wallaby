@@ -7,11 +7,27 @@ import kotlinx.datetime.toLocalDateTime
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
 
+/** A background tint some readers with dyslexia or visual stress find easier than white or black. */
+enum class ReaderTint(val label: String, val light: String?, val dark: String?) {
+    None("None", null, null),
+    Cream("Cream", "#fbf3d9", "#221f17"),
+    Blue("Blue", "#e3edf7", "#151b24"),
+    Green("Green", "#e6f1e1", "#161f17"),
+}
+
 /** How articles are set in the reader: chosen on the phone and kept on it. */
-data class ReaderStyle(val fontSize: Int = 18, val serif: Boolean = true, val lineHeight: Float = 1.7f) {
+data class ReaderStyle(
+    val fontSize: Int = 18,
+    val serif: Boolean = true,
+    val lineHeight: Float = 1.7f,
+    /** Extra space between letters, in em; wider spacing helps some readers with dyslexia. */
+    val letterSpacing: Float = 0f,
+    val tint: ReaderTint = ReaderTint.None,
+) {
     companion object {
-        val sizes = 15..24
-        val lineHeights = listOf(1.5f, 1.7f, 1.9f)
+        val sizes = 15..32
+        val lineHeights = listOf(1.5f, 1.7f, 1.9f, 2.2f)
+        val letterSpacings = listOf(0f, 0.04f, 0.08f, 0.12f)
     }
 }
 
@@ -27,6 +43,7 @@ fun readerDocument(entry: Entry, dark: Boolean, style: ReaderStyle = ReaderStyle
     } else {
         Palette(background = "#f7f4ec", text = "#26241f", muted = "#6b665b", accent = "#b74e32", rule = "#e3ded1", code = "rgba(60,40,20,.06)", chip = "#dce8da", chipText = "#17301c")
     }
+    val background = (if (dark) style.tint.dark else style.tint.light) ?: palette.background
     val body = if (style.serif) "Georgia, \"Noto Serif\", \"Source Serif\", serif" else "system-ui, \"Roboto\", sans-serif"
     val meta = listOfNotNull(
         entry.authors.takeIf { it.isNotEmpty() }?.joinToString(", ")?.let { "By ${escape(it)}" },
@@ -42,8 +59,9 @@ fun readerDocument(entry: Entry, dark: Boolean, style: ReaderStyle = ReaderStyle
         <style>
           :root { color-scheme: ${if (dark) "dark" else "light"}; }
           html { -webkit-text-size-adjust: 100%; }
-          body { margin: 0; padding: 8px 22px 96px; background: ${palette.background}; color: ${palette.text};
-                 font: ${style.fontSize}px/${style.lineHeight} $body; overflow-wrap: break-word; -webkit-font-smoothing: antialiased; }
+          body { margin: 0; padding: 8px 22px 96px; background: $background; color: ${palette.text};
+                 font: ${style.fontSize}px/${style.lineHeight} $body; overflow-wrap: break-word; -webkit-font-smoothing: antialiased;
+                 letter-spacing: ${style.letterSpacing}em; word-spacing: ${style.letterSpacing * 2}em; }
           main { max-width: 680px; margin: 0 auto; }
           header { margin: 8px 0 28px; font-family: system-ui, sans-serif; }
           .source { display: inline-block; margin: 0 0 14px; color: ${palette.accent}; font-size: 12px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
@@ -70,6 +88,8 @@ fun readerDocument(entry: Entry, dark: Boolean, style: ReaderStyle = ReaderStyle
           hr { border: 0; height: 1px; background: ${palette.rule}; margin: 2em 0; }
           table { display: block; overflow-x: auto; border-collapse: collapse; font-size: .85em; } td, th { padding: 6px 10px; border-bottom: 1px solid ${palette.rule}; }
           p.snapshot { margin: 16px 0 0; padding: 12px 14px; border-radius: 12px; background: ${palette.code}; color: ${palette.muted}; font: 13px/1.5 system-ui, sans-serif; }
+          mark.wallaby-highlight { background: ${if (dark) "rgba(238,190,90,.32)" else "rgba(250,204,92,.55)"}; color: inherit; border-radius: 3px; padding: 0 1px; }
+          [data-paragraph] { scroll-margin-top: 30vh; }
           .end { margin: 48px 0 0; text-align: center; color: ${palette.muted}; font: 13px system-ui, sans-serif; letter-spacing: .3em; }
         </style></head><body><main>
         ${hero}

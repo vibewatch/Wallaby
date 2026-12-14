@@ -35,10 +35,12 @@ interface PcmPlayer {
     fun pause()
     fun resume()
     fun setSpeed(speed: Float)
+    /** 0 (silent) to 1; the sleep timer fades out with it. */
+    fun setVolume(volume: Float)
     fun release()
 }
 
-/** Pages of an entry's speech plan; [com.vibewatch.wallaby.data.WallabyApi.speech] in the app. */
+/** Pages of a speech plan: an article's from the instance or the offline copy, or an audio overview's turns. */
 fun interface PlanSource {
     suspend fun page(voice: String, from: Int): SpeechPlanPage
 }
@@ -57,6 +59,8 @@ data class NarrationState(
     val voice: NarrationVoice = NarrationVoice.Heart,
     val speed: Float = 1f,
     val message: String? = null,
+    /** The API's error code behind [message], such as `unsupported_language`. */
+    val errorCode: String? = null,
 )
 
 /**
@@ -66,7 +70,7 @@ data class NarrationState(
  */
 class Narrator(
     private val scope: CoroutineScope,
-    private val plans: PlanSource,
+    private var plans: PlanSource,
     private val model: suspend () -> SpeechModel,
     private val player: PcmPlayer,
     voice: NarrationVoice = NarrationVoice.Heart,
@@ -89,6 +93,23 @@ class Narrator(
     private var paragraphCount: Int? = null
     private var sampleRate = 24_000
 
+    /** Switches to another article or overview, ready to read from paragraph [from]. */
+    fun open(plans: PlanSource, from: Int = 0) {
+        job?.cancel()
+        job = null
+        clear()
+        this.plans = plans
+        pauseAfterParagraph = false
+        state = state.copy(status = NarrationStatus.Idle, paragraph = from, paragraphCount = 0, text = "", sentence = null, word = null, message = null, errorCode = null)
+    }
+
+    /** Finishes the paragraph being read, then pauses at the start of the next one. */
+    fun pauseAfterParagraph() {
+        pauseAfterParagraph = true
+    }
+
+    private var pauseAfterParagraph = false
+
     /** Starts reading at paragraph [from]. */
     fun start(from: Int = state.paragraph) {
         job?.cancel()
@@ -100,7 +121,15 @@ class Narrator(
     fun toggle() {
         when (state.status) {
             NarrationStatus.Playing -> { player.pause(); state = state.copy(status = NarrationStatus.Paused) }
-            NarrationStatus.Paused -> { player.resume(); state = state.copy(status = NarrationStatus.Playing) }
+            NarrationStatus.Paused -> if (job?.isActive == true) {
+                player.resume()
+                state = state.copy(status = NarrationStatus.Playing)
+            } else {
+                // Paused between paragraphs (the sleep timer): nothing is playing, so start again.
+                state = state.copy(status = NarrationStatus.Preparing)
+                player.resume()
+                start(state.paragraph)
+            }
             NarrationStatus.Finished -> start(0)
             NarrationStatus.Idle, NarrationStatus.Failed -> start()
             NarrationStatus.Preparing -> Unit
@@ -113,6 +142,19 @@ class Narrator(
     }
 
     fun previous() = start((state.paragraph - 1).coerceAtLeast(0))
+
+    fun pause() {
+        if (state.status == NarrationStatus.Playing || state.status == NarrationStatus.Preparing) {
+            player.pause()
+            state = state.copy(status = NarrationStatus.Paused)
+        }
+    }
+
+    fun resume() {
+        if (state.status != NarrationStatus.Playing) toggle()
+    }
+
+    fun setVolume(volume: Float) = player.setVolume(volume.coerceIn(0f, 1f))
 
     /** Another voice: plans and audio are remade, from the paragraph being read. */
     fun setVoice(voice: NarrationVoice) {
@@ -152,7 +194,7 @@ class Narrator(
         try {
             while (true) {
                 val ready = spoken[index]?.isCompleted == true
-                if (!ready) state = state.copy(status = NarrationStatus.Preparing, paragraph = index, word = null, message = null)
+                if (!ready && state.status != NarrationStatus.Paused) state = state.copy(status = NarrationStatus.Preparing, paragraph = index, word = null, message = null, errorCode = null)
                 val count = paragraphCount ?: run { plan(index); paragraphCount ?: 0 }
                 if (index >= count) {
                     state = state.copy(status = NarrationStatus.Finished, paragraph = (count - 1).coerceAtLeast(0), word = null, paragraphCount = count)
@@ -166,16 +208,26 @@ class Narrator(
                 state = state.copy(
                     status = if (state.status == NarrationStatus.Paused) NarrationStatus.Paused else NarrationStatus.Playing,
                     paragraph = index, paragraphCount = count, text = paragraph.text,
-                    sentence = paragraph.chunks.firstOrNull(), word = null, message = null,
+                    sentence = paragraph.chunks.firstOrNull(), word = null, message = null, errorCode = null,
                 )
                 if (state.status == NarrationStatus.Paused) player.pause() else player.resume()
                 player.play(paragraph.samples, paragraph.sampleRate) { at -> follow(paragraph, at) }
                 index++
+                if (pauseAfterParagraph) {
+                    pauseAfterParagraph = false
+                    player.pause()
+                    state = if (index >= count) {
+                        state.copy(status = NarrationStatus.Finished, word = null)
+                    } else {
+                        state.copy(status = NarrationStatus.Paused, paragraph = index, word = null, text = planned[index]?.text ?: state.text, sentence = null)
+                    }
+                    return
+                }
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            state = state.copy(status = NarrationStatus.Failed, word = null, message = messageFor(error))
+            state = state.copy(status = NarrationStatus.Failed, word = null, message = messageFor(error), errorCode = (error as? WallabyException)?.code)
         }
     }
 
@@ -190,7 +242,7 @@ class Narrator(
         val voice = state.voice
         scope.async(compute) {
             val paragraph = plan(index)
-            speak(model(), paragraph, Voice(voice.id, voiceIndex), sampleRate)
+            speak(model(), paragraph, paragraph.voice ?: Voice(voice.id, voiceIndex), sampleRate)
         }
     }
 

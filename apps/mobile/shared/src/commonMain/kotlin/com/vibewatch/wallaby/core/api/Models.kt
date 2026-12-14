@@ -34,7 +34,14 @@ data class Entry(
 data class Snapshot(val url: String, val capturedAt: String? = null)
 
 @Serializable
-data class EntryPage(val items: List<Entry>, val page: Int = 1, val perPage: Int = items.size, val total: Int = items.size) {
+data class EntryPage(
+    val items: List<Entry>,
+    val page: Int = 1,
+    val perPage: Int = items.size,
+    val total: Int = items.size,
+    /** From the copy kept on the phone, because the instance could not be reached. */
+    @kotlinx.serialization.Transient val offline: Boolean = false,
+) {
     val hasMore: Boolean get() = page * perPage < total
 }
 

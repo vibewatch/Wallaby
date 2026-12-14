@@ -1,13 +1,10 @@
 package com.vibewatch.wallaby.speech
 
-import com.vibewatch.wallaby.core.speech.PcmPlayer
-import com.vibewatch.wallaby.core.speech.ParadeeModel
-import com.vibewatch.wallaby.core.speech.SpeechModel
-
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.media.PlaybackParams
+import com.vibewatch.wallaby.core.speech.PcmPlayer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -25,6 +22,7 @@ class AudioTrackPlayer : PcmPlayer {
     @Volatile private var track: AudioTrack? = null
     @Volatile private var paused = false
     @Volatile private var speed = 1f
+    @Volatile private var volume = 1f
 
     override suspend fun play(samples: FloatArray, sampleRate: Int, onPosition: (Long) -> Unit) = withContext(Dispatchers.IO) {
         val format = AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_FLOAT).setSampleRate(sampleRate).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build()
@@ -38,6 +36,7 @@ class AudioTrackPlayer : PcmPlayer {
         track = audio
         try {
             applySpeed(audio)
+            audio.setVolume(volume)
             if (!paused) audio.play()
             var written = 0
             while (written < samples.size) {
@@ -77,6 +76,11 @@ class AudioTrackPlayer : PcmPlayer {
     override fun setSpeed(speed: Float) {
         this.speed = speed
         track?.let(::applySpeed)
+    }
+
+    override fun setVolume(volume: Float) {
+        this.volume = volume
+        runCatching { track?.setVolume(volume) }
     }
 
     override fun release() {

@@ -4,7 +4,7 @@ import kotlin.test.assertEquals
 import kotlin.test.Test
 
 class SpeakTest {
-    @Test fun `joins chunks and model calls, timing words across the whole paragraph`() {
+    @Test fun joinsChunksAndModelCallsTimingWordsAcrossTheWholeParagraph() {
         val calls = mutableListOf<Pair<Int, Int>>()
         // Every token lasts 4 frames (100 ms); audio is 600 samples per frame.
         val model = SpeechModel { ids, voice, _ -> calls += ids.size to voice; Synthesis(FloatArray(ids.size * 2_400), FloatArray(ids.size) { 4f }) }

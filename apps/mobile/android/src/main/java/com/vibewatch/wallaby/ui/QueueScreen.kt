@@ -1,0 +1,168 @@
+package com.vibewatch.wallaby.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Article
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.Podcasts
+import androidx.compose.material.icons.rounded.RemoveCircleOutline
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.vibewatch.wallaby.app.AppGraph
+import com.vibewatch.wallaby.core.api.QueueItem
+import com.vibewatch.wallaby.core.listen.Track
+import com.vibewatch.wallaby.playback.PlaybackConnection
+import kotlinx.coroutines.launch
+
+/** The listen queue, shared with the web app: play it through, reorder it, remove from it. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun QueueScreen(graph: AppGraph, onBack: () -> Unit, bottomInset: Dp = 0.dp) {
+    val context = LocalContext.current
+    val listen by graph.listen.states.collectAsState()
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    var confirmClear by remember { mutableStateOf(false) }
+    BackHandler(onBack = onBack)
+    LaunchedEffect(graph) { graph.listen.refreshQueue() }
+
+    fun change(action: suspend () -> List<QueueItem>) {
+        scope.launch {
+            runCatching { action() }.onSuccess(graph.listen::setQueue).onFailure { snackbar.showSnackbar(it.message ?: "The queue could not be changed.") }
+        }
+    }
+
+    fun play(item: QueueItem) {
+        PlaybackConnection.ensure(context)
+        graph.listen.playQueue(item)
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Listen queue") },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") } },
+                actions = {
+                    IconButton(onClick = { change { graph.library.api.enqueueUnread().second } }) { Icon(Icons.Rounded.PlaylistAdd, "Add unread articles") }
+                    if (listen.queue.isNotEmpty()) IconButton(onClick = { confirmClear = true }) { Icon(Icons.Rounded.DeleteSweep, "Clear the queue") }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+            )
+        },
+        snackbarHost = { SnackbarHost(snackbar) },
+        containerColor = MaterialTheme.colorScheme.background,
+    ) { padding ->
+        if (listen.queue.isEmpty()) {
+            Box(Modifier.padding(padding).fillMaxSize()) {
+                EmptyState(Icons.Rounded.Podcasts, "Nothing queued", "Long-press an article and choose Add to listen queue, or add your unread articles, and they play one after another.", "Add unread articles", onAction = {
+                    change { graph.library.api.enqueueUnread().second }
+                })
+            }
+        } else {
+            LazyColumn(
+                contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 24.dp + bottomInset),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(padding).fillMaxSize().testTag("queue"),
+            ) {
+                item(key = "play") {
+                    Button(onClick = { listen.queue.firstOrNull()?.let(::play) }, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Rounded.PlayArrow, null)
+                        Text("  Play the queue")
+                    }
+                }
+                itemsIndexed(listen.queue, key = { _, item -> item.id }) { index, item ->
+                    val track = Track.of(item) ?: return@itemsIndexed
+                    val playing = listen.track?.key == track.key
+                    QueueRow(
+                        track = track,
+                        playing = playing,
+                        onPlay = { play(item) },
+                        onUp = if (index > 0) ({ change { graph.library.api.moveQueueItem(item.id, index - 1) } }) else null,
+                        onDown = if (index < listen.queue.lastIndex) ({ change { graph.library.api.moveQueueItem(item.id, index + 1) } }) else null,
+                        onRemove = { change { graph.library.dequeue(item) } },
+                        modifier = Modifier.animateItem(),
+                    )
+                }
+            }
+        }
+    }
+
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text("Clear the listen queue?") },
+            text = { Text("The articles stay in your library; only the queue is emptied, here and on the web.") },
+            confirmButton = { TextButton(onClick = { confirmClear = false; change { graph.library.api.clearQueue(); emptyList() } }) { Text("Clear") } },
+            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun QueueRow(track: Track, playing: Boolean, onPlay: () -> Unit, onUp: (() -> Unit)?, onDown: (() -> Unit)?, onRemove: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(
+        onClick = onPlay,
+        shape = MaterialTheme.shapes.large,
+        color = if (playing) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(if (track is Track.Overview) Icons.Rounded.Podcasts else Icons.Rounded.Article, null)
+            Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                Text(track.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                val detail = listOfNotNull(
+                    track.subtitle.removePrefix("www.").takeIf { it.isNotBlank() },
+                    (track as? Track.Article)?.resumeParagraph?.takeIf { it > 0 }?.let { "from paragraph ${it + 1}" },
+                    if (playing) "playing" else null,
+                ).joinToString(" · ")
+                if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            IconButton(onClick = { onUp?.invoke() }, enabled = onUp != null) { Icon(Icons.Rounded.KeyboardArrowUp, "Move up") }
+            IconButton(onClick = { onDown?.invoke() }, enabled = onDown != null) { Icon(Icons.Rounded.KeyboardArrowDown, "Move down") }
+            IconButton(onClick = onRemove) { Icon(Icons.Rounded.RemoveCircleOutline, "Remove from the queue") }
+        }
+    }
+}

@@ -3,29 +3,60 @@ package com.vibewatch.wallaby.core.api
 import com.vibewatch.wallaby.core.speech.SpeechPlanPage
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
-import io.ktor.client.request.request
+import io.ktor.client.plugins.timeout
+import io.ktor.client.request.prepareRequest
 import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsChannel
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpMethod
-import io.ktor.http.content.TextContent
+import io.ktor.http.content.ByteArrayContent
 import io.ktor.http.encodeURLParameter
+import io.ktor.utils.io.readUTF8Line
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
+import kotlin.random.Random
 
 data class Connection(val baseUrl: String, val token: String)
 
-class HttpResponse(val status: Int, val body: String)
-
-/** Sends one request; swapped for a fake in tests. */
-fun interface HttpTransport {
-    suspend fun send(method: String, url: String, headers: Map<String, String>, body: String?): HttpResponse
+/** A request body and its media type. */
+class HttpBody(val bytes: ByteArray, val contentType: String) {
+    companion object {
+        fun json(text: String) = HttpBody(text.encodeToByteArray(), "application/json")
+    }
 }
 
-/** A failure with a message written for the reader. */
-class WallabyException(message: String, val status: Int = 0, val code: String? = null) : Exception(message)
+class HttpResponse(val status: Int, val body: String, val headers: Map<String, String> = emptyMap()) {
+    fun header(name: String): String? = headers.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value
+}
 
-internal val json = Json { ignoreUnknownKeys = true; explicitNulls = false; coerceInputValues = true }
+/** Sends requests; swapped for a fake in tests. */
+fun interface HttpTransport {
+    suspend fun send(method: String, url: String, headers: Map<String, String>, body: HttpBody?): HttpResponse
+
+    /**
+     * Sends a request whose answer arrives a line at a time (newline-delimited JSON). A transport
+     * that cannot stream hands over the lines once the whole answer is in.
+     */
+    suspend fun stream(method: String, url: String, headers: Map<String, String>, body: HttpBody?, onLine: suspend (String) -> Unit): HttpResponse {
+        val response = send(method, url, headers, body)
+        if (response.status in 200..299) response.body.lineSequence().filter { it.isNotBlank() }.forEach { onLine(it) }
+        return response
+    }
+}
+
+/** A failure with a message written for the reader. [status] is 0 when the instance could not be reached. */
+class WallabyException(message: String, val status: Int = 0, val code: String? = null) : Exception(message) {
+    /** The phone is offline or the instance is down: worth retrying later, unlike a refusal. */
+    val unreachable: Boolean get() = status == 0
+}
+
+internal val json = Json { ignoreUnknownKeys = true; explicitNulls = false; coerceInputValues = true; encodeDefaults = false }
 
 /** The Wallaby JSON API (docs/API.md), authenticated with a personal API token. */
 class WallabyApi(private val connection: Connection, private val transport: HttpTransport = KtorTransport()) {
@@ -39,6 +70,8 @@ class WallabyApi(private val connection: Connection, private val transport: Http
         get<EntryPage>("entries?perPage=1")
     }
 
+    // Library
+
     suspend fun entries(view: LibraryView, query: String = "", page: Int = 1, perPage: Int = 30): EntryPage {
         val search = if (query.isBlank()) "" else "&q=${encode(query.trim())}"
         // A search looks through the whole library, as the web app's search box does.
@@ -46,16 +79,26 @@ class WallabyApi(private val connection: Connection, private val transport: Http
         return get("entries?view=$scope&page=$page&perPage=$perPage$search")
     }
 
-    suspend fun entry(id: String): Entry = get("entries/${encode(id)}?include=content")
+    /** An article with its text; the instance marks its paragraphs and the reader's highlights in it. */
+    suspend fun entry(id: String): Entry = get("entries/${encode(id)}?include=content&highlights=1")
+
+    /** The article's readable paragraphs as plain text: the split the voice, highlights, and translations use. */
+    suspend fun paragraphs(id: String): List<String> = get<ParagraphList>("entries/${encode(id)}/paragraphs").paragraphs
 
     /** Saves a link; [SaveResult.created] is false when it was already in the library. */
     suspend fun save(url: String, tags: List<String> = emptyList()): SaveResult {
-        val response = send("POST", "entries", json.encodeToString(SaveRequest.serializer(), SaveRequest(url, tags.ifEmpty { null })))
+        val response = send("POST", "entries", jsonBody(SaveRequest.serializer(), SaveRequest(url, tags.ifEmpty { null })))
+        return SaveResult(json.decodeFromString(Entry.serializer(), response.body), created = response.status == 201)
+    }
+
+    /** Uploads a PDF; the instance extracts its text into a readable article. */
+    suspend fun upload(fileName: String, bytes: ByteArray, tags: List<String> = emptyList()): SaveResult {
+        val response = send("POST", "entries", multipart(fileName, bytes, "application/pdf", tags))
         return SaveResult(json.decodeFromString(Entry.serializer(), response.body), created = response.status == 201)
     }
 
     suspend fun update(id: String, archived: Boolean? = null, starred: Boolean? = null, tags: List<String>? = null): Entry {
-        val body = json.encodeToString(EntryChanges.serializer(), EntryChanges(archived, starred, tags))
+        val body = jsonBody(EntryChanges.serializer(), EntryChanges(archived, starred, tags))
         return json.decodeFromString(Entry.serializer(), send("PATCH", "entries/${encode(id)}", body).body)
     }
 
@@ -65,11 +108,13 @@ class WallabyApi(private val connection: Connection, private val transport: Http
 
     /**
      * Records how far the article has been read, as a fraction, and the paragraph last listened to.
-     * The server only moves reading progress forward.
+     * The server only moves reading progress forward; the listening position may go back.
      */
     suspend fun progress(id: String, fraction: Double? = null, paragraph: Int? = null) {
-        send("POST", "entries/${encode(id)}/progress", json.encodeToString(ProgressReport.serializer(), ProgressReport(fraction?.coerceIn(0.0, 1.0), paragraph)))
+        send("POST", "entries/${encode(id)}/progress", jsonBody(ProgressReport.serializer(), ProgressReport(fraction?.coerceIn(0.0, 1.0), paragraph)))
     }
+
+    // Natural voice
 
     /**
      * How to speak paragraphs [from] to [from] + [count] of an entry with the natural voice: the
@@ -78,22 +123,167 @@ class WallabyApi(private val connection: Connection, private val transport: Http
     suspend fun speech(id: String, voice: String, from: Int, count: Int = 4): SpeechPlanPage =
         get("entries/${encode(id)}/speech?voice=${encode(voice)}&from=$from&count=$count")
 
+    /** The whole article's speech plan, for listening offline; unchanged plans are not sent again. */
+    suspend fun speechAll(id: String, voice: String, etag: String? = null): Fetched<SpeechPlanPage> =
+        conditional("entries/${encode(id)}/speech?voice=${encode(voice)}&all=1", etag)
+
+    /** An audio overview's script planned for its two voices. */
+    suspend fun overviewSpeech(artifactId: String, etag: String? = null): Fetched<OverviewSpeech> =
+        conditional("ai/artifacts/${encode(artifactId)}/speech", etag)
+
+    // Listen queue
+
+    suspend fun queue(): List<QueueItem> = get<QueueList>("listen-queue").items
+
+    /** Adds an article or audio overview to the queue, at the end or to play next. Already queued items are not repeated. */
+    suspend fun enqueue(entryId: String? = null, artifactId: String? = null, next: Boolean = false): QueueItem {
+        require((entryId == null) != (artifactId == null)) { "Queue an article or an audio overview" }
+        val body = jsonBody(QueueAdd.serializer(), QueueAdd(entryId, artifactId, if (next) "next" else "end"))
+        return json.decodeFromString(QueueItem.serializer(), send("POST", "listen-queue", body).body)
+    }
+
+    /** Queues unread articles (optionally with a tag); returns how many were added and the queue after. */
+    suspend fun enqueueUnread(tag: String? = null, limit: Int = 20): Pair<Int, List<QueueItem>> {
+        val body = jsonBody(QueueBulk.serializer(), QueueBulk("unread", tag, limit.coerceIn(1, 100)))
+        val result = json.decodeFromString(QueueBulkResult.serializer(), send("POST", "listen-queue/bulk", body).body)
+        return result.added to result.items
+    }
+
+    suspend fun moveQueueItem(id: String, index: Int): List<QueueItem> =
+        json.decodeFromString(QueueList.serializer(), send("PATCH", "listen-queue/${encode(id)}", jsonBody(QueueMove.serializer(), QueueMove(index))).body).items
+
+    suspend fun dequeue(id: String) {
+        send("DELETE", "listen-queue/${encode(id)}", null)
+    }
+
+    suspend fun clearQueue() {
+        send("DELETE", "listen-queue", null)
+    }
+
+    // Settings and briefing
+
+    suspend fun preferences(): Preferences = get("preferences")
+
+    suspend fun updatePreferences(changes: PreferenceChanges): Preferences =
+        json.decodeFromString(Preferences.serializer(), send("PATCH", "preferences", jsonBody(PreferenceChanges.serializer(), changes)).body)
+
+    suspend fun latestBriefing(): Briefing? = get<LatestBriefing>("briefings/latest").briefing
+
+    // Studio
+
+    suspend fun aiStatus(): AiStatus = get("ai/status")
+
+    /** The article's summary: made once on the instance, then reused. */
+    suspend fun summary(entryId: String): Artifact = json.decodeFromString(Artifact.serializer(), send("POST", "entries/${encode(entryId)}/summary", null).body)
+
+    suspend fun artifacts(entryId: String? = null, notebookId: String? = null): List<Artifact> {
+        val query = entryId?.let { "entryId=${encode(it)}" } ?: "notebookId=${encode(notebookId ?: error("Give an entry or a notebook"))}"
+        return get<ArtifactList>("ai/artifacts?$query").items
+    }
+
+    suspend fun requestArtifact(kind: String, entryId: String? = null, notebookId: String? = null, language: String? = null, regenerate: Boolean = false): Artifact {
+        val body = jsonBody(ArtifactRequest.serializer(), ArtifactRequest(kind, entryId, notebookId, language, regenerate.takeIf { it }))
+        return json.decodeFromString(Artifact.serializer(), send("POST", "ai/artifacts", body).body)
+    }
+
+    suspend fun artifact(id: String): Artifact = get("ai/artifacts/${encode(id)}")
+
+    /** The conversation so far about an article, a notebook, or the library. */
+    suspend fun thread(target: AskTarget): Thread = get("ai/ask?${targetQuery(target)}")
+
+    suspend fun clearThread(target: AskTarget) {
+        send("DELETE", "ai/ask?${targetQuery(target)}", null)
+    }
+
+    /**
+     * Asks a question, streaming the answer: [onText] receives each piece as it is written. Returns
+     * the saved answer with the sources it cites.
+     */
+    suspend fun ask(target: AskTarget, question: String, threadId: String? = null, onText: (String) -> Unit = {}): Pair<String, ThreadMessage> {
+        val body = buildJsonObject {
+            when (target) {
+                is AskTarget.Article -> put("entryId", target.entryId)
+                is AskTarget.Notebook -> put("notebookId", target.notebookId)
+                is AskTarget.Library -> putJsonObject("library") { target.tag?.let { put("tag", it) } }
+            }
+            put("question", question)
+            threadId?.let { put("threadId", it) }
+        }.toString()
+        var answer: Pair<String, ThreadMessage>? = null
+        var failure: String? = null
+        val response = request("POST", "ai/ask", HttpBody.json(body), streaming = true) { line ->
+            val event = runCatching { json.decodeFromString(AskEvent.serializer(), line) }.getOrNull() ?: return@request
+            when (event.type) {
+                "delta" -> event.text?.let(onText)
+                "done" -> event.message?.let { answer = (event.threadId ?: "") to json.decodeFromJsonElement(ThreadMessage.serializer(), it) }
+                "error" -> failure = (event.message as? JsonPrimitive)?.contentOrNull ?: "The question could not be answered."
+            }
+        }
+        failure?.let { throw WallabyException(it, response.status, "ask_failed") }
+        return answer ?: throw WallabyException("The answer was cut off. Try again.", response.status, "ask_failed")
+    }
+
+    // Annotations
+
+    suspend fun annotations(entryId: String): List<Annotation> = get("entries/${encode(entryId)}/annotations")
+
+    /** Highlights [quote]; [prefix] and [suffix] (up to 32 characters around it) tell repeated passages apart. */
+    suspend fun highlight(entryId: String, quote: String, prefix: String? = null, suffix: String? = null, note: String? = null): Annotation {
+        val body = jsonBody(QuoteAnnotation.serializer(), QuoteAnnotation(quote, prefix?.takeLast(32), suffix?.take(32), note?.takeIf { it.isNotBlank() }))
+        return json.decodeFromString(Annotation.serializer(), send("POST", "entries/${encode(entryId)}/annotations", body).body)
+    }
+
+    suspend fun updateAnnotation(id: String, note: String): Annotation =
+        json.decodeFromString(Annotation.serializer(), send("PATCH", "annotations/${encode(id)}", jsonBody(AnnotationText.serializer(), AnnotationText(note))).body)
+
+    suspend fun deleteAnnotation(id: String) {
+        send("DELETE", "annotations/${encode(id)}", null)
+    }
+
+    // Usage
+
+    /** Reports what the reader did (no article text); the instance ignores it when they turned metrics off. */
+    suspend fun reportUsage(events: List<UsageEvent>) {
+        if (events.isEmpty()) return
+        events.chunked(50).forEach { send("POST", "usage", jsonBody(UsageReport.serializer(), UsageReport(it))) }
+    }
+
+    // Plumbing
+
     internal suspend inline fun <reified T> get(path: String): T = json.decodeFromString(send("GET", path, null).body)
 
-    internal suspend fun send(method: String, path: String, body: String?): HttpResponse {
+    private suspend inline fun <reified T> conditional(path: String, etag: String?): Fetched<T> {
+        val response = request("GET", path, null, extraHeaders = etag?.let { mapOf("If-None-Match" to it) }.orEmpty(), allow = setOf(304))
+        if (response.status == 304) return Fetched.NotModified
+        return Fetched.Fresh(json.decodeFromString(response.body), response.header("ETag"))
+    }
+
+    internal suspend fun send(method: String, path: String, body: HttpBody?): HttpResponse = request(method, path, body)
+
+    private suspend fun request(
+        method: String,
+        path: String,
+        body: HttpBody?,
+        extraHeaders: Map<String, String> = emptyMap(),
+        allow: Set<Int> = emptySet(),
+        streaming: Boolean = false,
+        onLine: suspend (String) -> Unit = {},
+    ): HttpResponse {
         val headers = buildMap {
             put("Authorization", "Bearer ${connection.token}")
-            put("Accept", "application/json")
-            if (body != null) put("Content-Type", "application/json")
+            put("Accept", if (streaming) "application/x-ndjson" else "application/json")
+            if (body != null) put("Content-Type", body.contentType)
+            putAll(extraHeaders)
         }
+        val url = "${connection.baseUrl}/api/$path"
         val response = try {
-            transport.send(method, "${connection.baseUrl}/api/$path", headers, body)
+            if (streaming) transport.stream(method, url, headers, body, onLine) else transport.send(method, url, headers, body)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
             throw WallabyException("Could not reach your Wallaby instance. Check the address and your connection.")
         }
-        if (response.status in 200..299) return response
+        if (response.status in 200..299 || response.status in allow) return response
         if (response.status == 401) onRejected?.invoke()
         throw failure(response)
     }
@@ -109,19 +299,59 @@ class WallabyApi(private val connection: Connection, private val transport: Http
         return WallabyException(message, response.status, code)
     }
 
+    private fun targetQuery(target: AskTarget): String = when (target) {
+        is AskTarget.Article -> "entryId=${encode(target.entryId)}"
+        is AskTarget.Notebook -> "notebookId=${encode(target.notebookId)}"
+        is AskTarget.Library -> "library=1" + (target.tag?.let { "&tag=${encode(it)}" } ?: "")
+    }
+
+    private fun <T> jsonBody(serializer: kotlinx.serialization.KSerializer<T>, value: T) = HttpBody.json(json.encodeToString(serializer, value))
+
     private fun encode(value: String): String = value.encodeURLParameter()
+}
+
+/** Builds a `multipart/form-data` body with one file and the tags. */
+internal fun multipart(fileName: String, bytes: ByteArray, type: String, tags: List<String>, boundary: String = "wallaby-${Random.nextLong().toULong().toString(16)}"): HttpBody {
+    val safeName = fileName.replace(Regex("[\"\\r\\n\\\\]"), "_")
+    val head = buildString {
+        if (tags.isNotEmpty()) {
+            append("--$boundary\r\nContent-Disposition: form-data; name=\"tags\"\r\n\r\n")
+            append(tags.joinToString(",")).append("\r\n")
+        }
+        append("--$boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"$safeName\"\r\nContent-Type: $type\r\n\r\n")
+    }.encodeToByteArray()
+    val tail = "\r\n--$boundary--\r\n".encodeToByteArray()
+    return HttpBody(head + bytes + tail, "multipart/form-data; boundary=$boundary")
 }
 
 /** Ktor with the platform's engine: no redirects, so the token goes only to the connected address, and a 30-second budget. */
 class KtorTransport(private val client: HttpClient = defaultClient) : HttpTransport {
-    override suspend fun send(method: String, url: String, headers: Map<String, String>, body: String?): HttpResponse {
-        val response = client.request(url) {
-            this.method = HttpMethod.parse(method)
-            headers.forEach { (name, value) -> if (!name.equals("Content-Type", ignoreCase = true)) this.headers.append(name, value) }
-            // Ktor sets Content-Type from the body itself, and refuses it as a plain header.
-            if (body != null) setBody(TextContent(body, ContentType.parse(headers["Content-Type"] ?: "application/json")))
+    override suspend fun send(method: String, url: String, headers: Map<String, String>, body: HttpBody?): HttpResponse =
+        client.prepareRequest(url) { configure(method, headers, body) }.execute { response ->
+            HttpResponse(response.status.value, response.bodyAsText(), response.headers.entries().associate { it.key to it.value.joinToString(",") })
         }
-        return HttpResponse(response.status.value, response.bodyAsText())
+
+    override suspend fun stream(method: String, url: String, headers: Map<String, String>, body: HttpBody?, onLine: suspend (String) -> Unit): HttpResponse =
+        client.prepareRequest(url) {
+            configure(method, headers, body)
+            // An answer can take a while to write; the connection is still bounded.
+            timeout { requestTimeoutMillis = 180_000 }
+        }.execute { response ->
+            val responseHeaders = response.headers.entries().associate { it.key to it.value.joinToString(",") }
+            if (response.status.value !in 200..299) return@execute HttpResponse(response.status.value, response.bodyAsText(), responseHeaders)
+            val channel = response.bodyAsChannel()
+            while (true) {
+                val line = channel.readUTF8Line() ?: break
+                if (line.isNotBlank()) onLine(line)
+            }
+            HttpResponse(response.status.value, "", responseHeaders)
+        }
+
+    private fun io.ktor.client.request.HttpRequestBuilder.configure(method: String, headers: Map<String, String>, body: HttpBody?) {
+        this.method = HttpMethod.parse(method)
+        headers.forEach { (name, value) -> if (!name.equals("Content-Type", ignoreCase = true)) this.headers.append(name, value) }
+        // Ktor sets Content-Type from the body itself, and refuses it as a plain header.
+        if (body != null) setBody(ByteArrayContent(body.bytes, ContentType.parse(body.contentType)))
     }
 
     private companion object {

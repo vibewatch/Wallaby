@@ -2,64 +2,77 @@ package com.vibewatch.wallaby
 
 import android.content.Intent
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import android.widget.Toast
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.vibewatch.wallaby.app.AppGraph
+import com.vibewatch.wallaby.app.wallaby
 import com.vibewatch.wallaby.core.api.Connection
-import com.vibewatch.wallaby.data.ConnectionStore
 import com.vibewatch.wallaby.core.api.WallabyApi
 import com.vibewatch.wallaby.core.api.connectionLink
+import com.vibewatch.wallaby.core.listen.Track
+import com.vibewatch.wallaby.core.speech.NarrationStatus
+import com.vibewatch.wallaby.playback.PlaybackConnection
 import com.vibewatch.wallaby.ui.ConnectScreen
 import com.vibewatch.wallaby.ui.LibraryScreen
 import com.vibewatch.wallaby.ui.LibraryViewModel
+import com.vibewatch.wallaby.ui.MiniPlayer
+import com.vibewatch.wallaby.ui.QueueScreen
 import com.vibewatch.wallaby.ui.ReaderScreen
+import com.vibewatch.wallaby.ui.SettingsScreen
 import com.vibewatch.wallaby.ui.WallabyTheme
 import kotlinx.coroutines.launch
 import java.net.URI
 
 class MainActivity : ComponentActivity() {
-    private val connection = mutableStateOf<Connection?>(null)
-    private val linkError = mutableStateOf<String?>(null)
-    private val lastAddress = mutableStateOf("")
     // A connection link waiting for the reader to confirm it.
     private val pendingLink = mutableStateOf<Connection?>(null)
-    // An article to open straight away, such as one just saved from the share sheet.
+    private val linkError = mutableStateOf<String?>(null)
+    // An article to open straight away, such as one just saved from the share sheet or a cited source.
     private val requestedEntry = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val store = ConnectionStore(this)
-        connection.value = store.load()
-        // After a rotation the activity is recreated with the same intent; its link was already handled.
-        if (savedInstanceState == null) { handleConnectionLink(intent); handleEntryRequest(intent) }
+        // After a rotation the activity is recreated with the same intent; it was already handled.
+        if (savedInstanceState == null) handle(intent)
         setContent {
             WallabyTheme {
                 Surface {
-                    pendingLink.value?.let { candidate -> ConfirmConnection(candidate, connection.value, store) }
-                    val current = connection.value
+                    val graph by wallaby.graphs.collectAsState()
+                    val rejected by wallaby.rejected.collectAsState()
+                    pendingLink.value?.let { candidate -> ConfirmConnection(candidate, graph?.connection) }
+                    val current = graph
                     if (current == null) {
-                        ConnectScreen(notice = linkError.value, initialAddress = lastAddress.value, onConnected = { store.save(it); linkError.value = null; connection.value = it })
-                    } else {
-                        Library(
-                            current,
-                            onDisconnect = { store.clear(); connection.value = null },
-                            onRejected = { store.clear(); lastAddress.value = current.baseUrl; linkError.value = REJECTED; connection.value = null },
+                        ConnectScreen(
+                            notice = linkError.value ?: rejected?.let { REJECTED },
+                            initialAddress = rejected.orEmpty(),
+                            onConnected = { linkError.value = null; wallaby.connect(it) },
                         )
+                    } else {
+                        App(current)
                     }
                 }
             }
@@ -68,26 +81,46 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handleConnectionLink(intent)
-        handleEntryRequest(intent)
+        handle(intent)
     }
 
-    private fun handleEntryRequest(intent: Intent?) {
-        intent?.getStringExtra(EXTRA_ENTRY)?.takeIf { it.isNotBlank() }?.let { requestedEntry.value = it }
-    }
-
-    /**
-     * A wallaby://connect link from the QR code in Wallaby's settings connects without typing the token.
-     * Any web page can open such a link, so it only connects once the reader confirms the instance.
-     */
-    private fun handleConnectionLink(intent: Intent?) {
-        val data = intent?.data ?: return
+    private fun handle(intent: Intent?) {
+        intent ?: return
+        intent.getStringExtra(EXTRA_ENTRY)?.takeIf { it.isNotBlank() }?.let { requestedEntry.value = it }
+        if (intent.getBooleanExtra(EXTRA_BRIEFING, false)) playBriefing()
+        if (intent.action == android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH) playSearch(intent.getStringExtra(android.app.SearchManager.QUERY).orEmpty())
+        // A wallaby://connect link from the QR code in Wallaby's settings connects without typing the token.
+        // Any web page can open such a link, so it only connects once the reader confirms the instance.
+        val data = intent.data ?: return
         val link = runCatching { connectionLink(data.toString()) }.getOrNull() ?: return
         pendingLink.value = Connection(link.address, link.token)
     }
 
-    @androidx.compose.runtime.Composable
-    private fun ConfirmConnection(candidate: Connection, current: Connection?, store: ConnectionStore) {
+    /** Opened from the briefing notification: start today's briefing. */
+    private fun playBriefing() {
+        val graph = wallaby.graph ?: return
+        lifecycleScope.launch {
+            val briefing = runCatching { graph.api.latestBriefing() }.getOrNull()
+            val artifact = briefing?.artifactId?.takeIf { briefing.status == "ready" } ?: return@launch
+            PlaybackConnection.ensure(this@MainActivity)
+            graph.listen.play(Track.Overview(artifact, "Today’s briefing"))
+        }
+    }
+
+    /** "Play … on Wallaby" from the assistant: the best matching article, or the queue when nothing was named. */
+    private fun playSearch(query: String) {
+        val graph = wallaby.graph ?: return
+        lifecycleScope.launch {
+            PlaybackConnection.ensure(this@MainActivity)
+            if (query.isBlank()) { graph.listen.playQueue(); return@launch }
+            val entry = runCatching { graph.library.entries(com.vibewatch.wallaby.core.api.LibraryView.All, query).items.firstOrNull() }.getOrNull()
+            if (entry == null) { Toast.makeText(this@MainActivity, "Nothing saved matches “$query”.", Toast.LENGTH_LONG).show(); return@launch }
+            graph.listen.play(Track.Article(entry.id, entry.displayTitle, entry.domain, entry.previewImage, entry.listenParagraph))
+        }
+    }
+
+    @Composable
+    private fun ConfirmConnection(candidate: Connection, current: Connection?) {
         val host = URI(candidate.baseUrl).host
         AlertDialog(
             onDismissRequest = { pendingLink.value = null },
@@ -101,9 +134,9 @@ class MainActivity : ComponentActivity() {
                     pendingLink.value = null
                     lifecycleScope.launch {
                         runCatching { WallabyApi(candidate).verify() }
-                            .onSuccess { store.save(candidate); linkError.value = null; connection.value = candidate }
+                            .onSuccess { linkError.value = null; wallaby.connect(candidate) }
                             .onFailure { problem ->
-                                if (connection.value == null) linkError.value = problem.message
+                                if (current == null) linkError.value = problem.message
                                 else Toast.makeText(this@MainActivity, problem.message ?: "Could not connect.", Toast.LENGTH_LONG).show()
                             }
                     }
@@ -113,36 +146,73 @@ class MainActivity : ComponentActivity() {
         )
     }
 
-    @androidx.compose.runtime.Composable
-    private fun Library(current: Connection, onDisconnect: () -> Unit, onRejected: () -> Unit) {
-        // A revoked token returns to the connect screen instead of failing every request.
-        val api = remember(current) { WallabyApi(current).apply { this.onRejected = { runOnUiThread(onRejected) } } }
-        // Keyed by the whole connection, so reconnecting with a new token never reuses the old client.
-        val model = viewModel<LibraryViewModel>(key = "${current.baseUrl} ${current.token.hashCode()}", factory = factory { LibraryViewModel(api) }).library
-        var openEntry by rememberSaveable { mutableStateOf<String?>(null) }
-        requestedEntry.value?.let { openEntry = it; requestedEntry.value = null }
-        val entryId = openEntry
-        if (entryId == null) {
-            LibraryScreen(model, api, onOpen = { openEntry = it.id }, onDisconnect = onDisconnect)
-        } else {
-            ReaderScreen(
-                entryId = entryId,
-                api = api,
-                onBack = { openEntry = null },
-                onChanged = model::replace,
-                onDeleted = { model.remove(it); openEntry = null },
-                // The activity's scope outlives the reader, so the last position is saved after leaving it.
-                persistProgress = { id, fraction ->
-                    model.progressed(id, fraction)
-                    lifecycleScope.launch { runCatching { api.progress(id, fraction) } }
-                },
-            )
+    @Composable
+    private fun App(graph: AppGraph) {
+        // Keyed by the whole connection, so reconnecting with a new token never reuses the old list.
+        val key = "${graph.connection.baseUrl} ${graph.connection.token.hashCode()}"
+        val model = viewModel<LibraryViewModel>(key = key, factory = factory { LibraryViewModel(graph.library) }).library
+        // The open screens, most recent last: "queue", "settings", or "entry:<id>[:<paragraph>]".
+        var stack by rememberSaveable(key) { mutableStateOf(listOf<String>()) }
+        requestedEntry.value?.let { stack = stack + "entry:$it"; requestedEntry.value = null }
+        fun push(route: String) { stack = stack + route }
+        fun pop() { stack = stack.dropLast(1) }
+        val listen by graph.listen.states.collectAsState()
+        val playing = listen.track != null && listen.narration.status != NarrationStatus.Idle
+        val top = stack.lastOrNull()
+        val readingTrack = top != null && top.startsWith("entry:") && (listen.track as? Track.Article)?.entryId == top.split(":")[1]
+        val showMini = playing && !readingTrack
+        val inset = if (showMini) 76.dp else 0.dp
+
+        Box(Modifier.fillMaxSize()) {
+            if (stack.isNotEmpty()) BackHandler { pop() }
+            when {
+                top == null -> LibraryScreen(
+                    model = model,
+                    graph = graph,
+                    onOpen = { push("entry:${it.id}") },
+                    onQueue = { push("queue") },
+                    onSettings = { push("settings") },
+                    onDisconnect = { wallaby.disconnect() },
+                    bottomInset = inset,
+                )
+                top == "queue" -> QueueScreen(graph, onBack = ::pop, bottomInset = inset)
+                top == "settings" -> SettingsScreen(graph, onBack = ::pop, bottomInset = inset)
+                top.startsWith("entry:") -> {
+                    val parts = top.split(":")
+                    androidx.compose.runtime.key(top) {
+                        ReaderScreen(
+                            entryId = parts[1],
+                            graph = graph,
+                            onBack = ::pop,
+                            onChanged = model::replace,
+                            onDeleted = { model.remove(it); pop() },
+                            onOpenEntry = { id, paragraph -> push("entry:$id" + (paragraph?.let { ":$it" } ?: "")) },
+                            startParagraph = parts.getOrNull(2)?.toIntOrNull(),
+                        )
+                    }
+                }
+            }
+            if (showMini) {
+                MiniPlayer(
+                    state = listen,
+                    session = graph.listen,
+                    onOpen = {
+                        when (val track = listen.track) {
+                            is Track.Article -> push("entry:${track.entryId}")
+                            else -> if (top != "queue") push("queue")
+                        }
+                    },
+                    modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
+                )
+            }
         }
     }
 
     companion object {
         /** The id of an article to open in the reader on launch. */
         const val EXTRA_ENTRY = "com.vibewatch.wallaby.ENTRY"
+        /** Set by the briefing notification, to play today's briefing. */
+        const val EXTRA_BRIEFING = "com.vibewatch.wallaby.BRIEFING"
     }
 }
 

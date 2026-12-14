@@ -50,9 +50,13 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.vibewatch.wallaby.data.ConnectionStore
+import com.vibewatch.wallaby.app.wallaby
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.core.content.IntentCompat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.vibewatch.wallaby.core.api.Entry
-import com.vibewatch.wallaby.core.api.WallabyApi
 import com.vibewatch.wallaby.core.api.sharedLink
 import com.vibewatch.wallaby.ui.BrandMark
 import com.vibewatch.wallaby.ui.RemoteImage
@@ -62,7 +66,7 @@ import com.vibewatch.wallaby.ui.previewAddress
 import com.vibewatch.wallaby.core.api.readingTimeLabel
 import kotlinx.coroutines.delay
 
-/** "Share → Wallaby" from any app: saves the shared link and gets out of the way. */
+/** "Share → Wallaby" from any app: saves the shared link or PDF and gets out of the way. */
 class ShareActivity : ComponentActivity() {
     private sealed interface Outcome {
         data object Saving : Outcome
@@ -72,17 +76,23 @@ class ShareActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val pdf = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.takeIf { intent.type == "application/pdf" }
         val link = sharedLink(intent.getStringExtra(Intent.EXTRA_TEXT)) ?: sharedLink(intent.dataString)
-        val connection = ConnectionStore(this).load()
+        val graph = wallaby.graph
+        val connection = graph?.connection
         setContent {
             WallabyTheme {
                 var outcome by remember { mutableStateOf<Outcome>(Outcome.Saving) }
                 var held by remember { mutableStateOf(false) }
                 LaunchedEffect(Unit) {
                     outcome = when {
-                        connection == null -> Outcome.Problem("Not connected yet", "Connect Wallaby to your instance first, then share again.", connect = true)
+                        graph == null -> Outcome.Problem("Not connected yet", "Connect Wallaby to your instance first, then share again.", connect = true)
+                        pdf != null -> runCatching { uploadPdf(graph.api, pdf) }.fold(
+                            onSuccess = { Outcome.Saved(it.entry, existing = !it.created) },
+                            onFailure = { Outcome.Problem("Couldn’t save", it.message ?: "The PDF could not be saved.") },
+                        )
                         link == null -> Outcome.Problem("No link to save", "There is no web address in what was shared.")
-                        else -> runCatching { WallabyApi(connection).save(link) }.fold(
+                        else -> runCatching { graph.api.save(link) }.fold(
                             onSuccess = { Outcome.Saved(it.entry, existing = !it.created) },
                             onFailure = { Outcome.Problem("Couldn’t save", it.message ?: "The link could not be saved.") },
                         )
@@ -108,7 +118,7 @@ class ShareActivity : ComponentActivity() {
                             }
                             AnimatedContent(outcome, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "outcome") { current ->
                                 when (current) {
-                                    Outcome.Saving -> Status(null, "Saving to your library…", link?.let { runCatching { java.net.URI(it).host }.getOrNull() })
+                                    Outcome.Saving -> Status(null, "Saving to your library…", if (pdf != null) "PDF document" else link?.let { runCatching { java.net.URI(it).host }.getOrNull() })
                                     is Outcome.Saved -> Saved(current.entry, current.existing, connection?.baseUrl.orEmpty())
                                     is Outcome.Problem -> Status(if (current.connect) Icons.Rounded.LinkOff else Icons.Rounded.ErrorOutline, current.title, current.message, error = true)
                                 }
@@ -131,6 +141,22 @@ class ShareActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private suspend fun uploadPdf(api: com.vibewatch.wallaby.core.api.WallabyApi, uri: Uri): com.vibewatch.wallaby.core.api.SaveResult {
+        val (name, bytes) = withContext(Dispatchers.IO) {
+            val name = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
+            } ?: "document.pdf"
+            val size = contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else null
+            }
+            if (size != null && size > MAX_PDF_BYTES) throw IllegalArgumentException("PDFs up to 25 MB can be saved.")
+            val bytes = contentResolver.openInputStream(uri)?.use { readAtMost(it, MAX_PDF_BYTES + 1) } ?: throw IllegalArgumentException("The PDF could not be read.")
+            if (bytes.size > MAX_PDF_BYTES) throw IllegalArgumentException("PDFs up to 25 MB can be saved.")
+            name to bytes
+        }
+        return api.upload(name, bytes)
     }
 
     private fun open(entryId: String?) {
@@ -202,4 +228,18 @@ private fun Saved(entry: Entry, existing: Boolean, baseUrl: String) {
         }
         Spacer(Modifier.height(0.dp))
     }
+}
+
+private const val MAX_PDF_BYTES = 25 * 1024 * 1024
+
+/** Reads up to [limit] bytes, so an oversized file is noticed without loading all of it. */
+private fun readAtMost(input: java.io.InputStream, limit: Int): ByteArray {
+    val out = java.io.ByteArrayOutputStream()
+    val buffer = ByteArray(64 * 1024)
+    while (out.size() < limit) {
+        val read = input.read(buffer, 0, minOf(buffer.size, limit - out.size()))
+        if (read < 0) break
+        out.write(buffer, 0, read)
+    }
+    return out.toByteArray()
 }

@@ -1,0 +1,264 @@
+package com.vibewatch.wallaby.core.offline
+
+import com.vibewatch.wallaby.core.api.Entry
+import com.vibewatch.wallaby.core.api.EntryPage
+import com.vibewatch.wallaby.core.api.Fetched
+import com.vibewatch.wallaby.core.api.LibraryView
+import com.vibewatch.wallaby.core.api.QueueItem
+import com.vibewatch.wallaby.core.api.WallabyApi
+import com.vibewatch.wallaby.core.api.WallabyException
+import com.vibewatch.wallaby.core.listen.overviewPlans
+import com.vibewatch.wallaby.core.speech.PlanSource
+import com.vibewatch.wallaby.core.speech.SpeechPlanPage
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/** What a prefetch run did, for logs and the Settings screen. */
+data class PrefetchReport(val articles: Int, val plans: Int, val failed: Int)
+
+/**
+ * The library as the apps see it: the instance when it can be reached, the offline copy when it
+ * cannot. Changes made offline are applied to the copy at once and replayed, in order, later.
+ */
+class Library(val api: WallabyApi, val store: OfflineStore) {
+    private val syncLock = Mutex()
+
+    /** A page of a view or search; offline, the articles kept on the phone that belong in the view. */
+    suspend fun entries(view: LibraryView, query: String = "", page: Int = 1): EntryPage = try {
+        api.entries(view, query, page)
+    } catch (error: WallabyException) {
+        if (!error.unreachable) throw error
+        val kept = store.entries().filter { entry ->
+            val inView = when (view) {
+                LibraryView.Unread -> !entry.archived
+                LibraryView.Archive -> entry.archived
+                LibraryView.Starred -> entry.starred
+                LibraryView.All -> true
+            }
+            inView && (query.isBlank() || entry.title.contains(query.trim(), ignoreCase = true))
+        }
+        if (page > 1) EntryPage(emptyList(), page, 30, kept.size, offline = true) else EntryPage(kept, 1, kept.size.coerceAtLeast(1), kept.size, offline = true)
+    }
+
+    /** An article with its text, kept for reading offline. */
+    suspend fun entry(id: String): Entry = try {
+        api.entry(id).also(store::putEntry)
+    } catch (error: WallabyException) {
+        if (!error.unreachable) throw error
+        store.entry(id)?.takeIf { it.content != null } ?: throw WallabyException("This article isn’t saved for offline reading.", 0, "offline")
+    }
+
+    fun isOffline(id: String): Boolean = store.hasEntry(id) && store.entry(id)?.content != null
+
+    /** Stars, archives, or retags [entry]; offline, the change shows at once and is sent later. */
+    suspend fun update(entry: Entry, archived: Boolean? = null, starred: Boolean? = null, tags: List<String>? = null): Entry {
+        val id = entry.id
+        val changed = entry.copy(archived = archived ?: entry.archived, starred = starred ?: entry.starred, tags = tags ?: entry.tags)
+        store.entry(id)?.let { kept -> store.putEntry(kept.copy(archived = changed.archived, starred = changed.starred, tags = changed.tags)) }
+        return offlineOr(Change.Update(id, archived, starred, tags), { changed }) {
+            api.update(id, archived, starred, tags).also { fresh -> if (store.hasEntry(id)) store.putEntry(fresh) }
+        }
+    }
+
+    /** Archives an article known only by its id (when a listened article finishes). */
+    suspend fun archive(id: String) {
+        val entry = store.entry(id) ?: runCatching { api.entry(id) }.getOrNull() ?: return
+        update(entry, archived = true)
+    }
+
+    suspend fun delete(id: String) {
+        store.removeEntry(id)
+        offlineOr(Change.Delete(id), { }) { api.delete(id) }
+    }
+
+    suspend fun progress(id: String, fraction: Double? = null, paragraph: Int? = null) {
+        store.entry(id)?.let { kept ->
+            store.putEntry(kept.copy(
+                readingProgress = maxOf(kept.readingProgress, fraction ?: 0.0),
+                listenParagraph = paragraph ?: kept.listenParagraph,
+            ))
+        }
+        offlineOr(Change.Progress(id, fraction, paragraph), { }) { api.progress(id, fraction, paragraph) }
+    }
+
+    // Queue
+
+    suspend fun queue(): List<QueueItem> = try {
+        api.queue().also(store::putQueue)
+    } catch (error: WallabyException) {
+        if (!error.unreachable) throw error
+        store.queue().orEmpty()
+    }
+
+    suspend fun enqueue(entry: Entry, next: Boolean = false): List<QueueItem> {
+        offlineOr(Change.Enqueue(entryId = entry.id, next = next), {
+            val kept = store.queue().orEmpty().filterNot { it.entry?.id == entry.id }
+            val item = QueueItem("local-${entry.id}", entry = entry.copy(content = null))
+            store.putQueue(if (next) listOf(item) + kept else kept + item)
+        }) { api.enqueue(entryId = entry.id, next = next) }
+        return queue()
+    }
+
+    suspend fun enqueueOverview(artifactId: String, next: Boolean = false): List<QueueItem> {
+        api.enqueue(artifactId = artifactId, next = next)
+        return queue()
+    }
+
+    suspend fun dequeue(item: QueueItem): List<QueueItem> {
+        store.putQueue(store.queue().orEmpty().filterNot { it.id == item.id })
+        if (!item.id.startsWith("local-")) offlineOr(Change.Dequeue(item.id), { }) { api.dequeue(item.id) }
+        return queue()
+    }
+
+    // Speech
+
+    /**
+     * An article's speech plan: the copy kept offline when there is one for [voice], or pages from
+     * the instance, falling back to the copy when the instance cannot be reached.
+     */
+    fun plans(entryId: String): PlanSource = PlanSource { voice, from ->
+        val kept = store.plan(entryId, voice)?.page
+        if (kept != null) return@PlanSource kept.from(from)
+        try {
+            api.speech(entryId, voice, from)
+        } catch (error: WallabyException) {
+            if (!error.unreachable) throw error
+            throw WallabyException("This article’s voice isn’t saved for offline listening.", 0, "offline")
+        }
+    }
+
+    suspend fun overviewPlans(artifactId: String): PlanSource {
+        val kept = store.overview(artifactId)
+        val speech = try {
+            when (val fetched = api.overviewSpeech(artifactId, kept?.etag)) {
+                is Fetched.Fresh -> fetched.value.also { store.putOverview(artifactId, StoredOverview(it, fetched.etag)) }
+                Fetched.NotModified -> kept!!.speech
+            }
+        } catch (error: WallabyException) {
+            if (!error.unreachable || kept == null) throw error
+            kept.speech
+        }
+        return overviewPlans(speech)
+    }
+
+    // Sync
+
+    /** Replays changes made offline. Stops at the first that cannot reach the instance; drops ones it refuses. */
+    suspend fun sync(): Boolean = syncLock.withLock {
+        val pending = store.changes().toMutableList()
+        while (pending.isNotEmpty()) {
+            val change = pending.first()
+            try {
+                apply(change)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: WallabyException) {
+                if (error.unreachable || error.status >= 500) {
+                    store.putChanges(pending)
+                    return false
+                }
+                // Deleted on the server, or no longer valid: the server's state wins.
+            }
+            pending.removeAt(0)
+            store.putChanges(pending)
+        }
+        true
+    }
+
+    /**
+     * Keeps articles and their voice ready for offline use: the listen queue first, then the newest
+     * unread, then starred. Plans are fetched whole and only when they changed.
+     */
+    suspend fun prefetch(voice: String, unread: Int = 30, withVoice: Boolean = true): PrefetchReport {
+        sync()
+        val queue = queue()
+        val ids = LinkedHashSet<String>()
+        queue.mapNotNullTo(ids) { it.entry?.id }
+        api.entries(LibraryView.Unread, perPage = unread.coerceIn(1, 100)).items.mapTo(ids) { it.id }
+        api.entries(LibraryView.Starred, perPage = 30).items.mapTo(ids) { it.id }
+        var articles = 0
+        var plans = 0
+        var failed = 0
+        var voiceAllowed = withVoice
+        for (id in ids) {
+            try {
+                val entry = if (store.isFresh(id, DAY_MS)) store.entry(id)!! else api.entry(id).also(store::putEntry).also { articles++ }
+                if (voiceAllowed && (entry.language == null || entry.language.startsWith("en"))) {
+                    if (fetchPlan(id, voice)) plans++
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: WallabyException) {
+                if (error.unreachable) throw error
+                // Plans need Wallaby Plus or a natural voice on the instance; articles are still kept.
+                if (error.code == "plan_required" || error.code == "unavailable") voiceAllowed = false else failed++
+            }
+        }
+        queue.mapNotNull { it.artifact?.takeIf { artifact -> artifact.ready && artifact.kind == "audio_overview" } }.forEach { artifact ->
+            runCatching { overviewPlans(artifact.id) }
+        }
+        store.evict(keep = queue.mapNotNull { it.entry?.id }.toSet())
+        return PrefetchReport(articles, plans, failed)
+    }
+
+    /** Fetches an article's whole plan, paging when it is too large to send at once. True when it changed. */
+    private suspend fun fetchPlan(id: String, voice: String): Boolean {
+        val kept = store.plan(id, voice)
+        try {
+            return when (val fetched = api.speechAll(id, voice, kept?.etag)) {
+                Fetched.NotModified -> false
+                is Fetched.Fresh -> { store.putPlan(id, voice, StoredPlan(fetched.value, fetched.etag)); true }
+            }
+        } catch (error: WallabyException) {
+            if (error.code != "plan_too_large") throw error
+        }
+        val first = api.speech(id, voice, 0, PAGE)
+        val paragraphs = first.paragraphs.toMutableList()
+        while (paragraphs.size < first.paragraphCount) {
+            val page = api.speech(id, voice, paragraphs.size, PAGE)
+            if (page.paragraphs.isEmpty()) break
+            paragraphs += page.paragraphs
+        }
+        store.putPlan(id, voice, StoredPlan(SpeechPlanPage(first.model, first.voice, first.sampleRate, first.paragraphCount, 0, paragraphs)))
+        return true
+    }
+
+    /** Disconnecting forgets everything kept offline. */
+    fun clear() = store.clear()
+
+    private suspend fun apply(change: Change) {
+        when (change) {
+            is Change.Update -> api.update(change.entryId, change.archived, change.starred, change.tags)
+            is Change.Progress -> api.progress(change.entryId, change.fraction, change.paragraph)
+            is Change.Enqueue -> api.enqueue(change.entryId, change.artifactId, change.next)
+            is Change.Dequeue -> api.dequeue(change.itemId)
+            is Change.Delete -> api.delete(change.entryId)
+        }
+    }
+
+    /** Runs [online]; when the instance cannot be reached, keeps [change] for later and returns [offline]. */
+    private suspend fun <T> offlineOr(change: Change, offline: (WallabyException) -> T, online: suspend () -> T): T {
+        // Earlier offline changes go first, so the server sees them in order.
+        if (store.changes().isNotEmpty() && !sync()) {
+            store.addChange(change)
+            return offline(WallabyException("offline"))
+        }
+        return try {
+            online()
+        } catch (error: WallabyException) {
+            if (!error.unreachable) throw error
+            store.addChange(change)
+            offline(error)
+        }
+    }
+
+    private companion object {
+        const val PAGE = 20
+        const val DAY_MS = 24L * 60 * 60 * 1000
+    }
+}
+
+/** The plan's paragraphs from [from], as a page the narrator reads. */
+private fun SpeechPlanPage.from(from: Int): SpeechPlanPage =
+    SpeechPlanPage(model, voice, sampleRate, paragraphCount, from, paragraphs.filter { it.index >= from })
