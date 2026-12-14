@@ -54,8 +54,10 @@
     "bcryptjs": "3.0.3",
     "emailjs": "5.0.2",
     "fflate": "^0.8.3",
+    "imapflow": "^2.12.2",
     "jsdom": "26.1.0",
     "lucide-react": "0.468.0",
+    "mailparser": "^3.15.4",
     "next": "16.4.6",
     "next-auth": "5.0.0-beta.32",
     "onnxruntime-web": "1.31.1",
@@ -75,8 +77,10 @@
   },
   "devDependencies": {
     "@types/jsdom": "21.1.7",
+    "@types/mailparser": "^3.9.0",
     "@types/qrcode": "1.5.6",
     "@types/react": "19.2.7",
-    "@types/react-dom": "19.2.3"
+    "@types/react-dom": "19.2.3",
+    "hoodiecrow-imap": "^3.3.1"
   }
 }
