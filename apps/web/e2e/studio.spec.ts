@@ -160,7 +160,13 @@ test("apps that run the voice themselves get a speech plan for each paragraph", 
     expect((await api.get(`/api/entries/${id}/speech?from=-1`)).status()).toBe(400);
     expect((await api.get(`/api/entries/missing-${unique}/speech`)).status()).toBe(404);
 
-    // The natural voice speaks English only.
+    // A Chinese article is planned for the Chinese model, which the server names with its files.
+    await prisma.entry.update({ where: { id }, data: { language: "zh-CN" } });
+    const chinese = await (await api.get(`/api/entries/${id}/speech?voice=af_heart,zm_010&count=1`)).json();
+    expect(chinese).toMatchObject({ language: "zh", model: "kokoro-82m-v1.1-zh-int8", voice: { id: "zm_010" } });
+    expect(chinese.download.model.sha256).toMatch(/^[0-9a-f]{64}$/);
+
+    // The natural voice speaks English and Chinese only.
     await prisma.entry.update({ where: { id }, data: { language: "fr" } });
     const french = await api.get(`/api/entries/${id}/speech`);
     expect(french.status()).toBe(422);

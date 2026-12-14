@@ -1,9 +1,11 @@
 /**
- * Speaks a list of texts (an article's paragraphs, or a podcast's turns) with the on-device voice,
+ * Speaks a list of texts (an article's paragraphs, or a podcast's turns) with the on-device voice
+ * (Paradee-8M for English; Kokoro v1.1-zh for a Chinese article, from the server's plans),
  * one item at a time. Items render in order through the single worker; asking for one also queues
  * nothing else, so callers prefetch the next item while the current one plays.
  */
 import { OnDeviceNarrationError, synthesizeNarrationOnDevice, type OnDeviceNarrationSnapshot } from "./client";
+import type { ChineseSpeech } from "./kokoro-client";
 import { encodeWav } from "./narration";
 import type { SpeechWord } from "./types";
 
@@ -22,9 +24,13 @@ export class SpeechQueue {
   private chain: Promise<unknown> = Promise.resolve();
   private readonly onProgress?: (percent: number) => void;
 
-  constructor(items: readonly SpeechItem[], onProgress?: (percent: number) => void) {
+  /** When set, items are an article's paragraphs read by the Chinese voice from the server's plans. */
+  private readonly chinese?: ChineseSpeech;
+
+  constructor(items: readonly SpeechItem[], onProgress?: (percent: number) => void, chinese?: ChineseSpeech) {
     this.items = items;
     this.onProgress = onProgress;
+    this.chinese = chinese;
   }
 
   get length(): number {
@@ -37,7 +43,7 @@ export class SpeechQueue {
     if (existing) return existing;
     const item = this.items[index];
     if (!item) return Promise.reject(new RangeError(`No item ${index}`));
-    const run = () => this.synthesize(item);
+    const run = () => (this.chinese ? this.speakChinese(index, item) : this.synthesize(item));
     // The worker serves one request at a time, and a newer request would supersede an older one.
     const pending = this.chain.then(run, run);
     this.chain = pending.catch(() => undefined);
@@ -61,6 +67,15 @@ export class SpeechQueue {
     for (const url of this.urls) URL.revokeObjectURL(url);
     this.urls.clear();
     this.rendered.clear();
+  }
+
+  private async speakChinese(index: number, item: SpeechItem): Promise<RenderedSpeech> {
+    if (this.controller.signal.aborted) throw new DOMException("Speech stopped", "AbortError");
+    const spoken = await this.chinese!.render(index, item.text, 1, this.onProgress, this.controller.signal);
+    if (!spoken) return { url: "", audio: null, words: [], durationMs: 0 };
+    const url = URL.createObjectURL(spoken.audio);
+    this.urls.add(url);
+    return { url, audio: spoken.audio, words: spoken.words, durationMs: spoken.durationMs };
   }
 
   private async synthesize(item: SpeechItem): Promise<RenderedSpeech> {

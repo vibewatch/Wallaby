@@ -17,7 +17,10 @@ import com.vibewatch.wallaby.core.speech.AudioEnginePlayer
 import com.vibewatch.wallaby.core.speech.NarrationVoice
 import com.vibewatch.wallaby.core.speech.Narrator
 import com.vibewatch.wallaby.core.speech.PlanSource
-import com.vibewatch.wallaby.core.speech.SpeechModel
+import com.vibewatch.wallaby.core.speech.OnnxEngine
+import com.vibewatch.wallaby.core.speech.OnnxSpeechModel
+import com.vibewatch.wallaby.core.speech.SpeechModelFiles
+import com.vibewatch.wallaby.core.speech.SpeechModels
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -27,8 +30,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okio.FileSystem
 import okio.Path.Companion.toPath
@@ -51,8 +52,11 @@ class WallabyGraph(
     val connection: Connection,
     storeDirectory: String,
     limitBytes: Long,
-    /** Loads the voice model, once, off the main thread. */
-    private val loadModel: () -> SpeechModel,
+    /**
+     * Opens a voice model in ONNX Runtime, off the main thread: the bundled English one for null,
+     * or the downloaded file at a path (the Chinese voice).
+     */
+    private val loadEngine: (String?) -> OnnxEngine,
     voice: String?,
     speed: Float,
     /** Called on the main thread when the instance rejects the token. */
@@ -66,16 +70,25 @@ class WallabyGraph(
     private val mutablePreferences = MutableStateFlow<Preferences?>(null)
     val preferences: StateFlow<Preferences?> get() = mutablePreferences
 
-    private val modelLock = Mutex()
-    private var model: SpeechModel? = null
+    /** Downloaded voice models, beside the offline library so disconnecting does not delete them. */
+    private val modelFiles = SpeechModelFiles(FileSystem.SYSTEM, (storeDirectory.toPath().parent ?: storeDirectory.toPath()) / "speech-models") { url, onBytes ->
+        api.download(url, onBytes)
+    }
+    private val models = SpeechModels(
+        modelFiles,
+        FileSystem.SYSTEM,
+        english = { withContext(Dispatchers.Default) { OnnxSpeechModel(loadEngine(null)) } },
+        chinese = { path -> withContext(Dispatchers.Default) { OnnxSpeechModel.kokoro(loadEngine(path)) } },
+    )
 
     val narrator = Narrator(
         scope,
         PlanSource { _, _ -> error("Nothing is open") },
-        model = { modelLock.withLock { model ?: withContext(Dispatchers.Default) { loadModel() }.also { model = it } } },
+        model = { choice -> models.load(choice) },
         player = AudioEnginePlayer(),
         voice = NarrationVoice.of(voice),
         speed = speed,
+        chineseVoice = NarrationVoice.of(voice, "zh"),
     )
     val backend = LibraryListenBackend(library, scope) { mutablePreferences.value ?: loadPreferences() }
     val listen = ListenSession(scope, narrator, backend) { (NSProcessInfo.processInfo.systemUptime * 1000).toLong() }
@@ -105,7 +118,7 @@ class WallabyGraph(
     /** Keeps articles for offline in the background; [done] gets the report, or null when it failed. */
     fun prefetch(voice: String, unread: Int, withVoice: Boolean, done: (com.vibewatch.wallaby.core.offline.PrefetchReport?) -> Unit) {
         scope.launch {
-            val report = runCatching { library.sync(); library.prefetch(voice, unread, withVoice) }.getOrNull()
+            val report = runCatching { library.sync(); library.prefetch(NarrationVoice.preference(voice), unread, withVoice) }.getOrNull()
             done(report)
         }
     }

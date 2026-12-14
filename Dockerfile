@@ -107,6 +107,8 @@ ENV DATABASE_URL="file:/app/storage/wallaby.db"
 ARG DATABASE_PROVIDER=sqlite
 ENV DATABASE_PROVIDER=$DATABASE_PROVIDER
 ENV WALLABY_MEDIA_DIR="/app/storage/media"
+# Downloaded on-device speech models (the Chinese voice), fetched on first use and kept.
+ENV WALLABY_SPEECH_MODEL_DIR="/app/storage/speech-models"
 
 # App output, compiled operators, platform engines and traced dependencies.
 COPY --from=runtime-files /app/ /app/

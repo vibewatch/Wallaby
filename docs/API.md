@@ -326,17 +326,23 @@ until the reader sets it, it follows their interface language, or `zh-CN` when t
 
 ### `GET /api/entries/:id/speech`
 
-For apps that run the natural voice (Paradee-8M) on the device but cannot phonemize text, such as
-the Android app: how to speak the entry's paragraphs, without the audio. Query: `voice` (`af_heart`,
-`am_puck`, `bf_isabella`, or `bm_fable`; others fall back to `af_heart`), `from` (first paragraph,
-default 0), and `count` (1–20, default 4), or `all=1` for every paragraph (`from` is then 0).
-Paragraphs are the article's readable blocks in the order the web reader reads them.
+For apps that run the natural voice on the device but cannot phonemize text, such as the Android
+and iOS apps: how to speak the entry's paragraphs, without the audio. English articles are planned
+for Paradee-8M, which the apps ship; Chinese ones (`zh`, `zh-*`) for Kokoro-82M v1.1-zh, which
+they download. Query: `voice`, one voice id or one per language separated by a comma
+(`af_heart,zf_001`; the first the article's model has wins), `from` (first paragraph, default 0),
+and `count` (1–20, default 4), or `all=1` for every paragraph (`from` is then 0). English voices
+are `af_heart`, `am_puck`, `bf_isabella`, and `bm_fable` (default `af_heart`); Chinese voices are
+`zf_001`, `zf_002`, `zf_003`, `zm_009`, `zm_010`, and `zm_011` (default `zf_001`). Paragraphs are
+the article's readable blocks in the order the web reader reads them.
 
 ```json
 {
   "entryId": "…",
+  "language": "en",
   "model": "paradee-8m-v1.3",
   "voice": { "id": "af_heart", "index": 0 },
+  "voices": ["af_heart", "am_puck", "bf_isabella", "bm_fable"],
   "sampleRate": 24000,
   "paragraphCount": 12,
   "from": 0,
@@ -349,7 +355,7 @@ Paragraphs are the article's readable blocks in the order the web reader reads t
 }
 ```
 
-Each chunk is a sentence of at most 200 characters. Run the model once per row of `inputs`
+Each English chunk is a sentence of at most 200 characters. Run the model once per row of `inputs`
 (`input_ids`, with `voice` and `speed` inputs) and join the audio. Token indices count across the
 rows. Each word is `[start, end, first, last, punct]`: its UTF-16 offsets in the paragraph, the
 first and last token it is spoken in (-1 when unvoiced), and the punctuation token that times an
@@ -357,7 +363,34 @@ unvoiced word (-1 for none). Word times come from the model's per-token duration
 (`/Clip_output_0`); `edges` are the first and last phoneme tokens. When `aligned` is false, time
 the words in proportion to their length. Plans are valid only for the named `model`. A plan
 without the natural voice answers `402` with `plan_required`; an entry in a language other than
-English, `422` with `unsupported_language`.
+English or Chinese, `422` with `unsupported_language`.
+
+A Chinese plan has `"language": "zh"`, `"model": "kokoro-82m-v1.1-zh-int8"`, and the files to fetch
+before speaking:
+
+```json
+"download": {
+  "model": { "url": "/api/speech-models/kokoro-82m-v1.1-zh-int8/model.onnx", "sha256": "58b9b997…", "bytes": 127356504 },
+  "voice": { "url": "/api/speech-models/kokoro-82m-v1.1-zh-int8/voices/zf_001.bin", "sha256": "0a89ec12…", "bytes": 522240 },
+  "browserModel": { "url": "/api/speech-models/kokoro-82m-v1.1-zh-int8/model-fp32.onnx", "sha256": "94b97394…", "bytes": 339369442 }
+}
+```
+
+Its chunks are clauses of at most 48 characters, and each "word" is one character (a numeral such
+as `2024` or a Latin word is one entry; an erhua 儿 shares the character before it). Run the model
+once per row with `input_ids`, `style` (row *n* of the voice file, a float32 [510, 1, 256] table,
+for a row of *n* tokens without its two pads), and `speed`; its `duration` output is int64 frames
+of 600 samples per token, pads included, and times the characters the same way. Keep a
+downloaded file only when its SHA-256 matches.
+
+### `GET /api/speech-models/:model/:file`
+
+A file of a downloadable voice model, named in a plan's `download`. The first request for a file
+fetches it from the model's pinned Hugging Face revision (or `WALLABY_SPEECH_MODEL_MIRROR`) into
+`WALLABY_SPEECH_MODEL_DIR`, checks its SHA-256, and keeps it, so it can take a minute; later
+requests stream the kept copy. The response carries `x-content-sha256` and an `ETag` of the hash
+(`If-None-Match` answers `304`). Open to the same accounts as speech plans; `404` for a file no
+model has, `502` with `model_unavailable` when the server could not fetch or check it.
 
 Plans are cached per entry, voice, model, and the SHA-256 of the article's paragraphs: in memory
 for the 200 most recent articles and gzipped in the database, so a refetched article with new text
@@ -366,11 +399,13 @@ text, voice, model, and range; send it back as `If-None-Match` and an unchanged 
 with no body. A whole-article plan over 2 MB of JSON answers `413` with `plan_too_large`; page
 through it with `from` and `count` instead.
 
-Planning is slow the first time, which is why plans are cached and the worker makes them for
+Planning English is slow the first time, which is why plans are cached and the worker makes them for
 queued articles ahead of time. Measured with `npx tsx scripts/speech-plan-benchmark.ts` on the development VM (Node 26): an article of 240 paragraphs (63,852 characters) took 73.5 s to plan for the
 first time (about 306 ms a paragraph: eSpeak-NG in WebAssembly synthesizes each sentence to read its
 phonemes) and made 568 KB of plan JSON, 27 KB gzipped. Reading it back from the database's gzipped
-copy took 9 ms, and a request answered from memory takes well under 50 ms.
+copy took 9 ms, and a request answered from memory takes well under 50 ms. Chinese planning
+(jieba, pinyin-pro, and tone sandhi, no synthesis) is fast: 100 news paragraphs of 78 characters
+took 186 ms, 1.9 ms a paragraph, and made 215 KB of plan JSON.
 
 ### `GET /api/ai/artifacts/:id/speech`
 

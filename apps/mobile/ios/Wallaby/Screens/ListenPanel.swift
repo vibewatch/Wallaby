@@ -55,15 +55,16 @@ struct ListenPanel: View {
             }
             HStack {
                 Menu {
-                    ForEach(NarrationVoice.entries, id: \.self) { voice in
+                    // The voices for the language being read (English or Chinese).
+                    ForEach(NarrationVoice.entries.filter { $0.language == narration.language }, id: \.self) { voice in
                         Button { app.voiceChanged(voice) } label: {
-                            if voice == narration.voice { Label("\(voice.label) · \(voice.accent)", systemImage: "checkmark") } else { Text("\(voice.label) · \(voice.accent)") }
+                            if voice == narration.currentVoice { Label("\(voice.label) · \(voice.accent)", systemImage: "checkmark") } else { Text("\(voice.label) · \(voice.accent)") }
                         }
                     }
                 } label: {
-                    Label(narration.voice.label, systemImage: "person.wave.2").frame(minHeight: 44)
+                    Label(narration.currentVoice.label, systemImage: "person.wave.2").frame(minHeight: 44)
                 }
-                .accessibilityLabel("Voice: \(narration.voice.label)")
+                .accessibilityLabel("Voice: \(narration.currentVoice.label)")
                 Spacer()
                 Button { session.previousParagraph() } label: { Image(systemName: "backward.end.fill").frame(width: 44, height: 44) }
                     .accessibilityLabel("Previous paragraph")

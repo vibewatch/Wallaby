@@ -14,15 +14,38 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/** The natural voice's English speakers, in the model's order (apps/web/lib/ondevice-tts/voices.ts). */
-enum class NarrationVoice(val id: String, val label: String, val accent: String) {
+/**
+ * The natural voice's speakers: English ones in Paradee's order (apps/web/lib/ondevice-tts/voices.ts),
+ * then Chinese ones in Kokoro v1.1-zh's (apps/web/lib/ondevice-tts/speech-models.ts).
+ */
+enum class NarrationVoice(val id: String, val label: String, val accent: String, val language: String = "en") {
     Heart("af_heart", "Heart", "US English, female"),
     Puck("am_puck", "Puck", "US English, male"),
     Isabella("bf_isabella", "Isabella", "UK English, female"),
-    Fable("bm_fable", "Fable", "UK English, male");
+    Fable("bm_fable", "Fable", "UK English, male"),
+    ChineseFemale1("zf_001", "Female 1", "Mandarin Chinese", "zh"),
+    ChineseFemale2("zf_002", "Female 2", "Mandarin Chinese", "zh"),
+    ChineseFemale3("zf_003", "Female 3", "Mandarin Chinese", "zh"),
+    ChineseMale1("zm_009", "Male 1", "Mandarin Chinese", "zh"),
+    ChineseMale2("zm_010", "Male 2", "Mandarin Chinese", "zh"),
+    ChineseMale3("zm_011", "Male 3", "Mandarin Chinese", "zh");
 
     companion object {
-        fun of(id: String?) = entries.firstOrNull { it.id == id } ?: Heart
+        /**
+         * The voice for [language] in a saved choice: one id, or one per language (`af_heart,zf_001`,
+         * as [NarrationState.voicePreference] writes it); the language's first voice otherwise.
+         */
+        fun of(id: String?, language: String = "en"): NarrationVoice {
+            val ids = id?.split(",")?.map { it.trim() }.orEmpty()
+            return ids.firstNotNullOfOrNull { saved -> entries.firstOrNull { it.id == saved && it.language == language } }
+                ?: entries.first { it.language == language }
+        }
+
+        /** The voices that speak [language] (`en` or `zh`), for a voice picker. */
+        fun forLanguage(language: String): List<NarrationVoice> = entries.filter { it.language == language }.ifEmpty { forLanguage("en") }
+
+        /** A saved choice as the speech plans ask for it: the English voice, then the Chinese one. */
+        fun preference(id: String?): String = "${of(id, "en").id},${of(id, "zh").id}"
     }
 }
 
@@ -56,12 +79,26 @@ data class NarrationState(
     val sentence: IntRange? = null,
     /** The word being spoken, as offsets in [text]. */
     val word: IntRange? = null,
+    /** The English voice. */
     val voice: NarrationVoice = NarrationVoice.Heart,
     val speed: Float = 1f,
     val message: String? = null,
     /** The API's error code behind [message], such as `unsupported_language`. */
     val errorCode: String? = null,
-)
+    /** The Chinese voice. */
+    val chineseVoice: NarrationVoice = NarrationVoice.ChineseFemale1,
+    /** The language of what is being read, from its plan: `en` or `zh`. */
+    val language: String = "en",
+) {
+    /** The voice reading now: the one for [language]. */
+    val currentVoice: NarrationVoice get() = if (language == "zh") chineseVoice else voice
+
+    /** Both choices, as the speech plans ask for them and the apps save them. */
+    val voicePreference: String get() = "${voice.id},${chineseVoice.id}"
+}
+
+/** The model a plan needs, the voice it reads with, and where to fetch the model when the app does not ship it. */
+class ModelChoice(val model: String, val voice: Voice, val download: ModelDownload?)
 
 /**
  * Reads an article aloud with the natural voice, paragraph by paragraph, highlighting each word:
@@ -71,13 +108,15 @@ data class NarrationState(
 class Narrator(
     private val scope: CoroutineScope,
     private var plans: PlanSource,
-    private val model: suspend () -> SpeechModel,
+    /** Loads (and, for the Chinese voice, first downloads) the model a plan needs. */
+    private val model: suspend (ModelChoice) -> SpeechModel,
     private val player: PcmPlayer,
     voice: NarrationVoice = NarrationVoice.Heart,
     speed: Float = 1f,
     private val compute: CoroutineDispatcher = Dispatchers.Default,
+    chineseVoice: NarrationVoice = NarrationVoice.ChineseFemale1,
 ) {
-    private val flow = MutableStateFlow(NarrationState(voice = voice, speed = speed))
+    private val flow = MutableStateFlow(NarrationState(voice = voice, speed = speed, chineseVoice = chineseVoice))
 
     /** The narration as it changes, for the apps' screens and media controls. */
     val states: StateFlow<NarrationState> get() = flow
@@ -156,12 +195,20 @@ class Narrator(
 
     fun setVolume(volume: Float) = player.setVolume(volume.coerceIn(0f, 1f))
 
-    /** Another voice: plans and audio are remade, from the paragraph being read. */
+    /**
+     * Another voice for its language. When it is the language being read, plans and audio are
+     * remade from the paragraph being read; otherwise it is kept for the next article in it.
+     */
     fun setVoice(voice: NarrationVoice) {
-        if (voice == state.voice) return
+        if (voice == state.voice || voice == state.chineseVoice) return
+        val next = if (voice.language == "zh") state.copy(chineseVoice = voice) else state.copy(voice = voice)
+        if (voice.language != state.language) {
+            state = next
+            return
+        }
         job?.cancel()
         clear()
-        state = state.copy(voice = voice)
+        state = next
         start(state.paragraph)
     }
 
@@ -239,30 +286,30 @@ class Narrator(
     }
 
     private fun speech(index: Int): Deferred<SpokenParagraph> = spoken.getOrPut(index) {
-        val voice = state.voice
         scope.async(compute) {
             val paragraph = plan(index)
-            speak(model(), paragraph, paragraph.voice ?: Voice(voice.id, voiceIndex), sampleRate)
+            val choice = modelChoice ?: throw WallabyException("This article has nothing to read aloud.")
+            speak(model(choice), paragraph, paragraph.voice ?: choice.voice, sampleRate)
         }
     }
 
-    private var voiceIndex = 0
+    private var modelChoice: ModelChoice? = null
 
     private suspend fun plan(index: Int): PlannedParagraph = planLock.withLock {
         planned[index]?.let { return it }
-        val page = plans.page(state.voice.id, index)
-        if (page.model != VOICE_MODEL) throw WallabyException("Your Wallaby instance uses a different voice model. Update the app to listen.")
+        val page = plans.page(state.voicePreference, index)
+        if (page.model !in SPEECH_MODELS) throw WallabyException("Your Wallaby instance uses a different voice model. Update the app to listen.")
         paragraphCount = page.paragraphCount
         sampleRate = page.sampleRate
-        voiceIndex = page.voice.index
+        modelChoice = ModelChoice(page.model, page.voice, page.download)
         page.paragraphs.forEach { planned[it.index] = it }
-        state = state.copy(paragraphCount = page.paragraphCount)
+        state = state.copy(paragraphCount = page.paragraphCount, language = page.language)
         planned[index] ?: throw WallabyException("This article has nothing to read aloud.")
     }
 
     private fun messageFor(error: Exception): String = when ((error as? WallabyException)?.code) {
         "plan_required" -> "The natural voice comes with Wallaby Plus. See Plans on the web."
-        "unsupported_language" -> "The natural voice speaks English; this article is in another language."
+        "unsupported_language" -> "The natural voice speaks English and Chinese; this article is in another language."
         "unavailable" -> "The natural voice isn’t set up on your Wallaby instance."
         else -> error.message ?: "The voice could not start."
     }

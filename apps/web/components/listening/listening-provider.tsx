@@ -16,7 +16,9 @@ import { blockText, rangeForTextOffsets, readableBlocks } from "@/lib/ai/blocks"
 import { SleepTimer, type SleepChoice } from "@/lib/listening/sleep-timer";
 import { Throttle } from "@/lib/listening/throttle";
 import { isOnDeviceTtsSupported } from "@/lib/ondevice-tts/client";
+import { ChineseSpeech } from "@/lib/ondevice-tts/kokoro-client";
 import { SpeechQueue, type RenderedSpeech } from "@/lib/ondevice-tts/queue";
+import { speechLanguageOf } from "@/lib/ondevice-tts/speech-models";
 import { DEFAULT_PARADEE_VOICE, isParadeeEnglishVoice } from "@/lib/ondevice-tts/voices";
 
 export type Mode = "browser" | "natural";
@@ -56,9 +58,9 @@ function readPreference(): Preference {
   }
 }
 
-/** The natural voice speaks English; articles in other languages use the browser's voices. */
+/** The natural voice speaks English and Chinese; articles in other languages use the browser's voices. */
 export function naturalVoiceSpeaks(language: string | null): boolean {
-  return !language || language.toLowerCase().startsWith("en");
+  return speechLanguageOf(language) !== null;
 }
 
 /** Browsers stop long utterances early, so long paragraphs are spoken a few sentences at a time. */
@@ -378,6 +380,10 @@ export function ListeningProvider({ children, naturalAccess, autoArchiveListened
         ? playingTrack.paragraphs.map((text) => ({ text, voice: settingsRef.current.naturalVoice }))
         : playingTrack.turns.map((turn) => ({ text: turn.text, voice: podcastVoices[turn.speaker] })),
       (percent) => setLoading(percent),
+      // A Chinese article is read by Kokoro v1.1-zh from the server's plans; its voice is the server's default.
+      playingTrack.kind === "entry" && speechLanguageOf(playingTrack.language) === "zh"
+        ? new ChineseSpeech(playingTrack.id, settingsRef.current.naturalVoice)
+        : undefined,
     );
     const speech = speechRef.current;
     let rendered: RenderedSpeech;
@@ -436,7 +442,7 @@ export function ListeningProvider({ children, naturalAccess, autoArchiveListened
     trackRef.current = next;
     setTrack(next);
     setNotice(modeRef.current === "natural" && next.kind === "entry" && !naturalVoiceSpeaks(next.language)
-      ? "This article isn't in English, so the browser's voice reads it." : null);
+      ? "This article isn't in English or Chinese, so the browser's voice reads it." : null);
     if (!trackTexts(next).length) { setError("There is nothing to read aloud here."); setPlaying(false); return; }
     // Wait a frame so the bar (and its <audio>) is mounted.
     requestAnimationFrame(() => speakFromRef.current(Math.max(0, Math.min(from, trackTexts(next).length - 1))));

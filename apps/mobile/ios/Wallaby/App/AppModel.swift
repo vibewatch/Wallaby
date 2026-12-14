@@ -93,7 +93,8 @@ final class AppModel {
 
     func voiceChanged(_ voice: NarrationVoice) {
         graph?.narrator.setVoice(voice: voice)
-        settings.voice = voice.id
+        // One voice per language, saved together ("af_heart,zf_001").
+        settings.voice = graph?.narrator.state.voicePreference ?? voice.id
     }
 
     func speedChanged(_ speed: Float) {
@@ -107,7 +108,7 @@ final class AppModel {
             connection: connection,
             storeDirectory: OfflineFiles.directory().path,
             limitBytes: Int64(settings.offlineLimitMb) * 1024 * 1024,
-            loadModel: VoiceModel.loader(),
+            loadEngine: VoiceModel.loader(),
             voice: settings.voice,
             speed: settings.speed,
             onRejected: { [weak self] in self?.rejected(connection) }

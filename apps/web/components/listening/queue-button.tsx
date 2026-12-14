@@ -21,7 +21,7 @@ export function QueueButton({ entryId, artifactId, language = null, title, iconO
       const already = response.status === 200;
       const foreign = entryId && !naturalVoiceSpeaks(language);
       toast({
-        message: `${already ? "Already in your listen queue." : "Added to your listen queue."}${foreign ? " It isn't in English, so the natural voice can't read it: your browser's voice will, or skip it." : ""}`,
+        message: `${already ? "Already in your listen queue." : "Added to your listen queue."}${foreign ? " It isn't in English or Chinese, so the natural voice can't read it: your browser's voice will, or skip it." : ""}`,
         tone: "success",
       });
     } finally {

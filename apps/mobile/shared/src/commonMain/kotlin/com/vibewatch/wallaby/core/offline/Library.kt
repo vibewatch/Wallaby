@@ -10,6 +10,7 @@ import com.vibewatch.wallaby.core.api.WallabyException
 import com.vibewatch.wallaby.core.listen.overviewPlans
 import com.vibewatch.wallaby.core.speech.PlanSource
 import com.vibewatch.wallaby.core.speech.SpeechPlanPage
+import com.vibewatch.wallaby.core.speech.speechLanguageOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -197,7 +198,7 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
         for (id in ids) {
             try {
                 val entry = if (store.isFresh(id, DAY_MS)) store.entry(id)!! else api.entry(id).also(store::putEntry).also { articles++ }
-                if (voiceAllowed && (entry.language == null || entry.language.startsWith("en"))) {
+                if (voiceAllowed && speechLanguageOf(entry.language) != null) {
                     if (fetchPlan(id, voice)) plans++
                 }
             } catch (cancelled: CancellationException) {
@@ -233,7 +234,7 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
             if (page.paragraphs.isEmpty()) break
             paragraphs += page.paragraphs
         }
-        store.putPlan(id, voice, StoredPlan(SpeechPlanPage(first.model, first.voice, first.sampleRate, first.paragraphCount, 0, paragraphs)))
+        store.putPlan(id, voice, StoredPlan(SpeechPlanPage(first.model, first.voice, first.sampleRate, first.paragraphCount, 0, paragraphs, first.language, first.download)))
         return true
     }
 
@@ -274,4 +275,4 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
 
 /** The plan's paragraphs from [from], as a page the narrator reads. */
 private fun SpeechPlanPage.from(from: Int): SpeechPlanPage =
-    SpeechPlanPage(model, voice, sampleRate, paragraphCount, from, paragraphs.filter { it.index >= from })
+    SpeechPlanPage(model, voice, sampleRate, paragraphCount, from, paragraphs.filter { it.index >= from }, language, download)

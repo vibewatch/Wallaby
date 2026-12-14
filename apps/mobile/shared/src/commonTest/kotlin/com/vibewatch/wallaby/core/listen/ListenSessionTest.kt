@@ -181,7 +181,7 @@ class ListenSessionTest {
         session.refreshQueue()
         session.playQueue()
         advanceTimeBy(30_000)
-        assertEquals("Skipped “fr”: the natural voice speaks English.", session.state.notice)
+        assertEquals("Skipped “fr”: the natural voice speaks English and Chinese.", session.state.notice)
         assertTrue("entry:en" in backend.finished)
     }
 
