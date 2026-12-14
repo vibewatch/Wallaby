@@ -305,9 +305,7 @@ fun LibraryScreen(
         snackbarHost = { SnackbarHost(snackbar) },
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
-        val resume = if (state.view == LibraryView.Unread && state.query.isEmpty()) state.items.firstOrNull { it.readingProgress in 0.03..0.97 } else null
         // A newly offered "continue reading" card is inserted above the first article; bring it into view.
-        LaunchedEffect(resume?.id) { if (resume != null && list.firstVisibleItemIndex <= 1) list.animateScrollToItem(0) }
         PullToRefreshBox(isRefreshing = state.refreshing, onRefresh = model::refresh, modifier = Modifier.padding(padding).fillMaxSize()) {
             when {
                 state.items.isEmpty() && state.loading -> Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -397,10 +395,7 @@ fun LibraryScreen(
                             )
                         }
                     }
-                    if (resume != null) {
-                        item(key = "resume") { ContinueReadingCard(resume, api.baseUrl) { onOpen(resume) } }
-                    }
-                    items(state.items.filter { it.id != resume?.id }, key = { it.id }) { entry ->
+                    items(state.items, key = { it.id }) { entry ->
                         SwipeableCard(entry, onStar = { toggle(entry, archive = false) }, onArchive = { toggle(entry, archive = true) }, modifier = Modifier.animateItem()) {
                             ArticleCard(entry, api.baseUrl, onClick = { onOpen(entry) }, offline = library.isOffline(entry.id), onLongClick = { menuFor = entry })
                         }

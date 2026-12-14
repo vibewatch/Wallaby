@@ -141,39 +141,3 @@ private fun Footer(entry: Entry) {
         }
     }
 }
-
-/** The article left half-read, given pride of place at the top of Unread. */
-@Composable
-fun ContinueReadingCard(entry: Entry, baseUrl: String, onClick: () -> Unit) {
-    val image = previewAddress(baseUrl, entry.previewImage)
-    Surface(onClick = onClick, shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.inverseSurface, modifier = Modifier.fillMaxWidth().height(196.dp)) {
-        Box {
-            RemoteImage(image, Modifier.fillMaxSize(), targetWidth = 900) {
-                Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF8E3A24), Terracotta, Color(0xFFD49A3A)))))
-            }
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.05f), Color.Black.copy(alpha = 0.78f)))))
-            Column(Modifier.align(Alignment.BottomStart).padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Icon(Icons.Rounded.History, null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(16.dp))
-                    Text("CONTINUE READING", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.85f), fontWeight = FontWeight.Bold)
-                }
-                Text(entry.title, style = MaterialTheme.typography.titleLarge, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    LinearProgressIndicator(
-                        progress = { entry.readingProgress.toFloat() },
-                        color = Color.White,
-                        trackColor = Color.White.copy(alpha = 0.25f),
-                        strokeCap = StrokeCap.Round,
-                        gapSize = 0.dp,
-                        drawStopIndicator = {},
-                        modifier = Modifier.weight(1f).height(4.dp),
-                    )
-                    Text("${(entry.readingProgress * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = Color.White)
-                    Box(Modifier.size(32.dp).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowForward, "Resume", tint = Terracotta, modifier = Modifier.size(18.dp))
-                    }
-                }
-            }
-        }
-    }
-}
