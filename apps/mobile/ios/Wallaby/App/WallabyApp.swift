@@ -28,6 +28,7 @@ struct WallabyApp: App {
     init() {
         // Background tasks must be registered before launch finishes.
         BackgroundRefresh.register()
+        _ = NetworkCost.shared
     }
 
     var body: some Scene {

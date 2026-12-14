@@ -10,7 +10,8 @@ final class SystemTests: XCTestCase {
     private func state(_ status: NarrationStatus, paragraph: Int32 = 2, speed: Float = 1.5) -> ListenState {
         let narration = NarrationState(
             status: status, paragraph: paragraph, paragraphCount: 5, text: "The moon pulls on the oceans.",
-            sentence: nil, word: nil, voice: NarrationVoice.heart, speed: speed, message: nil, errorCode: nil
+            sentence: nil, word: nil, voice: NarrationVoice.heart, speed: speed, message: nil, errorCode: nil,
+            chineseVoice: NarrationVoice.entries.first { $0.language == "zh" }!, language: "en", download: nil
         )
         let track = Track.Article(entryId: "e1", title: "How tides work", site: "tides.example", imageUrl: nil, resumeParagraph: nil, queueItemId: nil)
         return ListenState(track: track, narration: narration, queue: [], sleep: SleepTimer.Off.shared, sleepEndsAt: nil, notice: nil, skipped: [])
@@ -58,7 +59,8 @@ final class SystemTests: XCTestCase {
         await BackgroundRefresh.refresh()
 
         for id in ids { XCTAssertTrue(graph.library.isOffline(id: id), "\(id) is kept for offline") }
-        let voice = app.settings.voice ?? NarrationVoice.heart.id
+        // Plans are kept under the voice preference they were asked for: the English voice, then the Chinese one.
+        let voice = NarrationVoice.Companion.shared.preference(id: app.settings.voice)
         XCTAssertNotNil(graph.store.plan(entryId: ids[0], voice: voice), "Its speech plan is kept too, so it can be heard offline")
     }
 }

@@ -117,9 +117,10 @@ class WallabyGraph(
     }
 
     /** Keeps articles for offline in the background; [done] gets the report, or null when it failed. */
-    fun prefetch(voice: String, unread: Int, withVoice: Boolean, done: (com.vibewatch.wallaby.core.offline.PrefetchReport?) -> Unit) {
+    /** Keeps articles for offline; [fetchVoices] also fetches the Chinese voice they need, on Wi-Fi only. */
+    fun prefetch(voice: String, unread: Int, withVoice: Boolean, fetchVoices: Boolean, done: (com.vibewatch.wallaby.core.offline.PrefetchReport?) -> Unit) {
         scope.launch {
-            val report = runCatching { library.sync(); library.prefetch(NarrationVoice.preference(voice), unread, withVoice) { download -> modelFiles.get(download.model); modelFiles.get(download.voice) } }.getOrNull()
+            val report = runCatching { library.sync(); library.prefetch(NarrationVoice.preference(voice), unread, withVoice, prepareVoice = if (fetchVoices) { download -> modelFiles.get(download.model); modelFiles.get(download.voice) } else null) }.getOrNull()
             done(report)
         }
     }
