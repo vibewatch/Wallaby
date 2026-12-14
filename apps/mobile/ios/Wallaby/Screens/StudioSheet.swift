@@ -51,6 +51,7 @@ struct PlanNotice: View {
         VStack(alignment: .leading, spacing: 12) {
             if status?.features[feature]?.available == false {
                 Text("This isn’t set up on your Wallaby instance yet. Its administrator can turn it on in the web app’s settings.")
+                    .accessibilityIdentifier("studio-unavailable")
             } else {
                 Text("This comes with Wallaby Plus. Plans are chosen on the web; the app picks up the change straight away.")
                 Button("See plans on the web") { openInBrowser(baseUrl + "/plans") }.buttonStyle(.bordered)

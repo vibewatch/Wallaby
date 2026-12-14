@@ -8,6 +8,7 @@ final class LaunchTests: XCTestCase {
     /// A fresh install opens on the connect screen, ready for an address and a token.
     func testFreshInstallShowsConnect() {
         let app = XCUIApplication()
+        app.launchArguments = ["-WallabyUITestReset"]
         app.launch()
         XCTAssertTrue(app.textFields["address"].waitForExistence(timeout: 90))
         XCTAssertTrue(app.secureTextFields["token"].exists)

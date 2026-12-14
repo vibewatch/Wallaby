@@ -35,6 +35,7 @@ struct ListenPanel: View {
                     .font(.subheadline)
                     .foregroundStyle(narration.status == .failed ? .red : .secondary)
                     .accessibilityAddTraits(.updatesFrequently)
+                    .accessibilityIdentifier("listen-status")
                 Spacer()
                 if let onFollow {
                     Button(action: onFollow) { Image(systemName: "location.fill").frame(width: 44, height: 44) }
@@ -133,6 +134,7 @@ struct MiniPlayer: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(state.track?.title ?? "").font(.subheadline.bold()).lineLimit(1)
                     Text(statusLine(state.narration)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        .accessibilityIdentifier("mini-status")
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())

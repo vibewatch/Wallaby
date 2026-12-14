@@ -32,6 +32,7 @@ struct SettingsScreen: View {
                             Text("After the voice reads an article to the end.").font(.caption).foregroundStyle(.secondary)
                         }
                     }
+                    .accessibilityIdentifier("auto-archive")
                 }
                 briefingSection(preferences.briefing)
                 Section("Studio") {
