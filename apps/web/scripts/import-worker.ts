@@ -51,8 +51,8 @@ async function main(): Promise<void> {
       runBriefingScheduler({ once, signal: controller.signal }),
       runSpeechWarmer({ once, signal: controller.signal }),
     ]);
-    const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
-    if (once) console.info(`Processed ${count(processed, "import job")}, ${count(generated, "Studio item")}, ${count(briefings, "briefing")}, and ${count(plans, "speech plan")}; checked ${count(feeds, "feed")} and ${count(mailboxes, "newsletter mailbox")}.`);
+    const count = (n: number, noun: string, plural = `${noun}s`) => `${n} ${n === 1 ? noun : plural}`;
+    if (once) console.info(`Processed ${count(processed, "import job")}, ${count(generated, "Studio item")}, ${count(briefings, "briefing")}, and ${count(plans, "speech plan")}; checked ${count(feeds, "feed")} and ${count(mailboxes, "newsletter mailbox", "newsletter mailboxes")}.`);
   } finally {
     clearInterval(timer);
     await db.$disconnect();

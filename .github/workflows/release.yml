@@ -101,7 +101,12 @@ jobs:
           runtimes = sorted((k for k in devices if ".iOS-" in k), key=lambda k: [int(p) for p in k.rsplit(".iOS-", 1)[1].split("-")], reverse=True)
           print(next(d["udid"] for k in runtimes for d in devices[k] if d["name"].startswith("iPhone")))')
           echo "Simulator $device"
+          # A cold simulator can refuse the first UI-test launch ("Failed to get background
+          # assertion"): boot it fully first, and let Xcode retry a failed test once.
+          xcrun simctl boot "$device" || true
+          xcrun simctl bootstatus "$device" -b
           xcodebuild test -project Wallaby.xcodeproj -scheme Wallaby -destination "id=$device" \
+            -retry-tests-on-failure -test-iterations 2 \
             -derivedDataPath build/DerivedData -resultBundlePath build/Tests.xcresult \
             CODE_SIGN_IDENTITY=- 2>&1 | grep -E "error:|Test Case|Executed|\*\*" ; exit ${PIPESTATUS[0]}
       - uses: actions/upload-artifact@v4
