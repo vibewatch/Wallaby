@@ -13,6 +13,7 @@ import com.vibewatch.wallaby.core.widget.LastListen
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import okio.FileSystem
 import okio.Path
@@ -113,30 +114,70 @@ class OfflineStore(
 
     // Articles
 
-    fun entry(id: String): Entry? = read(entryPath(id), Entry.serializer())?.also { touch(key(id)) }
+    /** A kept article with its text, if the text is kept. */
+    fun entry(id: String): Entry? {
+        val summary = read(entryPath(id), Entry.serializer()) ?: return null
+        touch(key(id))
+        return summary.copy(content = read(htmlPath(id), String.serializer()))
+    }
+
+    /** The article's images kept for reading offline: address to `data:` URI. */
+    fun images(id: String): Map<String, String> = read(imagesPath(id), MapSerializer(String.serializer(), String.serializer())).orEmpty()
+
+    fun putImages(id: String, images: Map<String, String>) = write(imagesPath(id), MapSerializer(String.serializer(), String.serializer()), images, key(id))
+
+    /** A kept article without its text. */
+    fun summary(id: String): Entry? = read(entryPath(id), Entry.serializer())
 
     fun hasEntry(id: String): Boolean = files.exists(entryPath(id))
 
-    fun putEntry(entry: Entry) {
-        val stored = if (entry.content == null) entry(entry.id)?.let { entry.copy(content = it.content) } ?: entry else entry
-        write(entryPath(entry.id), Entry.serializer(), stored, key(entry.id))
+    /** Whether the article's text is kept, without reading it. */
+    fun hasText(id: String): Boolean = files.exists(htmlPath(id))
+
+    /** Keeps [entry]; its text, when it has some, goes in a file of its own so listing articles never reads it. */
+    fun putEntry(entry: Entry) = batch {
+        entry.content?.let { write(htmlPath(entry.id), String.serializer(), it, key(entry.id)) }
+        write(entryPath(entry.id), Entry.serializer(), entry.copy(content = null), key(entry.id))
     }
 
     /** The articles kept offline, most recently used first, without their text. */
     fun entries(): List<Entry> = index.items.entries
         .filter { it.key.startsWith("entry:") }
         .sortedByDescending { it.value.usedAt }
-        .mapNotNull { read(entryPath(it.key.removePrefix("entry:")), Entry.serializer())?.copy(content = null) }
+        .mapNotNull { read(entryPath(it.key.removePrefix("entry:")), Entry.serializer()) }
 
     /** Whether the article's text was saved within [maxAgeMs]; older copies are fetched again. */
-    fun isFresh(id: String, maxAgeMs: Long): Boolean = index.items[key(id)]?.let { now() - it.savedAt < maxAgeMs } == true && entry(id)?.content != null
+    fun isFresh(id: String, maxAgeMs: Long): Boolean = index.items[key(id)]?.let { now() - it.savedAt < maxAgeMs } == true && hasText(id)
 
     fun removeEntry(id: String) {
         files.delete(entryPath(id))
+        files.delete(htmlPath(id))
+        files.delete(imagesPath(id))
         files.list(root).filter { it.name.startsWith("plan-${safe(id)}-") }.forEach { files.delete(it) }
         files.delete(textPath(id))
         files.delete(notesPath(id))
         update { it.copy(items = it.items - key(id)) }
+    }
+
+    // Lists
+
+    /** The first page of a list as last seen ([key] names the view and its filters), to show before the instance answers. */
+    fun page(key: String): List<Entry>? = read(pagePath(key), ListSerializer(Entry.serializer()))
+
+    /** Keeps a list's first page, without the articles' text; only the [PAGES] most recently seen lists are kept. */
+    fun putPage(key: String, items: List<Entry>) {
+        write(pagePath(key), ListSerializer(Entry.serializer()), items.map { it.copy(content = null) }, null)
+        val pages = files.list(root).filter { it.name.startsWith("page-") }
+        if (pages.size > PAGES) pages.sortedBy { files.metadata(it).lastModifiedAtMillis ?: 0 }.take(pages.size - PAGES).forEach { files.delete(it) }
+    }
+
+    /** Changes an article, or with null drops it, in every kept list, so a list shown before the instance answers is current. */
+    fun amendPages(id: String, change: (Entry) -> Entry?) {
+        for (path in files.list(root).filter { it.name.startsWith("page-") }) {
+            val items = read(path, ListSerializer(Entry.serializer())) ?: continue
+            if (items.none { it.id == id }) continue
+            write(path, ListSerializer(Entry.serializer()), items.mapNotNull { if (it.id == id) change(it)?.copy(content = null) else it }, null)
+        }
     }
 
     // Speech
@@ -174,11 +215,20 @@ class OfflineStore(
                 )
                 true
             } ?: false
-            is Change.Update -> pending.indexOfLast { it is Change.Update && it.entryId == change.entryId }.takeIf { it == pending.lastIndex && it >= 0 }?.let { at ->
-                val earlier = pending[at] as Change.Update
-                pending[at] = Change.Update(change.entryId, change.archived ?: earlier.archived, change.starred ?: earlier.starred, change.tags ?: earlier.tags)
-                true
-            } ?: false
+            // An article's flags and tags are only ever set, so later ones fold into the earlier change.
+            is Change.Update -> when {
+                pending.any { it is Change.Delete && it.entryId == change.entryId } -> true
+                else -> pending.indexOfLast { it is Change.Update && it.entryId == change.entryId }.takeIf { it >= 0 }?.let { at ->
+                    val earlier = pending[at] as Change.Update
+                    pending[at] = Change.Update(change.entryId, change.archived ?: earlier.archived, change.starred ?: earlier.starred, change.tags ?: earlier.tags)
+                    true
+                } ?: false
+            }
+            // Deleting an article makes its pending flags and progress moot.
+            is Change.Delete -> {
+                pending.removeAll { (it is Change.Update && it.entryId == change.entryId) || (it is Change.Progress && it.entryId == change.entryId) }
+                false
+            }
             is Change.EditAnnotation -> {
                 val added = pending.indexOfFirst { it is Change.AddAnnotation && it.localId == change.annotationId }
                 val edited = pending.indexOfLast { it is Change.EditAnnotation && it.annotationId == change.annotationId }
@@ -248,9 +298,9 @@ class OfflineStore(
      * Drops the least recently used articles until the store fits; articles in [keep] (the listen
      * queue) go last.
      */
-    fun evict(keep: Set<String> = emptySet()) {
+    fun evict(keep: Set<String> = emptySet()) = batch {
         var used = usedBytes()
-        if (used <= limitBytes) return
+        if (used <= limitBytes) return@batch
         val candidates = index.items.entries
             .sortedWith(compareBy<Map.Entry<String, StoredItem>> { it.key.removePrefix("entry:") in keep }.thenBy { it.value.usedAt })
         for ((key, item) in candidates) {
@@ -279,19 +329,26 @@ class OfflineStore(
         }
         files.createDirectories(root)
         index = StoreIndex()
+        dirty = false
     }
 
     // Files
 
     private fun key(entryId: String) = "entry:$entryId"
     private fun entryPath(id: String) = root / "entry-${safe(id)}"
+    private fun htmlPath(id: String) = root / "html-${safe(id)}"
+    private fun imagesPath(id: String) = root / "images-${safe(id)}"
+    private fun pagePath(key: String) = root / "page-${safe(key)}"
     private fun textPath(id: String) = root / "text-${safe(id)}"
     private fun notesPath(id: String) = root / "notes-${safe(id)}"
     private fun planPath(entryId: String, voice: String) = root / "plan-${safe(entryId)}-${safe(voice)}"
 
+    /** Marks an article used; written with the next change, or once a minute at most when only reading. */
     private fun touch(key: String) {
         val item = index.items[key] ?: return
-        update { it.copy(items = it.items + (key to item.copy(usedAt = now()))) }
+        index = index.copy(items = index.items + (key to item.copy(usedAt = now())))
+        dirty = true
+        if (now() - persistedAt >= TOUCH_WRITE_MS) persist()
     }
 
     private fun <T> read(path: Path, serializer: KSerializer<T>): T? {
@@ -321,16 +378,50 @@ class OfflineStore(
 
     private fun update(change: (StoreIndex) -> StoreIndex) {
         index = change(index)
+        dirty = true
+        persist()
+    }
+
+    private var dirty = false
+    private var persistedAt = 0L
+    private var batching = 0
+
+    /**
+     * Runs [work] writing the index once at the end rather than after every file: keeping one
+     * article writes its summary, text, paragraphs and plan.
+     */
+    inline fun <T> batch(work: () -> T): T {
+        beginBatch()
+        try {
+            return work()
+        } finally {
+            endBatch()
+        }
+    }
+
+    @PublishedApi internal fun beginBatch() { batching++ }
+
+    @PublishedApi internal fun endBatch() {
+        batching--
+        persist()
+    }
+
+    private fun persist() {
+        if (!dirty || batching > 0) return
         val sealed = sealer.seal(json.encodeToString(StoreIndex.serializer(), index).encodeToByteArray())
         val temporary = root / "index.tmp"
         files.write(temporary) { write(sealed) }
         files.atomicMove(temporary, root / "index")
+        dirty = false
+        persistedAt = now()
     }
 
     private fun safe(value: String): String = buildString { value.forEach { if (it.isLetterOrDigit() || it == '_' || it == '-') append(it) else append('~').append(it.code.toString(16)) } }
 
     companion object {
         const val DEFAULT_LIMIT = 500L * 1024 * 1024
+        private const val TOUCH_WRITE_MS = 60_000L
+        const val PAGES = 12
     }
 }
 

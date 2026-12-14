@@ -10,19 +10,25 @@ import { entryOrderBy, parseEntrySort } from "@/lib/entry-sort";
 import { InvalidEntryUrlError, parseEntryUrl } from "@wallaby/shared";
 import { pageNumber, positiveInteger } from "@/lib/pagination";
 import { PdfUploadError, pdfUploadLimits, savePdfUpload } from "@/lib/pdf-upload";
+import { highlightedContent } from "@/lib/highlighted-content";
 import { findEntryPage, resolveEntryQuery } from "@/lib/search";
 import { recordUsageEvent } from "@/lib/usage";
 
 /**
  * Lists entries with the library's own filters: `view`, `q`, `tag`, `sort`,
  * the advanced filters, `page`, and `perPage` (at most 100). `url` instead
- * looks up whether one address is saved. `include=content` adds article HTML.
+ * looks up whether one address is saved, and `ids` (comma-separated, at most
+ * 100) loads those entries in that order, skipping unknown ones: how the apps
+ * keep many articles offline in one request. `include=content` adds article
+ * HTML, and with it `highlights=1` marks the reader's highlights as the single
+ * entry does.
  */
 export async function GET(request: Request) {
   const userId = await authenticateApiRequest(request);
   if (!userId) return unauthorized();
   const params = new URL(request.url).searchParams;
   const content = params.get("include") === "content";
+  const highlights = content && params.get("highlights") === "1";
 
   const lookup = params.get("url");
   if (lookup !== null) {
@@ -33,8 +39,16 @@ export async function GET(request: Request) {
       throw error;
     }
     const match = await db.entry.findFirst({ where: { userId, OR: [{ urlHash: hashUrl(normalized) }, { url: normalized }] }, select: { id: true } });
-    const items = match ? await loadEntries(userId, [match.id], content) : [];
+    const items = match ? await loadEntries(userId, [match.id], content, highlights) : [];
     return Response.json({ items, page: 1, perPage: 1, total: items.length });
+  }
+
+  const ids = params.get("ids");
+  if (ids !== null) {
+    const wanted = [...new Set(ids.split(",").map((id) => id.trim()).filter(Boolean))];
+    if (wanted.length > 100) return apiError(400, "too_many_ids", "Ask for at most 100 entries at a time.");
+    const items = await loadEntries(userId, wanted, content, highlights);
+    return Response.json({ items, page: 1, perPage: wanted.length, total: items.length });
   }
 
   const filters = parseEntryFilters(params, "all");
@@ -51,16 +65,27 @@ export async function GET(request: Request) {
   return Response.json({ items: await loadEntries(userId, entries.map(({ id }) => id), content), page, perPage, total });
 }
 
-/** Serialized entries in the order of `ids`. */
-async function loadEntries(userId: string, ids: string[], content: boolean) {
+/** Serialized entries in the order of `ids`; with `highlights`, their HTML marks the reader's highlights. */
+async function loadEntries(userId: string, ids: string[], content: boolean, highlights = false) {
   const where = { userId, id: { in: ids } };
-  const rows = content
-    ? await db.entry.findMany({ where, select: { ...entryApiSelect, content: true } })
-    : await db.entry.findMany({ where, select: entryApiSelect });
+  if (!content) {
+    const rows = await db.entry.findMany({ where, select: entryApiSelect });
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    return ids.flatMap((id) => {
+      const row = byId.get(id);
+      return row ? [serializeEntry(row)] : [];
+    });
+  }
+  const rows = await db.entry.findMany({
+    where,
+    select: { ...entryApiSelect, content: true, annotations: { select: { id: true, color: true, anchors: true, ranges: true }, orderBy: { createdAt: "asc" } } },
+  });
   const byId = new Map(rows.map((row) => [row.id, row]));
   return ids.flatMap((id) => {
     const row = byId.get(id);
-    return row ? [serializeEntry(row, { content })] : [];
+    if (!row) return [];
+    const { annotations, ...entry } = row;
+    return [serializeEntry({ ...entry, content: highlights ? highlightedContent(entry.content, annotations) : entry.content }, { content: true })];
   });
 }
 

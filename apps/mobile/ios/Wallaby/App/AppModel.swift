@@ -68,6 +68,7 @@ final class AppModel {
         library?.clear()
         ConnectionStore.clear()
         BackgroundRefresh.cancel()
+        Spotlight.clear()
         publishWidget(ListenWidgets.shared.disconnected.toJson())
     }
 

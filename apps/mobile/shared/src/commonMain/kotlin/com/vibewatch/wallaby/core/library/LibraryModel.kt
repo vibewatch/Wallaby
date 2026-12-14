@@ -29,8 +29,15 @@ data class LibraryState(
     val offline: Boolean = false,
 )
 
-/** The library list: a view or a search, of one tag or all, paged in as the reader scrolls. Shared by the apps. */
-class LibraryModel(private val scope: CoroutineScope, private val load: suspend (view: LibraryView, query: String, page: Int, tag: LibraryTag?, site: String?) -> EntryPage) {
+/**
+ * The library list: a view or a search, of one tag or all, paged in as the reader scrolls. Shared by
+ * the apps. A list with a [kept] first page shows it at once and refreshes it from the instance.
+ */
+class LibraryModel(
+    private val scope: CoroutineScope,
+    private val kept: (view: LibraryView, tag: LibraryTag?, site: String?) -> EntryPage? = { _, _, _ -> null },
+    private val load: suspend (view: LibraryView, query: String, page: Int, tag: LibraryTag?, site: String?) -> EntryPage,
+) {
     private val mutableState = MutableStateFlow(LibraryState())
     val state: StateFlow<LibraryState> = mutableState
 
@@ -105,8 +112,11 @@ class LibraryModel(private val scope: CoroutineScope, private val load: suspend 
 
     private fun reload(refreshing: Boolean = false) {
         generation += 1
-        if (!refreshing) mutableState.update { it.copy(items = emptyList(), page = 0, total = 0, hasMore = true) }
-        fetch(page = 1, refreshing = refreshing, request = generation)
+        if (refreshing) return fetch(page = 1, refreshing = true, request = generation)
+        val current = mutableState.value
+        val shown = if (current.query.isEmpty()) runCatching { kept(current.view, current.tag, current.site) }.getOrNull()?.takeIf { it.items.isNotEmpty() } else null
+        mutableState.update { it.copy(items = shown?.items.orEmpty(), page = 0, total = shown?.total ?: 0, hasMore = shown == null) }
+        fetch(page = 1, refreshing = shown != null, request = generation)
     }
 
     private fun fetch(page: Int, refreshing: Boolean, request: Int) {

@@ -74,9 +74,9 @@ class PrefetchWorker(context: Context, parameters: WorkerParameters) : Coroutine
         if (!graph.offlineSettings.enabled) return Result.success()
         return try {
             graph.store.limitBytes = graph.offlineSettings.limitMb * 1024L * 1024L
-            // The Chinese voice is 127 MB: fetched ahead only on an unmetered network.
+            // The Chinese voice is 127 MB, and images add up: fetched ahead only on an unmetered network.
             val unmetered = applicationContext.getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered == false
-            graph.library.prefetch(NarrationVoice.preference(graph.listenSettings.voice), unread = graph.offlineSettings.unread, prepareVoice = if (unmetered) graph::prepareVoice else null)
+            graph.library.prefetch(NarrationVoice.preference(graph.listenSettings.voice), unread = graph.offlineSettings.unread, images = unmetered, prepareVoice = if (unmetered) graph::prepareVoice else null)
             withContext(Dispatchers.Main) { graph.widgetFeed.refresh() }
             Result.success()
         } catch (error: WallabyException) {

@@ -1,0 +1,59 @@
+package com.vibewatch.wallaby.core.reader
+
+import com.vibewatch.wallaby.core.api.Connection
+import com.vibewatch.wallaby.core.api.Entry
+import com.vibewatch.wallaby.core.api.HttpBody
+import com.vibewatch.wallaby.core.api.HttpResponse
+import com.vibewatch.wallaby.core.api.HttpTransport
+import com.vibewatch.wallaby.core.api.WallabyApi
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class ArticleImagesTest {
+    private val html = """<p>Bees.</p><img src="https://img.example/a.jpg?w=1&amp;h=2" srcset="https://img.example/a-2x.jpg 2x" alt="A"><figure><img alt='B' src='/media/b'></figure><img src="data:image/png;base64,AA=="><img src="https://img.example/a.jpg?w=1&amp;h=2">"""
+    private val entry = Entry(id = "e1", url = "https://example.com/e1", title = "Bees", content = html, previewImage = "https://img.example/hero.jpg")
+
+    @Test fun listsTheImagesOnceWithThePreviewTheReaderShows() {
+        assertEquals(listOf("https://img.example/hero.jpg", "https://img.example/a.jpg?w=1&h=2", "/media/b"), ArticleImages.sources(entry))
+        // The article opens with its preview: the reader doesn't show it twice, so it isn't kept.
+        assertEquals(listOf("https://img.example/a.jpg?w=1&h=2", "/media/b"), ArticleImages.sources(entry.copy(previewImage = "https://img.example/330px-a.jpg")))
+    }
+
+    @Test fun putsKeptCopiesInPlaceAndDropsTheOtherSizes() {
+        val inlined = ArticleImages.inline(entry, mapOf("https://img.example/a.jpg?w=1&h=2" to "data:image/jpeg;base64,QQ==", "https://img.example/hero.jpg" to "data:image/jpeg;base64,SA=="))
+        val content = inlined.content!!
+        assertEquals(2, Regex("""src="data:image/jpeg;base64,QQ=="""").findAll(content).count())
+        assertFalse("srcset" in content)
+        assertTrue("src='/media/b'" in content, "an image not kept keeps its address")
+        assertEquals("data:image/jpeg;base64,SA==", inlined.previewImage)
+        assertTrue(readerDocument(inlined, dark = false, style = ReaderStyle()).contains("""<figure class="hero"><img src="data:image/jpeg;base64,SA=="""))
+    }
+
+    @Test fun fetchesImagesWithoutTheTokenAndWithinTheLimit() = runTest {
+        val asked = mutableListOf<Pair<String, Map<String, String>>>()
+        val transport = object : HttpTransport {
+            override suspend fun send(method: String, url: String, headers: Map<String, String>, body: HttpBody?) = HttpResponse(404, "")
+            override suspend fun download(url: String, headers: Map<String, String>, onBytes: suspend (ByteArray, Int) -> Unit): HttpResponse {
+                asked += url to headers
+                val (type, bytes) = when (url) {
+                    "https://w.example/media/b" -> "image/png" to ByteArray(10) { 1 }
+                    "https://img.example/big.jpg" -> "image/jpeg" to ByteArray(5_000)
+                    else -> "text/html" to "<html>".encodeToByteArray()
+                }
+                bytes.toList().chunked(1_000).forEach { onBytes(it.toByteArray(), it.size) }
+                return HttpResponse(200, "", mapOf("Content-Type" to "$type; charset=binary"))
+            }
+        }
+        val api = WallabyApi(Connection("https://w.example", "secret-token"), transport)
+        assertEquals("data:image/png;base64,AQEBAQEBAQEBAQ==", api.image("/media/b", 100))
+        assertNull(api.image("https://img.example/big.jpg", 4_000))
+        assertNull(api.image("https://img.example/page", 4_000), "not an image")
+        assertNull(api.image("//elsewhere.example/x.jpg", 4_000))
+        assertNull(api.image("javascript:alert(1)", 4_000))
+        assertTrue(asked.none { (_, headers) -> headers.values.any { "secret-token" in it } })
+    }
+}

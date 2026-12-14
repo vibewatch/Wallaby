@@ -378,7 +378,7 @@ fun LibraryScreen(
                     }
                     items(state.items.filter { it.id != resume?.id }, key = { it.id }) { entry ->
                         SwipeableCard(entry, onStar = { toggle(entry, archive = false) }, onArchive = { toggle(entry, archive = true) }, modifier = Modifier.animateItem()) {
-                            ArticleCard(entry, api.baseUrl, onClick = { onOpen(entry) }, offline = state.offline || library.isOffline(entry.id), onLongClick = { menuFor = entry })
+                            ArticleCard(entry, api.baseUrl, onClick = { onOpen(entry) }, offline = library.isOffline(entry.id), onLongClick = { menuFor = entry })
                         }
                     }
                     if (state.loading) item(key = "more") {

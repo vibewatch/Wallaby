@@ -1,3 +1,4 @@
+import CoreSpotlight
 import MediaPlayer
 import XCTest
 import WallabyCore
@@ -42,6 +43,22 @@ final class SystemTests: XCTestCase {
     }
 
     /// Needs the seeded test instance (see LiveServerTests); skipped without it.
+    func testSpotlightIndexesKeptArticlesWithTheirTextAndHighlights() {
+        let article = SearchableArticle(id: "e1", title: "Why bees dance", site: "example.com", text: "Bees dance to show where flowers are.", highlights: ["show where flowers are — remember this"], tags: ["bees"])
+        let item = Spotlight.item(article)
+        XCTAssertEqual(item.uniqueIdentifier, "e1")
+        XCTAssertEqual(item.domainIdentifier, Spotlight.domain)
+        XCTAssertEqual(item.attributeSet.title, "Why bees dance")
+        XCTAssertEqual(item.attributeSet.contentDescription, "example.com · Bees dance to show where flowers are.")
+        XCTAssertTrue(item.attributeSet.textContent?.contains("remember this") == true)
+        XCTAssertEqual(item.attributeSet.keywords?.first, "bees")
+
+        let opened = NSUserActivity(activityType: CSSearchableItemActionType)
+        opened.userInfo = [CSSearchableItemActivityIdentifier: "e1"]
+        XCTAssertEqual(Spotlight.entryId(of: opened), "e1")
+        XCTAssertNil(Spotlight.entryId(of: NSUserActivity(activityType: "other")))
+    }
+
     func testBackgroundRefreshKeepsTheLibraryForOffline() async throws {
         let environment = ProcessInfo.processInfo.environment
         guard let address = environment["WALLABY_E2E_URL"], let token = environment["WALLABY_E2E_TOKEN"] else {

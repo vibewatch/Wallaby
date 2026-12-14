@@ -113,11 +113,18 @@ private data class Palette(val background: String, val text: String, val muted: 
 
 /** The preview image above the title, unless the article already opens with it. */
 private fun heroImage(entry: Entry): String {
-    val image = entry.previewImage?.takeIf { it.isNotBlank() } ?: return ""
+    val image = entry.previewImage?.takeIf { showsHero(entry) } ?: return ""
+    return "<figure class=\"hero\"><img src=\"${escape(image)}\" alt=\"\"></figure>"
+}
+
+/** Whether the reader shows the preview image above the article: when there is one and the article doesn't open with it. */
+internal fun showsHero(entry: Entry): Boolean {
+    val image = entry.previewImage?.takeIf { it.isNotBlank() } ?: return false
+    // A kept copy (ArticleImages) was only put in when the article didn't already show it.
+    if (image.startsWith("data:")) return true
     // Image services size copies by prefix ("330px-Quokka.jpg"), so compare the name without it.
     val file = image.substringAfterLast('/').substringBefore('?').replace(Regex("""^\d+px-"""), "")
-    if (file.isNotEmpty() && entry.content.orEmpty().contains(file)) return ""
-    return "<figure class=\"hero\"><img src=\"${escape(image)}\" alt=\"\"></figure>"
+    return !(file.isNotEmpty() && entry.content.orEmpty().contains(file))
 }
 
 private val months = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")

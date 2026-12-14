@@ -1,3 +1,4 @@
+import CoreSpotlight
 import SwiftUI
 import UserNotifications
 import WallabyCore
@@ -36,6 +37,9 @@ struct WallabyApp: App {
             RootView()
                 .environment(app)
                 .onOpenURL { app.handle(url: $0) }
+                .onContinueUserActivity(CSSearchableItemActionType) { activity in
+                    if let id = Spotlight.entryId(of: activity) { app.requestedEntry = id }
+                }
         }
         .onChange(of: phase) { _, now in
             if now == .background { BackgroundRefresh.schedule(); app.refreshWidget() }

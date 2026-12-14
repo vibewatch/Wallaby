@@ -58,6 +58,7 @@ enum BackgroundRefresh {
         guard app.settings.offlineEnabled else { return }
         await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
             graph.prefetch(voice: app.settings.voice ?? NarrationVoice.heart.id, unread: Int32(app.settings.offlineUnread), withVoice: true, fetchVoices: !NetworkCost.shared.isCostly) { _ in
+                Spotlight.reindex(graph)
                 done.resume()
             }
         }

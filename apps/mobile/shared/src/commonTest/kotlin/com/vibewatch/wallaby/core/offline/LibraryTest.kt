@@ -2,7 +2,9 @@ package com.vibewatch.wallaby.core.offline
 
 import com.vibewatch.wallaby.core.api.AnnotationAnchor
 import com.vibewatch.wallaby.core.api.Connection
+import com.vibewatch.wallaby.core.api.Entry
 import com.vibewatch.wallaby.core.api.HttpResponse
+import com.vibewatch.wallaby.core.api.HttpTransport
 import com.vibewatch.wallaby.core.api.LibraryView
 import com.vibewatch.wallaby.core.api.ReviewResult
 import com.vibewatch.wallaby.core.api.WallabyApi
@@ -51,11 +53,11 @@ class LibraryTest {
             return """{"id":"${n.id}","entryId":"${n.entryId}","quote":"${n.quote}","text":${n.text?.let { "\"$it\"" }},"anchors":$anchors}"""
         }
 
-        class Article(val id: String, var archived: Boolean = false, var starred: Boolean = false, var progress: Double = 0.0, var paragraph: Int? = null, var tags: List<String> = emptyList())
+        class Article(val id: String, var pictures: List<String> = emptyList(), var archived: Boolean = false, var starred: Boolean = false, var progress: Double = 0.0, var paragraph: Int? = null, var tags: List<String> = emptyList())
 
         fun entryJson(a: Article, content: Boolean) =
             """{"id":"${a.id}","url":"https://example.com/${a.id}","domain":"${if (a.id == "e1") "example.org" else "example.com"}","title":"Title ${a.id}","archived":${a.archived},"starred":${a.starred},"readingProgress":${a.progress},"listenParagraph":${a.paragraph},"tags":[${a.tags.joinToString(",") { "\"$it\"" }}]""" +
-                (if (content) ""","content":"<p>Text of ${a.id}</p>"""" else "") + "}"
+                (if (content) ""","content":"<p>Text of ${a.id}</p>${a.pictures.joinToString("") { "<img src=\\\"$it\\\">" }}"""" else "") + "}"
 
         fun plan(id: String, from: Int, count: Int, total: Int = 3): String {
             val paragraphs = (from until minOf(total, from + count)).joinToString(",") { i ->
@@ -65,7 +67,22 @@ class LibraryTest {
                 (if (chinese) ""","language":"zh","download":{"model":{"url":"/api/speech-models/kokoro-zh/model.onnx","sha256":"m1","bytes":10},"voice":{"url":"/api/speech-models/kokoro-zh/voices/zf_001.bin","sha256":"v1","bytes":2}}""" else "") + "}"
         }
 
-        val api = WallabyApi(Connection("https://w.example", "t")) { method, url, headers, body ->
+        /** Images the articles show, by address, served to anyone (no token). */
+        val images = mutableMapOf<String, ByteArray>()
+        val api by lazy {
+            WallabyApi(Connection("https://w.example", "t"), object : HttpTransport {
+                override suspend fun send(method: String, url: String, headers: Map<String, String>, body: com.vibewatch.wallaby.core.api.HttpBody?) = handler.send(method, url, headers, body)
+                override suspend fun download(url: String, headers: Map<String, String>, onBytes: suspend (ByteArray, Int) -> Unit): HttpResponse {
+                    if (!online) throw IllegalStateException("offline")
+                    requests += "IMAGE $url"
+                    val bytes = images[url] ?: return HttpResponse(404, "")
+                    onBytes(bytes, bytes.size)
+                    return HttpResponse(200, "", mapOf("Content-Type" to "image/png"))
+                }
+            })
+        }
+
+        private val handler = HttpTransport { method, url, headers, body ->
             if (!online) throw IllegalStateException("offline")
             val path = url.removePrefix("https://w.example/api/").substringBefore("?")
             val query = url.substringAfter("?", "").split("&").filter { it.isNotEmpty() }.associate { it.substringBefore("=") to it.substringAfter("=") }
@@ -73,6 +90,10 @@ class LibraryTest {
             val payload = body?.bytes?.decodeToString()?.let { Json.parseToJsonElement(it).jsonObject } ?: JsonObject(emptyMap())
             val parts = path.split("/")
             when {
+                method == "GET" && path == "entries" && query["ids"] != null -> {
+                    val list = query.getValue("ids").split(",").mapNotNull { articles[it] }
+                    HttpResponse(200, """{"items":[${list.joinToString(",") { entryJson(it, query["include"] == "content") }}],"page":1,"perPage":${list.size},"total":${list.size}}""")
+                }
                 method == "GET" && path == "entries" -> {
                     val list = articles.values.filter {
                         when (query["view"]) { "unread" -> !it.archived; "starred" -> it.starred; "archive" -> it.archived; else -> true } &&
@@ -82,7 +103,7 @@ class LibraryTest {
                     HttpResponse(200, """{"items":[${list.joinToString(",") { entryJson(it, false) }}],"page":1,"perPage":30,"total":${list.size}}""")
                 }
                 parts[0] == "entries" && parts.size == 2 -> {
-                    val article = articles[parts[1]] ?: return@WallabyApi HttpResponse(404, """{"error":{"code":"not_found","message":"Entry not found"}}""")
+                    val article = articles[parts[1]] ?: return@HttpTransport HttpResponse(404, """{"error":{"code":"not_found","message":"Entry not found"}}""")
                     when (method) {
                         "GET" -> HttpResponse(200, entryJson(article, true))
                         "PATCH" -> {
@@ -97,7 +118,7 @@ class LibraryTest {
                 }
                 path == "review" && method == "GET" -> HttpResponse(200, """{"enabled":true,"perDay":5,"reviewed":${answers.size},"items":[${due.joinToString(",") { """{"annotation":${noteJson(it)},"entry":{"id":"${it.entryId}","title":"Title ${it.entryId}","domain":"example.com"},"paragraph":1}""" }}]}""")
                 parts.size == 2 && parts[0] == "review" && method == "POST" -> {
-                    val note = due.firstOrNull { it.id == parts[1] } ?: return@WallabyApi HttpResponse(404, """{"error":{"code":"not_found","message":"Annotation not found"}}""")
+                    val note = due.firstOrNull { it.id == parts[1] } ?: return@HttpTransport HttpResponse(404, """{"error":{"code":"not_found","message":"Annotation not found"}}""")
                     due.remove(note)
                     answers += note.id to payload.getValue("result").jsonPrimitive.content
                     HttpResponse(200, """{"id":"${note.id}","reviewInterval":3,"reviewDueAt":"2026-12-17T08:00:00.000Z"}""")
@@ -112,20 +133,20 @@ class LibraryTest {
                     HttpResponse(200, "[" + notes.filter { it.entryId == parts[1] }.joinToString(",") { noteJson(it) } + "]")
                 parts.size == 3 && parts[2] == "annotations" && method == "POST" -> {
                     val quote = payload.getValue("quote").jsonPrimitive.content
-                    if (paragraphs.getValue(parts[1]).none { quote in it }) return@WallabyApi HttpResponse(422, """{"error":{"code":"quote_not_found","message":"Not in the article"}}""")
+                    if (paragraphs.getValue(parts[1]).none { quote in it }) return@HttpTransport HttpResponse(422, """{"error":{"code":"quote_not_found","message":"Not in the article"}}""")
                     val note = Note("n${++noteIds}", parts[1], quote, payload["text"]?.jsonPrimitive?.content)
                     notes += note
                     HttpResponse(201, noteJson(note))
                 }
                 parts[0] == "annotations" && parts.size == 2 -> {
-                    val note = notes.firstOrNull { it.id == parts[1] } ?: return@WallabyApi HttpResponse(404, """{"error":{"code":"not_found","message":"Not found"}}""")
+                    val note = notes.firstOrNull { it.id == parts[1] } ?: return@HttpTransport HttpResponse(404, """{"error":{"code":"not_found","message":"Not found"}}""")
                     if (method == "DELETE") { notes.remove(note); HttpResponse(204, "") } else {
                         note.text = payload.getValue("text").jsonPrimitive.content
                         HttpResponse(200, noteJson(note))
                     }
                 }
                 parts.size == 3 && parts[2] == "progress" -> {
-                    val article = articles[parts[1]] ?: return@WallabyApi HttpResponse(404, """{"error":{"code":"not_found","message":"Entry not found"}}""")
+                    val article = articles[parts[1]] ?: return@HttpTransport HttpResponse(404, """{"error":{"code":"not_found","message":"Entry not found"}}""")
                     payload["progress"]?.let { article.progress = maxOf(article.progress, it.jsonPrimitive.double) }
                     payload["paragraph"]?.let { article.paragraph = it.jsonPrimitive.int }
                     HttpResponse(200, "{}")
@@ -277,9 +298,203 @@ class LibraryTest {
         val store = OfflineStore(files, "/sealed".toPath(), reversing) { clock }
         val library = Library(Server().api, store)
         library.entry("e1")
-        val raw = files.list("/sealed".toPath()).first { it.name.startsWith("entry-") }.let { path -> files.read(path) { readUtf8() } }
+        val raw = files.list("/sealed".toPath()).joinToString("") { path -> files.read(path) { readUtf8() } }
         assertFalse(raw.contains("Text of e1"))
+        assertFalse(raw.contains("Title e1"))
         assertEquals("<p>Text of e1</p>", OfflineStore(files, "/sealed".toPath(), reversing) { clock }.entry("e1")?.content)
+    }
+
+    @Test fun keepsArticlesInBatchesAndFetchesTheRestAFewAtATime() = runTest {
+        val server = Server()
+        (6..45).forEach { server.articles["e$it"] = Server.Article("e$it"); server.paragraphs["e$it"] = listOf("Only paragraph of e$it.") }
+        val library = Library(server.api, store())
+        val report = library.prefetch("af_heart", unread = 45)
+        assertEquals(PrefetchReport(articles = 45, plans = 45, failed = 0), report)
+        // 45 articles in three requests rather than one each.
+        assertEquals(3, server.requests.count { it == "GET entries" } - 2)
+        assertTrue(server.requests.none { Regex("GET entries/[^/]+$").matches(it) })
+        assertEquals("<p>Text of e30</p>", library.store.entry("e30")?.content)
+        assertEquals(listOf("Only paragraph of e30."), library.store.paragraphs("e30"))
+
+        // Kept within a day: neither the articles nor unchanged plans are fetched again.
+        server.requests.clear()
+        assertEquals(PrefetchReport(articles = 0, plans = 0, failed = 0), library.prefetch("af_heart", unread = 45))
+        assertEquals(2, server.requests.count { it == "GET entries" })
+    }
+
+    @Test fun listsKeptArticlesWithoutReadingTheirTextAndWritesTheIndexOncePerArticle() = runTest {
+        val counting = CountingFileSystem(files)
+        val store = OfflineStore(counting, "/counted".toPath(), Sealer.None) { clock }
+        val server = Server()
+        val library = Library(server.api, store)
+        library.prefetch("af_heart", unread = 5)
+        // Five articles, each with a summary, text, paragraphs, highlights and plan: the index is
+        // written once for the batch of articles and once for each group fetched together.
+        assertEquals(3, counting.indexWrites)
+
+        counting.reads.clear()
+        server.online = false
+        assertEquals(5, library.entries(LibraryView.Unread).items.size)
+        assertTrue((1..5).all { library.isOffline("e$it") })
+        assertTrue(counting.reads.none { it.startsWith("html-") }, "read ${counting.reads}")
+
+        // Reading only marks articles used in memory, writing that at most once a minute.
+        counting.indexWrites = 0
+        repeat(5) { clock += 1_000; library.entry("e1") }
+        assertEquals(0, counting.indexWrites)
+        clock += 60_000
+        library.entry("e1")
+        assertEquals(1, counting.indexWrites)
+    }
+
+    @Test fun keepsEachListsFirstPageWithTheChangesMadeSince() = runTest {
+        val server = Server()
+        val library = Library(server.api, store())
+        assertNull(library.keptPage(LibraryView.Unread))
+        library.entries(LibraryView.Unread)
+        library.entries(LibraryView.Starred)
+        library.entries(LibraryView.Unread, query = "Title")
+        assertEquals((1..5).map { "e$it" }, library.keptPage(LibraryView.Unread)?.items?.map { it.id })
+        assertEquals(emptyList(), library.keptPage(LibraryView.Starred)?.items)
+
+        // Changed here, online and offline, the kept lists follow without asking the instance.
+        library.update(library.keptPage(LibraryView.Unread)!!.items[0], starred = true)
+        library.delete("e2")
+        server.online = false
+        library.update(library.keptPage(LibraryView.Unread)!!.items.first { it.id == "e3" }, archived = true)
+        assertEquals(listOf("e1", "e4", "e5"), library.keptPage(LibraryView.Unread)?.items?.map { it.id })
+        // A list's kept page only holds what was in it, so starring doesn't add to Starred until it's seen again.
+        assertEquals(emptyList(), library.keptPage(LibraryView.Starred)?.items)
+
+        // Offline, the kept page lists articles whose text isn't on the phone too; only kept ones read.
+        val offline = library.entries(LibraryView.Unread)
+        assertTrue(offline.offline)
+        assertEquals(listOf("e1", "e4", "e5"), offline.items.map { it.id })
+        assertFalse(library.isOffline("e4"))
+        assertNull(library.keptPage(LibraryView.Archive))
+
+        // Only the most recently seen lists are kept.
+        server.online = true
+        repeat(OfflineStore.PAGES + 3) { library.entries(LibraryView.All, site = "site$it.example") }
+        assertEquals(OfflineStore.PAGES, files.list("/offline".toPath()).count { it.name.startsWith("page-") })
+        assertNull(library.keptPage(LibraryView.Unread))
+    }
+
+    @Test fun foldsChangesMadeOfflineAndSendsThemAFewAtATime() = runTest {
+        val server = Server()
+        (6..40).forEach { server.articles["e$it"] = Server.Article("e$it") }
+        val counting = CountingFileSystem(files)
+        val library = Library(server.api, OfflineStore(counting, "/folded".toPath(), Sealer.None) { clock })
+        val shown = server.articles.keys.map { Entry(id = it, url = "https://example.com/$it", title = "Title $it") }
+        server.online = false
+        shown.forEach { library.update(it, archived = true) }
+        library.update(shown.first { it.id == "e2" }, starred = true)
+        library.progress("e2", fraction = 0.5)
+        library.update(shown.first { it.id == "e2" }, archived = false)
+        library.delete("e3")
+        library.update(shown.first { it.id == "e3" }, starred = true)
+        val changes = library.store.changes()
+        // One change per article: e2's three edits fold into one, e3 is only deleted.
+        assertEquals(1, changes.count { it is Change.Update && it.entryId == "e2" })
+        assertEquals(Change.Update("e2", archived = false, starred = true), changes.first { it is Change.Update && it.entryId == "e2" })
+        assertTrue(changes.none { it is Change.Update && it.entryId == "e3" })
+
+        server.online = true
+        server.requests.clear()
+        counting.changeWrites = 0
+        assertTrue(library.sync())
+        assertEquals(changes.size, server.requests.size)
+        assertEquals(1, counting.changeWrites)
+        assertTrue(library.store.changes().isEmpty())
+        assertTrue(server.articles.getValue("e2").let { it.starred && !it.archived && it.progress == 0.5 })
+        assertFalse("e3" in server.articles)
+        assertTrue(server.articles.values.filter { it.id != "e2" }.all { it.archived })
+    }
+
+    @Test fun keepsWhatCouldNotBeSentWhenTheConnectionDropsHalfway() = runTest {
+        val server = Server()
+        val library = Library(server.api, store())
+        val shown = library.entries(LibraryView.Unread).items
+        server.online = false
+        shown.forEach { library.update(it, starred = true) }
+        server.online = true
+        var answered = 0
+        val flaky = Library(WallabyApi(Connection("https://w.example", "t")) { method, url, headers, body ->
+            if (++answered > 2) throw IllegalStateException("offline")
+            HttpResponse(200, server.entryJson(server.articles.getValue(url.substringAfterLast("/")).also { it.starred = true }, false))
+        }, library.store)
+        assertFalse(flaky.sync())
+        // Four went at once and two came back: those two are done, the rest wait.
+        assertEquals(3, library.store.changes().size)
+        assertEquals(2, server.articles.values.count { it.starred })
+        assertTrue(library.sync())
+        assertTrue(server.articles.values.all { it.starred })
+    }
+
+    @Test fun keepsImagesWithArticlesAndShowsThemOffline() = runTest {
+        val server = Server()
+        server.articles.getValue("e1").pictures = listOf("/media/one", "https://img.example/two.png", "https://img.example/missing.png", "https://img.example/big.png")
+        server.images["https://w.example/media/one"] = byteArrayOf(1, 2, 3)
+        server.images["https://img.example/two.png"] = byteArrayOf(4)
+        server.images["https://img.example/big.png"] = ByteArray(1_500_001)
+        val library = Library(server.api, store())
+        library.prefetch("af_heart", unread = 2, withVoice = false, images = false)
+        assertTrue(server.requests.none { it.startsWith("IMAGE") }, "not asked for on a costly network")
+
+        clock += 24L * 60 * 60 * 1000
+        library.prefetch("af_heart", unread = 2, withVoice = false)
+        assertEquals(4, server.requests.count { it.startsWith("IMAGE") })
+        server.online = false
+        val offline = library.entry("e1").content!!
+        assertTrue("""<img src="data:image/png;base64,AQID">""" in offline, offline)
+        assertTrue("""<img src="data:image/png;base64,BA==">""" in offline)
+        assertTrue("""<img src="https://img.example/missing.png">""" in offline)
+        assertTrue("""<img src="https://img.example/big.png">""" in offline)
+        // The kept copy shown before the instance answers has the addresses, as the instance's has.
+        assertTrue("/media/one" in library.keptEntry("e1")!!.content!!)
+
+        val before = library.store.usedBytes()
+        library.store.removeEntry("e1")
+        assertTrue(library.store.usedBytes() < before)
+        assertTrue(files.list("/offline".toPath()).none { it.name.startsWith("images-") })
+    }
+
+    @Test fun searchesTheTextAndHighlightsOfKeptArticlesOffline() = runTest {
+        val server = Server()
+        server.paragraphs["e2"] = listOf("Bees dance to show where flowers are.", "The waggle points at the sun.")
+        server.paragraphs["e3"] = listOf("Nothing about insects here.")
+        server.articles.getValue("e4").tags = listOf("waggle")
+        server.notes += Server.Note("n1", "e3", "Nothing about insects", "waggle dance notes")
+        val library = Library(server.api, store())
+        library.prefetch("af_heart", unread = 5, withVoice = false)
+        server.online = false
+
+        // Every word must match; the tag beats the highlight, which beats the body.
+        val found = library.entries(LibraryView.Unread, query = "Waggle")
+        assertTrue(found.offline)
+        assertEquals(listOf("e4", "e3", "e2"), found.items.map { it.id })
+        assertEquals(listOf("e2"), library.entries(LibraryView.Unread, query = "waggle  SUN").items.map { it.id })
+        assertEquals(emptyList(), library.entries(LibraryView.Unread, query = "waggle moon").items)
+        // A search looks through every view, archived articles too, as online.
+        library.update(library.entry("e2"), archived = true)
+        assertEquals(listOf("e2"), library.entries(LibraryView.Unread, query = "flowers").items.map { it.id })
+
+        val searchable = library.searchableArticles().first { it.id == "e3" }
+        assertEquals("Nothing about insects here.", searchable.text)
+        assertEquals(listOf("Nothing about insects — waggle dance notes"), searchable.highlights)
+        assertEquals("example.com", searchable.site)
+    }
+
+    private class CountingFileSystem(delegate: okio.FileSystem) : okio.ForwardingFileSystem(delegate) {
+        val reads = mutableListOf<String>()
+        var indexWrites = 0
+        var changeWrites = 0
+        override fun source(file: okio.Path): okio.Source = super.source(file).also { reads += file.name }
+        override fun atomicMove(source: okio.Path, target: okio.Path) {
+            if (target.name == "index") indexWrites++
+            if (target.name == "changes") changeWrites++
+            super.atomicMove(source, target)
+        }
     }
 
     private fun selection(paragraphs: List<String>, paragraph: Int, words: String) =

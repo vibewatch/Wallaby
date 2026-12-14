@@ -159,9 +159,20 @@ Credits are shared with the web; see [Using Wallaby Studio](studio.md).
   instance itself, without a push service, so on iPhone the notice can come
   later than the briefing: iOS decides when apps refresh in the background.
 - **Keep articles for offline**: on Wi-Fi, the app keeps your listen queue,
-  then the newest unread and starred articles, with their voice, within the
-  storage limit you choose. **Save now** fills it at once, and **Clear**
-  empties it.
+  then the newest unread and starred articles, with their voice and their
+  pictures, within the storage limit you choose. **Save now** fills it at
+  once, and **Clear** empties it. Very large pictures (over 1.5 MB) and
+  pictures beyond an article's first 12 stay online only.
+
+The library and kept articles open at once, from what the phone already has,
+and update when your instance answers; on a slow connection you can start
+reading straight away. Changes you make offline (archiving, stars, tags,
+progress, highlights) are sent when you are back online, several at a time.
+
+Searching offline looks through the titles, tags, highlights and text of the
+articles kept on the phone. On iPhone, kept articles also show up in
+Spotlight search, with their highlights; tapping one opens it in Wallaby.
+Disconnecting or clearing offline data removes them from Spotlight.
 - **Translate into**: the language for parallel translations.
 - **Share usage counts with my instance**: minutes listened and features used,
   never what you read.

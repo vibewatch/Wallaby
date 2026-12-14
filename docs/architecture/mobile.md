@@ -48,7 +48,25 @@ Android uses the core's JVM build. iOS links it as the static framework
 ## Offline
 
 - `OfflineStore` keeps entries, reader content, the text view's paragraphs,
-  highlights, speech plans, the queue, and the pending changes on disk.
+  highlights, speech plans, the queue, and the pending changes on disk. An
+  article's summary and its HTML are separate files, so lists never read
+  article text. The index of sizes and last use is written once per batch of
+  changes, and when only reading, at most once a minute.
+- The first page of each list (a view, with its tag or site) is kept as last
+  seen, for the 12 most recent lists. The library shows it at once and
+  refreshes it from the instance; changes made on the phone are applied to the
+  kept pages. Searches always ask the instance. Offline, a list is its kept
+  page and then the other kept articles that belong in it; only those whose
+  text is kept open.
+- Offline, a search (`Library.searchKept`) needs every word in a kept
+  article's title, site, tags, highlights or text, and ranks matches in that
+  order. On iOS, `Spotlight` indexes the kept articles
+  (`Library.searchableArticles`: up to 20,000 characters of text, highlights,
+  tags) after each prefetch, replacing the index so evicted ones leave it, and
+  empties it on disconnect or Clear. A result opens through
+  `AppModel.requestedEntry`.
+- The reader shows a kept article at once and swaps in the instance's copy
+  when it answers, keeping the reading position.
 - Stars, archive state, progress, queue edits, and highlights apply locally
   first. When the same article was changed on two devices, the last write
   wins.
@@ -65,7 +83,19 @@ Android uses the core's JVM build. iOS links it as the static framework
   from backups.
 - Background work keeps the queue, then the newest unread and starred
   articles, offline with their speech plans, within the reader's storage
-  limit. Android uses WorkManager, on an unmetered network with enough battery.
+  limit. Articles come 20 to a request (`GET /api/entries?ids=…`); their
+  paragraphs, highlights and plans are fetched three articles at a time, and
+  only the coroutine running the work writes to the store. On a network that
+  isn't metered, an article's images (up to 12, 1.5 MB each and 6 MB in all)
+  are kept with it as `data:` URIs; the token is never sent with them. Offline,
+  the reader gets the article with the kept images in place of their
+  addresses (`ArticleImages`), so the web views need no file access.
+- Changes made offline fold as they are queued: an article's flags and tags
+  into one change, its progress into one, and nothing after it is deleted.
+  `sync()` sends article updates, progress and review answers for different
+  articles four at a time; highlights, queue edits and deletions go alone and
+  in order. The queue file is written once at the end, and right after each
+  highlight, since sending one twice would make two. Android uses WorkManager, on an unmetered network with enough battery.
   iOS uses background app refresh, and `NetworkCost` skips voice downloads on
   costly networks.
 

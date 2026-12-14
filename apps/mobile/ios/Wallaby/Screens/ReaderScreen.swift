@@ -256,14 +256,19 @@ struct ReaderScreen: View {
         guard !started else { return }
         started = true
         if startParagraph != nil { textMode = true; scrollTarget = startParagraph }
+        // A kept copy shows at once; the instance's copy replaces it when it answers, keeping the place.
+        if let kept = graph.library.keptEntry(id: entryId) {
+            entry = kept
+            progress = kept.readingProgress
+        }
         do {
             let loaded = try await graph.library.entry(id: entryId)
+            if entry == nil { progress = loaded.readingProgress }
             entry = loaded
-            progress = loaded.readingProgress
-            graph.backend.usage(event: UsageEvent(kind: "opened", entryId: entryId, value: nil))
         } catch {
-            self.error = error.message
+            if entry == nil { self.error = error.message }
         }
+        if entry != nil { graph.backend.usage(event: UsageEvent(kind: "opened", entryId: entryId, value: nil)) }
     }
 
     private func loadText() async {

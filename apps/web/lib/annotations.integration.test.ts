@@ -29,6 +29,7 @@ let exportMarkdown: typeof import("@/app/api/entries/[id]/annotations/export.md/
 let exportZip: typeof import("@/app/api/annotations/export.zip/route");
 let entryRoute: typeof import("@/app/api/entries/[id]/route");
 let paragraphsRoute: typeof import("@/app/api/entries/[id]/paragraphs/route");
+let entriesRoute: typeof import("@/app/api/entries/route");
 
 const article = [
   "<h2>On tides</h2>",
@@ -68,6 +69,7 @@ beforeAll(async () => {
   exportZip = await import("@/app/api/annotations/export.zip/route");
   entryRoute = await import("@/app/api/entries/[id]/route");
   paragraphsRoute = await import("@/app/api/entries/[id]/paragraphs/route");
+  entriesRoute = await import("@/app/api/entries/route");
 }, 60_000);
 
 afterAll(async () => {
@@ -284,5 +286,28 @@ describe("app readers without JavaScript", () => {
     const cleaned = getExtractor().cleanupHtml(html, "https://example.com/tides");
     expect(cleaned.match(/<mark class="wallaby-highlight" data-annotation-id="[^"]+" data-color="[a-z]+">/g)).toHaveLength(5);
     expect(cleaned.match(/data-paragraph="\d"/g)).toHaveLength(4);
+  });
+
+  it("loads many articles in one request, in the order asked, with highlights marked like a single one", async () => {
+    signedIn.userId = await newUser();
+    const first = await newEntry(signedIn.userId);
+    const second = await newEntry(signedIn.userId, "<p>Second article.</p>");
+    await post(first, { quote: "Twice a day" });
+    const strangers = await newEntry(await newUser());
+    const single = (await (await entryRoute.GET(new Request(`https://read.example/api/entries/${first}?include=content&highlights=1`), { params: Promise.resolve({ id: first }) })).json()).content as string;
+
+    const list = async (query: string) => entriesRoute.GET(new Request(`https://read.example/api/entries?${query}`));
+    const response = await list(`ids=${second},nope,${strangers},${first},${second}&include=content&highlights=1`);
+    const body = await response.json() as { items: { id: string; content: string }[]; total: number };
+    expect(body.items.map((item) => item.id)).toEqual([second, first]);
+    expect(body.total).toBe(2);
+    expect(body.items[1].content).toBe(single);
+    expect(body.items[0].content).toBe("<p data-paragraph=\"0\">Second article.</p>");
+
+    const plain = await (await list(`ids=${first}&include=content`)).json() as { items: { content: string }[] };
+    expect(plain.items[0].content).toBe(article);
+    const summaries = await (await list(`ids=${first}`)).json() as { items: Record<string, unknown>[] };
+    expect(summaries.items[0]).not.toHaveProperty("content");
+    expect((await list(`ids=${Array.from({ length: 101 }, (_, i) => `e${i}`).join(",")}`)).status).toBe(400);
   });
 });

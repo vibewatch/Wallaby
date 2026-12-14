@@ -109,10 +109,13 @@ fun ReaderScreen(
     val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     BackHandler(onBack = onBack)
+    // A kept copy shows at once; the instance's copy replaces it when it answers, keeping the place.
     LaunchedEffect(entryId) {
+        library.keptEntry(entryId)?.let { entry = it; progress = it.readingProgress }
         runCatching { library.entry(entryId) }
-            .onSuccess { entry = it; progress = it.readingProgress; graph.backend.usage(UsageEvent("opened", entryId)) }
-            .onFailure { error = it.message ?: "The article could not load." }
+            .onSuccess { fresh -> if (entry == null) progress = fresh.readingProgress; entry = fresh }
+            .onFailure { if (entry == null) error = it.message ?: "The article could not load." }
+        if (entry != null) graph.backend.usage(UsageEvent("opened", entryId))
     }
     LaunchedEffect(entryId, textMode) {
         if (!textMode || paragraphs != null) return@LaunchedEffect
@@ -262,8 +265,8 @@ fun ReaderScreen(
                     } else if (textMode) {
                         CircularProgressIndicator(strokeWidth = 3.dp)
                     } else {
-                        // A new style re-sets the article, keeping the reader's place.
-                        key(style) {
+                        // A new style, or newer text from the instance, re-sets the article, keeping the reader's place.
+                        key(style, current.content) {
                             val resumeAt = remember { progress }
                             val sentence = if (listeningHere && following) ArticleText.findableSentence(listen.narration.text, listen.narration.sentence) else null
                             ArticleView(current, api.baseUrl, dark, style, initialProgress = resumeAt, follow = sentence, onManualScroll = { if (listeningHere) following = false }) { progress = it }

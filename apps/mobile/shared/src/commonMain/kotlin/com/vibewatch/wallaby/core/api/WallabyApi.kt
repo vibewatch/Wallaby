@@ -93,6 +93,11 @@ class WallabyApi(private val connection: Connection, private val transport: Http
         return get("entries?view=$scope&page=$page&perPage=$perPage$search")
     }
 
+    /** Several articles with their text, as [entry] gives each, in one request; unknown ids are left out. */
+    @Throws(Exception::class)
+    suspend fun entriesById(ids: List<String>): List<Entry> =
+        if (ids.isEmpty()) emptyList() else get<EntryPage>("entries?ids=${ids.joinToString(",") { encode(it) }}&include=content&highlights=1").items
+
     /** An article with its text; the instance marks its paragraphs and the reader's highlights in it. */
     @Throws(Exception::class)
     suspend fun entry(id: String): Entry = get("entries/${encode(id)}?include=content&highlights=1")
@@ -350,6 +355,36 @@ class WallabyApi(private val connection: Connection, private val transport: Http
         if (response.status == 401) onRejected?.invoke()
         throw failure(response)
     }
+
+    /**
+     * An image an article shows, as a `data:` URI, for reading offline; null when it isn't an image,
+     * can't be fetched, or is larger than [maxBytes]. A path is on this instance (`/media/…`, served
+     * without signing in); the token is never sent, to the instance or to the sites images come from.
+     */
+    suspend fun image(address: String, maxBytes: Int): String? {
+        val url = when {
+            address.startsWith("https://") || address.startsWith("http://") -> address
+            address.startsWith("/") && !address.startsWith("//") -> connection.baseUrl + address
+            else -> return null
+        }
+        val bytes = okio.Buffer()
+        val response = try {
+            transport.download(url, mapOf("Accept" to "image/*")) { chunk, count ->
+                if (bytes.size + count > maxBytes) throw TooLarge()
+                bytes.write(chunk, 0, count)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return null
+        }
+        val type = response.header("Content-Type")?.substringBefore(';')?.trim()?.lowercase()
+        if (response.status !in 200..299 || type == null || !type.startsWith("image/") || bytes.size == 0L) return null
+        @OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
+        return "data:$type;base64," + kotlin.io.encoding.Base64.encode(bytes.readByteArray())
+    }
+
+    private class TooLarge : Exception()
 
     // Plumbing
 

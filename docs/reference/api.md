@@ -87,7 +87,7 @@ An entry:
 
 `listenParagraph` is the paragraph (an index into the speech paragraphs, from 0) that listening last reached on any device, and `listenedAt` when; both are `null` until the entry is listened to.
 
-Add `include=content` to any entry request to receive the sanitized article HTML as `content`. With `include=content&highlights=1` on `GET /api/entries/:id`, the HTML is ready for a reader without JavaScript: each highlight is wrapped in `<mark class="wallaby-highlight" data-annotation-id="…" data-color="yellow">` (one mark per text run where a highlight crosses elements, such as into an `<em>`), and each readable block carries `data-paragraph="<index>"`, its index in `GET /api/entries/:id/paragraphs`. Only these marks and attributes are added; the article sanitizer keeps them.
+Add `include=content` to any entry request to receive the sanitized article HTML as `content`. With `include=content&highlights=1` on `GET /api/entries/:id` (or on `GET /api/entries` with `ids`), the HTML is ready for a reader without JavaScript: each highlight is wrapped in `<mark class="wallaby-highlight" data-annotation-id="…" data-color="yellow">` (one mark per text run where a highlight crosses elements, such as into an `<em>`), and each readable block carries `data-paragraph="<index>"`, its index in `GET /api/entries/:id/paragraphs`. Only these marks and attributes are added; the article sanitizer keeps them.
 
 ### `GET /api/entries/:id/paragraphs`
 
@@ -113,6 +113,7 @@ Returns `{ "items": [entry], "page", "perPage", "total" }`.
 | `domain`, `language`, `httpStatus` | Domain contains, language code, HTTP status |
 | `notParsed`, `hasPreview`, `hasAnnotations`, `isShared` | `1` to require |
 | `url` | Look up one address instead: `items` holds the saved entry, or is empty |
+| `ids` | Load these entries instead, comma-separated, at most 100: `items` holds them in that order, leaving out unknown ones. The apps keep articles offline this way, with `include=content&highlights=1` |
 
 ### `POST /api/entries`
 

@@ -70,6 +70,7 @@ struct SettingsScreen: View {
                 graph.store.clear()
                 graph.store.putChanges(changes: pending)
                 used = graph.store.usedBytes()
+                Spotlight.clear()
             }
         } message: {
             Text("Articles and voice saved on this phone are removed. Your library on the instance is not changed.")
@@ -172,6 +173,7 @@ struct SettingsScreen: View {
         graph.prefetch(voice: app.settings.voice ?? NarrationVoice.heart.id, unread: Int32(app.settings.offlineUnread), withVoice: true, fetchVoices: !NetworkCost.shared.isCostly) { _ in
             saving = false
             used = graph.store.usedBytes()
+            Spotlight.reindex(graph)
         }
     }
 

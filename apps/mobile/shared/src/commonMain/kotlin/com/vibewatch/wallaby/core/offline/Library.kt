@@ -17,11 +17,15 @@ import com.vibewatch.wallaby.core.api.WallabyApi
 import com.vibewatch.wallaby.core.api.WallabyException
 import com.vibewatch.wallaby.core.library.Tags
 import com.vibewatch.wallaby.core.listen.overviewPlans
+import com.vibewatch.wallaby.core.reader.ArticleImages
 import com.vibewatch.wallaby.core.reader.QuoteSelection
 import com.vibewatch.wallaby.core.speech.PlanSource
 import com.vibewatch.wallaby.core.speech.SpeechPlanPage
 import com.vibewatch.wallaby.core.speech.speechLanguageOf
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.random.Random
@@ -36,24 +40,77 @@ data class PrefetchReport(val articles: Int, val plans: Int, val failed: Int)
 class Library(val api: WallabyApi, val store: OfflineStore) {
     private val syncLock = Mutex()
 
-    /** A page of a view or search, of one [tag] or all, from one [site] (a domain) or all; offline, the articles kept on the phone that belong in it. */
+    /**
+     * A page of a view or search, of one [tag] or all, from one [site] (a domain) or all. A view's first
+     * page is kept to show next time before the instance answers ([keptPage]). Offline: that page, then
+     * the other articles kept on the phone that belong in it.
+     */
     @Throws(Exception::class)
     suspend fun entries(view: LibraryView, query: String = "", page: Int = 1, tag: LibraryTag? = null, site: String? = null): EntryPage = try {
-        api.entries(view, query, page, tag = tag?.let { it.slug.ifEmpty { it.label } }, site = site)
+        api.entries(view, query, page, tag = tag?.let { it.slug.ifEmpty { it.label } }, site = site).also { fresh ->
+            if (page == 1 && query.isBlank()) store.putPage(pageKey(view, tag, site), fresh.items)
+        }
     } catch (error: WallabyException) {
         if (!error.unreachable) throw error
-        val kept = store.entries().filter { entry ->
-            val inView = when (view) {
-                LibraryView.Unread -> !entry.archived
-                LibraryView.Archive -> entry.archived
-                LibraryView.Starred -> entry.starred
-                LibraryView.All -> true
-            }
-            inView && (query.isBlank() || entry.title.contains(query.trim(), ignoreCase = true)) &&
-                (tag == null || entry.tags.any { Tags.same(it, tag.label) }) &&
-                (site == null || entry.domain?.contains(site, ignoreCase = true) == true)
+        val found = if (query.isBlank()) {
+            val listed = keptPage(view, tag, site)?.items.orEmpty()
+            val shown = listed.mapTo(HashSet()) { it.id }
+            listed + store.entries().filter { it.id !in shown && it.belongsIn(view, tag, site) }
+        } else {
+            // A search looks through the whole library, as online.
+            searchKept(query).filter { it.belongsIn(LibraryView.All, tag, site) }
         }
-        if (page > 1) EntryPage(emptyList(), page, 30, kept.size, offline = true) else EntryPage(kept, 1, kept.size.coerceAtLeast(1), kept.size, offline = true)
+        if (page > 1) EntryPage(emptyList(), page, 30, found.size, offline = true) else EntryPage(found, 1, found.size.coerceAtLeast(1), found.size, offline = true)
+    }
+
+    /**
+     * The kept articles with every word of [query] in their title, tags, site, highlights or text,
+     * best first: a match in the title, then in highlights, then in the text.
+     */
+    fun searchKept(query: String): List<Entry> {
+        val words = query.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (words.isEmpty()) return emptyList()
+        fun has(text: String) = text.lowercase().let { lower -> words.all { it in lower } }
+        return store.entries().mapNotNull { entry ->
+            val heading = listOfNotNull(entry.title, entry.domain).plus(entry.tags).joinToString(" ")
+            val score = when {
+                has(heading) -> 3
+                store.annotations(entry.id).orEmpty().any { has(it.quote + " " + it.text.orEmpty()) } -> 2
+                store.paragraphs(entry.id)?.let { has(it.joinToString(" ")) } == true -> 1
+                else -> 0
+            }
+            if (score > 0) score to entry else null
+        }.sortedByDescending { it.first }.map { it.second }
+    }
+
+    /** The kept articles as the phone's own search should know them: their text, highlights and tags. */
+    fun searchableArticles(): List<SearchableArticle> = store.entries().map { entry ->
+        val notes = store.annotations(entry.id).orEmpty()
+        SearchableArticle(
+            id = entry.id,
+            title = entry.displayTitle,
+            site = entry.domain.orEmpty().removePrefix("www."),
+            text = store.paragraphs(entry.id).orEmpty().joinToString("\n").take(SEARCHABLE_TEXT),
+            highlights = notes.map { note -> listOfNotNull(note.quote, note.text).joinToString(" — ") },
+            tags = entry.tags,
+        )
+    }
+
+    /** The first page of a view as last seen, with changes made since; null when it was never seen. */
+    fun keptPage(view: LibraryView, tag: LibraryTag? = null, site: String? = null): EntryPage? =
+        store.page(pageKey(view, tag, site))?.filter { it.belongsIn(view, tag, site) }?.let { EntryPage(it, 1, it.size.coerceAtLeast(1), it.size) }
+
+    private fun pageKey(view: LibraryView, tag: LibraryTag?, site: String?) =
+        listOfNotNull(view.apiName, tag?.let { "tag:" + it.label.lowercase() }, site?.let { "site:" + it.lowercase() }).joinToString("|")
+
+    private fun Entry.belongsIn(view: LibraryView, tag: LibraryTag?, site: String?): Boolean {
+        val inView = when (view) {
+            LibraryView.Unread -> !archived
+            LibraryView.Archive -> archived
+            LibraryView.Starred -> starred
+            LibraryView.All -> true
+        }
+        return inView && (tag == null || tags.any { Tags.same(it, tag.label) }) && (site == null || domain?.contains(site, ignoreCase = true) == true)
     }
 
     /** An article with its text, kept for reading offline. */
@@ -62,20 +119,29 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
         api.entry(id).also(store::putEntry)
     } catch (error: WallabyException) {
         if (!error.unreachable) throw error
-        store.entry(id)?.takeIf { it.content != null } ?: throw WallabyException("This article isn’t saved for offline reading.", 0, "offline")
+        store.entry(id)?.takeIf { it.content != null }?.let { ArticleImages.inline(it, store.images(id)) }
+            ?: throw WallabyException("This article isn’t saved for offline reading.", 0, "offline")
     }
 
-    fun isOffline(id: String): Boolean = store.hasEntry(id) && store.entry(id)?.content != null
+    /** The article as kept on the phone, with its text, to show while [entry] asks the instance; null when not kept. */
+    fun keptEntry(id: String): Entry? = store.entry(id)?.takeIf { it.content != null }
+
+    /** Whether the article can be read offline; cheap enough for every row of a list. */
+    fun isOffline(id: String): Boolean = store.hasText(id)
 
     /** Stars, archives, or retags [entry], keeping its text; offline, the change shows at once and is sent later. */
     @Throws(Exception::class)
     suspend fun update(entry: Entry, archived: Boolean? = null, starred: Boolean? = null, tags: List<String>? = null): Entry {
         val id = entry.id
         val changed = entry.copy(archived = archived ?: entry.archived, starred = starred ?: entry.starred, tags = tags ?: entry.tags)
-        store.entry(id)?.let { kept -> store.putEntry(kept.copy(archived = changed.archived, starred = changed.starred, tags = changed.tags)) }
+        fun keep(fresh: Entry) {
+            if (store.hasEntry(id)) store.putEntry(fresh.copy(content = null))
+            store.amendPages(id) { it.copy(archived = fresh.archived, starred = fresh.starred, tags = fresh.tags) }
+        }
+        keep(changed)
         return offlineOr(Change.Update(id, archived, starred, tags), { changed }) {
             // The instance answers without the article's text; keep the one the reader is showing.
-            api.update(id, archived, starred, tags).also { fresh -> if (store.hasEntry(id)) store.putEntry(fresh) }.let { it.copy(content = it.content ?: entry.content) }
+            api.update(id, archived, starred, tags).also(::keep).let { it.copy(content = it.content ?: entry.content) }
         }
     }
 
@@ -89,6 +155,7 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
     @Throws(Exception::class)
     suspend fun delete(id: String) {
         store.removeEntry(id)
+        store.amendPages(id) { null }
         offlineOr(Change.Delete(id), { }) { api.delete(id) }
     }
 
@@ -328,67 +395,134 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
     @Throws(Exception::class)
     suspend fun sync(): Boolean = syncLock.withLock {
         val pending = store.changes().toMutableList()
+        var unsaved = false
         while (pending.isNotEmpty()) {
-            val change = pending.first()
-            try {
-                val sent = apply(change)
-                if (change is Change.AddAnnotation && sent != null) {
-                    for (i in 1 until pending.size) pending[i] = pending[i].renamed(change.localId, sent)
+            val run = independentRun(pending)
+            val outcomes = if (run.size == 1) listOf(send(run[0])) else coroutineScope { run.map { async { send(it) } }.awaitAll() }
+            var later = false
+            for ((change, outcome) in run.zip(outcomes)) {
+                when (outcome) {
+                    is Sent -> if (change is Change.AddAnnotation && outcome.id != null) {
+                        for (i in pending.indices) pending[i] = pending[i].renamed(change.localId, outcome.id)
+                    }
+                    // Deleted on the server, or no longer valid: the server's state wins.
+                    Refused -> if (change is Change.AddAnnotation) refused(change)
+                    Later -> { later = true; continue }
                 }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: WallabyException) {
-                if (error.unreachable || error.status >= 500) {
-                    store.putChanges(pending)
-                    return false
-                }
-                // Deleted on the server, or no longer valid: the server's state wins.
-                if (change is Change.AddAnnotation) refused(change)
+                pending.remove(change)
+                unsaved = true
             }
-            pending.removeAt(0)
-            store.putChanges(pending)
+            // Sending a highlight twice would make two, so the queue is saved straight after one;
+            // the other changes come to the same thing when sent again.
+            if (later || unsaved && (run.any { it is Change.AddAnnotation } || pending.isEmpty())) {
+                store.putChanges(pending)
+                unsaved = false
+            }
+            if (later) return@withLock false
         }
+        if (unsaved) store.putChanges(pending)
         true
     }
 
+    private sealed interface Outcome
+    private class Sent(val id: String?) : Outcome
+    private data object Refused : Outcome
+    private data object Later : Outcome
+
+    private suspend fun send(change: Change): Outcome = try {
+        Sent(apply(change))
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: WallabyException) {
+        if (error.unreachable || error.status >= 500) Later else Refused
+    }
+
     /**
-     * Keeps articles and their voice ready for offline use: the listen queue first, then the newest
-     * unread, then starred. Plans are fetched whole and only when they changed.
+     * The changes at the head of [pending] that can be sent at the same time: up to [SYNC_PARALLEL]
+     * article updates, progress and review answers, each about a different article or highlight.
+     * Anything else (highlights, the queue, deleting) goes alone, in order.
      */
-    @Throws(Exception::class)
+    private fun independentRun(pending: List<Change>): List<Change> {
+        val run = mutableListOf<Change>()
+        val subjects = mutableSetOf<String>()
+        for (change in pending) {
+            val subject = when (change) {
+                is Change.Update -> change.entryId
+                is Change.Progress -> change.entryId
+                is Change.Review -> "review:" + change.annotationId
+                else -> null
+            }
+            if (subject == null) return run.ifEmpty { listOf(change) }
+            if (!subjects.add(subject) || run.size == SYNC_PARALLEL) break
+            run += change
+        }
+        return run
+    }
+
     /**
      * Keeps the listen queue, the newest unread and the starred articles, with their speech plans
      * for [voice]. [prepareVoice] fetches a voice the plans need that the app does not ship (the
      * Chinese one), once, so those articles can be heard offline too.
+     *
+     * With [images], the pictures of articles fetched now are kept too, within [IMAGE_BYTES] each and
+     * [ARTICLE_IMAGE_BYTES] an article. Articles come [BATCH] to a request; their paragraphs,
+     * highlights, images and plans [PARALLEL] articles at a time. Only this coroutine writes to the store.
      */
-    suspend fun prefetch(voice: String, unread: Int = 30, withVoice: Boolean = true, prepareVoice: (suspend (ModelDownload) -> Unit)? = null): PrefetchReport {
+    @Throws(Exception::class)
+    suspend fun prefetch(voice: String, unread: Int = 30, withVoice: Boolean = true, images: Boolean = true, prepareVoice: (suspend (ModelDownload) -> Unit)? = null): PrefetchReport {
         sync()
         val queue = queue()
         val ids = LinkedHashSet<String>()
         queue.mapNotNullTo(ids) { it.entry?.id }
         api.entries(LibraryView.Unread, perPage = unread.coerceIn(1, 100)).items.mapTo(ids) { it.id }
         api.entries(LibraryView.Starred, perPage = 30).items.mapTo(ids) { it.id }
+
         var articles = 0
+        val fetched = mutableSetOf<String>()
+        for (chunk in ids.filterNot { store.isFresh(it, DAY_MS) }.chunked(BATCH)) {
+            val entries = api.entriesById(chunk)
+            store.batch {
+                for (entry in entries) {
+                    store.putEntry(entry)
+                    fetched += entry.id
+                    articles++
+                }
+            }
+        }
+
         var plans = 0
         var failed = 0
         var voiceAllowed = withVoice
         val voicesReady = mutableSetOf<String>()
-        for (id in ids) {
-            try {
-                val entry = if (store.isFresh(id, DAY_MS)) store.entry(id)!! else api.entry(id).also(store::putEntry).also { articles++; keepText(id) }
-                if (voiceAllowed && speechLanguageOf(entry.language) != null) {
-                    if (fetchPlan(id, voice)) plans++
-                    val download = store.plan(id, voice)?.page?.download
-                    if (download != null && prepareVoice != null && voicesReady.add(download.model.sha256 + download.voice.sha256)) {
-                        try { prepareVoice(download) } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { failed++ }
-                    }
+        val notesPending = store.changes().filter { it.highlightId != null }.mapNotNull { it.entryOf() }.toSet()
+        for (group in ids.filter { store.hasEntry(it) }.chunked(PARALLEL)) {
+            val downloads = coroutineScope {
+                group.map { id ->
+                    val wantsPlan = voiceAllowed && speechLanguageOf(store.summary(id)?.language) != null
+                    val kept = if (wantsPlan) store.plan(id, voice) else null
+                    val pictures = if (images && id in fetched) store.entry(id)?.let(ArticleImages::sources).orEmpty() else emptyList()
+                    async { download(id, text = id in fetched, notes = id !in notesPending, plan = wantsPlan, voice, kept, pictures) }
+                }.awaitAll()
+            }
+            store.batch {
+                for (download in downloads) {
+                    download.paragraphs?.let { store.putParagraphs(download.id, it) }
+                    download.annotations?.let { store.putAnnotations(download.id, it) }
+                    if (download.images.isNotEmpty()) store.putImages(download.id, download.images)
+                    download.plan?.let { store.putPlan(download.id, voice, it); plans++ }
                 }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: WallabyException) {
-                if (error.unreachable) throw error
-                // Plans need Wallaby Plus or a natural voice on the instance; articles are still kept.
-                if (error.code == "plan_required" || error.code == "unavailable") voiceAllowed = false else failed++
+            }
+            for (download in downloads) {
+                when (download.error?.code) {
+                    null -> {}
+                    // Plans need Wallaby Plus or a natural voice on the instance; articles are still kept.
+                    "plan_required", "unavailable" -> voiceAllowed = false
+                    else -> failed++
+                }
+                val model = if (voiceAllowed) store.plan(download.id, voice)?.page?.download else null
+                if (model != null && prepareVoice != null && voicesReady.add(model.model.sha256 + model.voice.sha256)) {
+                    try { prepareVoice(model) } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { failed++ }
+                }
             }
         }
         queue.mapNotNull { it.artifact?.takeIf { artifact -> artifact.ready && artifact.kind == "audio_overview" } }.forEach { artifact ->
@@ -398,24 +532,56 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
         return PrefetchReport(articles, plans, failed)
     }
 
-    /** Keeps an article's paragraphs and highlights with it, so they can be read and highlighted offline. */
-    private suspend fun keepText(id: String) {
-        try {
-            store.putParagraphs(id, api.paragraphs(id))
-            if (store.changes().none { it.highlightId != null && it.entryOf() == id }) store.putAnnotations(id, api.annotations(id))
+    /** What [prefetch] fetched for one article, for the caller to write to the store. */
+    private class Download(val id: String, val paragraphs: List<String>?, val annotations: List<Annotation>?, val images: Map<String, String>, val plan: StoredPlan?, val error: WallabyException?)
+
+    /**
+     * Fetches, without writing, an article's paragraphs and highlights when its text was just fetched
+     * ([text]; highlights only when none are waiting to be sent, [notes]), and its plan when it
+     * changed since [kept]. Losing the connection is thrown; other failures come back in [Download.error].
+     */
+    private suspend fun download(id: String, text: Boolean, notes: Boolean, plan: Boolean, voice: String, kept: StoredPlan?, pictures: List<String>): Download {
+        var paragraphs: List<String>? = null
+        var annotations: List<Annotation>? = null
+        if (text) {
+            try {
+                paragraphs = api.paragraphs(id)
+                if (notes) annotations = api.annotations(id)
+            } catch (error: WallabyException) {
+                if (error.unreachable) throw error
+                // Without them the article still reads in the page view.
+            }
+        }
+        val images = keepImages(pictures)
+        if (!plan) return Download(id, paragraphs, annotations, images, null, null)
+        return try {
+            Download(id, paragraphs, annotations, images, fetchPlan(id, voice, kept), null)
         } catch (error: WallabyException) {
             if (error.unreachable) throw error
-            // Without them the article still reads in the page view.
+            Download(id, paragraphs, annotations, images, null, error)
         }
     }
 
-    /** Fetches an article's whole plan, paging when it is too large to send at once. True when it changed. */
-    private suspend fun fetchPlan(id: String, voice: String): Boolean {
-        val kept = store.plan(id, voice)
+    /** The first [MAX_IMAGES] of [addresses] that can be fetched, as `data:` URIs, within the size limits. */
+    private suspend fun keepImages(addresses: List<String>): Map<String, String> {
+        val kept = LinkedHashMap<String, String>()
+        var total = 0L
+        for (address in addresses.take(MAX_IMAGES)) {
+            val left = ARTICLE_IMAGE_BYTES - total
+            if (left <= 0) break
+            val copy = api.image(address, minOf(IMAGE_BYTES.toLong(), left).toInt()) ?: continue
+            kept[address] = copy
+            total += copy.length * 3L / 4
+        }
+        return kept
+    }
+
+    /** Fetches an article's whole plan, paging when it is too large to send at once; null when [kept] is current. */
+    private suspend fun fetchPlan(id: String, voice: String, kept: StoredPlan?): StoredPlan? {
         try {
             return when (val fetched = api.speechAll(id, voice, kept?.etag)) {
-                Fetched.NotModified -> false
-                is Fetched.Fresh -> { store.putPlan(id, voice, StoredPlan(fetched.value, fetched.etag)); true }
+                Fetched.NotModified -> null
+                is Fetched.Fresh -> StoredPlan(fetched.value, fetched.etag)
             }
         } catch (error: WallabyException) {
             if (error.code != "plan_too_large") throw error
@@ -427,8 +593,7 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
             if (page.paragraphs.isEmpty()) break
             paragraphs += page.paragraphs
         }
-        store.putPlan(id, voice, StoredPlan(SpeechPlanPage(first.model, first.voice, first.sampleRate, first.paragraphCount, 0, paragraphs, first.language, first.download)))
-        return true
+        return StoredPlan(SpeechPlanPage(first.model, first.voice, first.sampleRate, first.paragraphCount, 0, paragraphs, first.language, first.download))
     }
 
     /** Disconnecting forgets everything kept offline. */
@@ -489,6 +654,18 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
 
     private companion object {
         const val PAGE = 20
+        /** Articles asked for in one request when keeping them offline. */
+        const val BATCH = 20
+        /** Articles whose paragraphs and plans are fetched at the same time. */
+        const val PARALLEL = 3
+        /** Changes made offline sent at the same time, when they are about different articles. */
+        const val SYNC_PARALLEL = 4
+        /** How much of an article's text the phone's search indexes. */
+        const val SEARCHABLE_TEXT = 20_000
+        /** Limits on the images kept with an article for reading offline. */
+        const val MAX_IMAGES = 12
+        const val IMAGE_BYTES = 1_500_000
+        const val ARTICLE_IMAGE_BYTES = 6_000_000L
         const val LOCAL = "local-"
         const val DAY_MS = 24L * 60 * 60 * 1000
     }
@@ -497,3 +674,6 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
 /** The plan's paragraphs from [from], as a page the narrator reads. */
 private fun SpeechPlanPage.from(from: Int): SpeechPlanPage =
     SpeechPlanPage(model, voice, sampleRate, paragraphCount, from, paragraphs.filter { it.index >= from }, language, download)
+
+/** A kept article for the phone's search (Spotlight on iOS). */
+data class SearchableArticle(val id: String, val title: String, val site: String, val text: String, val highlights: List<String>, val tags: List<String>)

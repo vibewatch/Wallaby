@@ -108,7 +108,7 @@ class WallabyGraph(
     fun watchWidget(onEach: (ListenWidget) -> Unit): Watching = watch(widget.filterNotNull(), onEach)
 
     /** A library list for one screen, cleared with the graph. */
-    fun libraryModel(): LibraryModel = LibraryModel(scope) { view, query, page, tag, site -> library.entries(view, query, page, tag, site) }
+    fun libraryModel(): LibraryModel = LibraryModel(scope, kept = library::keptPage) { view, query, page, tag, site -> library.entries(view, query, page, tag, site) }
 
     @Throws(Exception::class)
     suspend fun loadPreferences(): Preferences? = runCatching { api.preferences() }.getOrNull()?.also { mutablePreferences.value = it }
@@ -129,11 +129,14 @@ class WallabyGraph(
         scope.launch { runCatching { library.progress(entryId, fraction) } }
     }
 
-    /** Keeps articles for offline in the background; [done] gets the report, or null when it failed. */
-    /** Keeps articles for offline; [fetchVoices] also fetches the Chinese voice they need, on Wi-Fi only. */
+    /**
+     * Keeps articles for offline in the background; [done] gets the report, or null when it failed.
+     * [fetchVoices] (on a network that isn't costly) also fetches the Chinese voice they need and
+     * their images.
+     */
     fun prefetch(voice: String, unread: Int, withVoice: Boolean, fetchVoices: Boolean, done: (com.vibewatch.wallaby.core.offline.PrefetchReport?) -> Unit) {
         scope.launch {
-            val report = runCatching { library.sync(); library.prefetch(NarrationVoice.preference(voice), unread, withVoice, prepareVoice = if (fetchVoices) { download -> modelFiles.get(download.model); modelFiles.get(download.voice) } else null) }.getOrNull()
+            val report = runCatching { library.sync(); library.prefetch(NarrationVoice.preference(voice), unread, withVoice, images = fetchVoices, prepareVoice = if (fetchVoices) { download -> modelFiles.get(download.model); modelFiles.get(download.voice) } else null) }.getOrNull()
             done(report)
         }
     }
