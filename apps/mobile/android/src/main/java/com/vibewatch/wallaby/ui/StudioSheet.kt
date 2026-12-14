@@ -81,6 +81,9 @@ fun StudioSheet(graph: AppGraph, entryId: String, title: String, onDismiss: () -
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var tab by remember { mutableIntStateOf(0) }
     var status by remember { mutableStateOf<AiStatus?>(null) }
+    val scope = rememberCoroutineScope()
+    // Credits change with every summary, answer, and overview, so the count is read again after each.
+    fun refreshStatus() { scope.launch { runCatching { graph.api.aiStatus() }.onSuccess { status = it } } }
     LaunchedEffect(entryId) { status = runCatching { graph.api.aiStatus() }.getOrNull() }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.fillMaxHeight(0.92f).navigationBarsPadding().imePadding()) {
@@ -93,9 +96,9 @@ fun StudioSheet(graph: AppGraph, entryId: String, title: String, onDismiss: () -
                 listOf("Summary", "Ask", "Audio overview").forEachIndexed { index, label -> Tab(selected = tab == index, onClick = { tab = index }, text = { Text(label) }) }
             }
             when (tab) {
-                0 -> SummaryTab(graph, entryId, status) { question -> tab = 1; pendingQuestion = question }
-                1 -> AskTab(graph, AskTarget.Article(entryId), status, onCitation)
-                else -> OverviewTab(graph, entryId, title, status)
+                0 -> SummaryTab(graph, entryId, status, ::refreshStatus) { question -> tab = 1; pendingQuestion = question }
+                1 -> AskTab(graph, AskTarget.Article(entryId), status, onCitation, ::refreshStatus)
+                else -> OverviewTab(graph, entryId, title, status, ::refreshStatus)
             }
         }
     }
@@ -121,7 +124,7 @@ private fun PlanNotice(feature: String, status: AiStatus?, graph: AppGraph): Boo
 }
 
 @Composable
-private fun SummaryTab(graph: AppGraph, entryId: String, status: AiStatus?, onQuestion: (String) -> Unit) {
+private fun SummaryTab(graph: AppGraph, entryId: String, status: AiStatus?, onCharged: () -> Unit, onQuestion: (String) -> Unit) {
     if (PlanNotice("summary", status, graph)) return
     var summary by remember { mutableStateOf<Summary?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -135,6 +138,7 @@ private fun SummaryTab(graph: AppGraph, entryId: String, status: AiStatus?, onQu
                 var artifact = graph.api.summary(entryId)
                 while (artifact.pending) { delay(1_500); artifact = graph.api.artifact(artifact.id) }
                 summary = Summary.of(artifact) ?: throw WallabyException(artifact.error ?: "The summary could not be made.")
+                onCharged()
             } catch (problem: WallabyException) {
                 error = problem.message
             } finally {
@@ -171,7 +175,7 @@ private fun featureCost(status: AiStatus?, feature: String): String = when (feat
 }.takeIf { status?.plan != null }.orEmpty()
 
 @Composable
-fun AskTab(graph: AppGraph, target: AskTarget, status: AiStatus?, onCitation: (CitedSource) -> Unit) {
+fun AskTab(graph: AppGraph, target: AskTarget, status: AiStatus?, onCitation: (CitedSource) -> Unit, onCharged: () -> Unit = {}) {
     if (PlanNotice(if (target is AskTarget.Library) "library_ask" else "ask", status, graph)) return
     val messages = remember { mutableStateListOf<ThreadMessage>() }
     var threadId by remember { mutableStateOf<String?>(null) }
@@ -197,6 +201,7 @@ fun AskTab(graph: AppGraph, target: AskTarget, status: AiStatus?, onCitation: (C
                 val (thread, answer) = graph.api.ask(target, question, threadId) { piece -> streaming = (streaming ?: "") + piece }
                 threadId = thread.ifBlank { threadId }
                 messages += answer
+                onCharged()
             } catch (problem: WallabyException) {
                 error = problem.message
             } finally {
@@ -256,7 +261,7 @@ private fun MessageBubble(message: ThreadMessage, onCitation: (CitedSource) -> U
 }
 
 @Composable
-private fun OverviewTab(graph: AppGraph, entryId: String, title: String, status: AiStatus?) {
+private fun OverviewTab(graph: AppGraph, entryId: String, title: String, status: AiStatus?, onCharged: () -> Unit) {
     if (PlanNotice("audio_overview", status, graph)) return
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -280,7 +285,7 @@ private fun OverviewTab(graph: AppGraph, entryId: String, title: String, status:
             Button(onClick = {
                 error = null
                 scope.launch {
-                    runCatching { graph.api.requestArtifact("audio_overview", entryId = entryId) }.onSuccess { refresh() }.onFailure { error = it.message }
+                    runCatching { graph.api.requestArtifact("audio_overview", entryId = entryId) }.onSuccess { refresh(); onCharged() }.onFailure { error = it.message }
                 }
             }, enabled = overviews.none { it.pending }) {
                 Icon(Icons.Rounded.Podcasts, null)
