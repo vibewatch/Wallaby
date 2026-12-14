@@ -180,8 +180,13 @@ function snapshotFields(extracted: Content | undefined) {
   return {
     snapshotUrl: extracted?.archive?.url ?? null,
     snapshotAt: extracted?.archive?.capturedAt ? new Date(extracted.archive.capturedAt) : null,
+    videoId: extracted?.video?.id ?? null,
+    videoSeconds: extracted?.video?.seconds ?? null,
   };
 }
+
+/** A saved video's content holds its transcript when it has timestamp links. */
+const hasTranscript = (content: string) => content.includes('class="transcript-time"');
 
 /**
  * The site answered with an HTTP error, after the other identities and the Internet Archive were
@@ -232,6 +237,7 @@ export async function reloadEntry(userId: string, entryId: string) {
   if (!entry.isNotParsed) {
     if (extracted.isNotParsed) throw new SavedCopyKeptError("the article could not be isolated");
     if (extracted.archive && !entry.snapshotUrl) throw new SavedCopyKeptError("the site would not serve it, and the archive's copy may be older than yours");
+    if (extracted.video && !extracted.video.transcript && hasTranscript(entry.content)) throw new SavedCopyKeptError("YouTube didn't send the transcript this time");
   }
   const plainText = stripHtml(extracted.html);
   const resolvedUrl = await resolveEntryRedirect(userId, entry.url, extracted.url, entry.originUrl);

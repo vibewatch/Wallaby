@@ -75,6 +75,19 @@ describe("refetching a saved entry", () => {
     expect(await contentOf(entry.id)).toBe("<p>The copy the reader saved.</p>");
   });
 
+  it("keeps a video's transcript when YouTube sends none this time, and records the video", async () => {
+    const entry = await dbModule.db.entry.create({ data: { userId, title: "Tides", url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", givenUrl: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", urlHash: randomUUID(), content: '<div class="transcript-time"><a href="#">0:00</a></div>\n<p>The moon pulls.</p>' } });
+    next = { html: "<p><em>YouTube didn’t let this server read the video’s page.</em></p>", video: { id: "dQw4w9WgXcQ", seconds: null, transcript: false } };
+    await expect(entries.reloadEntry(userId, entry.id)).rejects.toThrow(/didn't send the transcript/);
+    expect(await contentOf(entry.id)).toContain("The moon pulls.");
+    next = { html: '<div class="transcript-time"><a href="#">0:00</a></div>\n<p>The moon pulls on the oceans.</p>', video: { id: "dQw4w9WgXcQ", seconds: 754, transcript: true } };
+    await entries.reloadEntry(userId, entry.id);
+    const reloaded = await dbModule.db.entry.findUniqueOrThrow({ where: { id: entry.id } });
+    expect(reloaded).toMatchObject({ videoId: "dQw4w9WgXcQ", videoSeconds: 754 });
+    expect(reloaded.content).toContain("The moon pulls on the oceans.");
+    next = {};
+  });
+
   it("replaces the copy with a readable fetch, and an archived or failed copy with anything better", async () => {
     next = {};
     const readable = await savedEntry();

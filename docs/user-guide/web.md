@@ -57,6 +57,15 @@ instead of making a copy. A page that answers with an error is not saved. When a
 site refuses Wallaby or has removed the page, Wallaby reads it from the Internet
 Archive's latest copy, and the reader says so.
 
+**YouTube videos** are saved as their transcript, in paragraphs, so you can read,
+highlight, listen to, translate, and ask about them like articles. Each paragraph
+starts with its time in the video; click it to watch from there. Wallaby prefers
+captions people wrote in the language spoken, then YouTube's automatic captions,
+and says when a video has none. The library shows a play icon and the video's
+length. YouTube often hides transcripts from servers, so if a video arrives
+without one, save it with the [browser companion](browser-extension.md) from the
+video's page; it reads the captions in your browser.
+
 Other ways to save:
 - **Bookmarklet.** Drag **Save to Wallaby** from **Help** to your bookmarks
   bar.

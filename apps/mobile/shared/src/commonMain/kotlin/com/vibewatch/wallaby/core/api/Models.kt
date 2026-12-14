@@ -25,9 +25,24 @@ data class Entry(
     val language: String? = null,
     /** The paragraph the reader last listened to, to resume from. */
     val listenParagraph: Int? = null,
+    /** Set for a YouTube video, saved as its transcript. */
+    val video: EntryVideo? = null,
 ) {
     /** The title to show: the address when the page had none. */
     val displayTitle: String get() = title.ifBlank { url }
+
+    /** "12:34 video" for a video, else how long it takes to read. */
+    val lengthLabel: String? get() = video?.let { video -> video.seconds?.let { "${clockTime(it)} video" } ?: "Video" } ?: readingTimeLabel(readingTime)
+}
+
+@Serializable
+data class EntryVideo(val id: String, val seconds: Int? = null)
+
+/** 4:05, or 1:02:09. */
+fun clockTime(seconds: Int): String {
+    val rest = (seconds % 60).toString().padStart(2, '0')
+    val minutes = (seconds % 3600) / 60
+    return if (seconds >= 3600) "${seconds / 3600}:${minutes.toString().padStart(2, '0')}:$rest" else "$minutes:$rest"
 }
 
 @Serializable

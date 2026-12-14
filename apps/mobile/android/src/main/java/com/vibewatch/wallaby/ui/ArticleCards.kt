@@ -40,7 +40,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.vibewatch.wallaby.core.api.Entry
-import com.vibewatch.wallaby.core.api.readingTimeLabel
 
 /** One saved article in the library: source, title, a line of summary, and a thumbnail when it has one. */
 @Composable
@@ -96,7 +95,7 @@ private fun SourceLine(entry: Entry, offline: Boolean = false) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         SiteMonogram(entry.domain, 18.dp)
         Text(
-            listOfNotNull(entry.domain?.removePrefix("www."), readingTimeLabel(entry.readingTime)).joinToString("  ·  "),
+            listOfNotNull(entry.domain?.removePrefix("www."), entry.lengthLabel).joinToString("  ·  "),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,

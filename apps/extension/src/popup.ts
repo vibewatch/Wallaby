@@ -1,6 +1,7 @@
 import { articleUrl, tagLabels, type SavedEntry } from "./api";
 import { api } from "./browser";
 import { send } from "./messages";
+import { youtubeVideoId } from "./youtube";
 import { element, icon, messageOf, showStatus } from "./ui";
 
 const form = element("form", HTMLFormElement);
@@ -183,10 +184,10 @@ form.addEventListener("submit", (event) => {
   commitTags();
   const changes = { title: title.value.replace(/\s+/g, " "), tags: [...tags], archived: archive.checked, starred: starred.checked };
   busy(true);
-  showStatus(entry ? "Updating your article…" : capture.checked ? "Capturing and saving this page…" : "Saving your article…", "loading");
+  showStatus(entry ? "Updating your article…" : capture.checked ? "Capturing and saving this page…" : youtubeVideoId(url) ? "Saving the video and its transcript…" : "Saving your article…", "loading");
   void send(entry
     ? { type: "update", id: entry.id, changes }
-    : { type: "save", url, changes, ...(capture.checked && tab?.id !== undefined ? { captureTabId: tab.id } : {}) })
+    : { type: "save", url, changes, ...(capture.checked && tab?.id !== undefined ? { captureTabId: tab.id } : {}), ...(tab?.id !== undefined && youtubeVideoId(url) ? { videoTabId: tab.id } : {}) })
     .then((result) => {
       if (!result.entry) throw new Error("Your instance did not return the saved article.");
       display(result.entry);

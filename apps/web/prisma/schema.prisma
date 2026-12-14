@@ -133,6 +133,9 @@ model Entry {
   originalName      String?
   /// The paragraph (a `articleParagraphs` index) listening reached last, on any device; it may move back.
   listenParagraph   Int?
+  /// Set for a YouTube video saved as its transcript: the video and its length in seconds, when known.
+  videoId           String?
+  videoSeconds      Int?
   listenedAt        DateTime?
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt

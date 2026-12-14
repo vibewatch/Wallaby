@@ -9,7 +9,7 @@ extension Error {
 
 extension Entry {
     var site: String { (domain ?? URL(string: url)?.host ?? "").replacingOccurrences(of: "www.", with: "") }
-    var readingLabel: String? { ModelsKt.readingTimeLabel(minutes: readingTime) }
+    var readingLabel: String? { lengthLabel }
 }
 
 extension KotlinIntRange {

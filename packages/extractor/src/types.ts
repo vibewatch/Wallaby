@@ -17,6 +17,22 @@ export interface Content {
   isNotParsed: boolean;
   /** Set when the origin refused or no longer had the page, so it was read from an archived copy. */
   archive?: ArchivedCopy;
+  /** Set for a YouTube video, saved as its transcript. */
+  video?: VideoInfo;
+}
+
+export interface VideoInfo {
+  id: string;
+  /** Its length, when YouTube gives it. */
+  seconds: number | null;
+  /** Whether the content holds the transcript, rather than only the description. */
+  transcript: boolean;
+}
+
+/** What the reader prefers, for choices a page offers, such as a video's caption language. */
+export interface ExtractionPreferences {
+  /** Language codes, most preferred first. */
+  languages?: string[];
 }
 
 export interface ArchivedCopy {

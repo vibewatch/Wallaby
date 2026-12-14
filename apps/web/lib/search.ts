@@ -201,6 +201,8 @@ type EntryPageArgs = {
 const libraryEntrySelect = {
   id: true,
   title: true,
+  videoId: true,
+  videoSeconds: true,
   url: true,
   originalPath: true,
   summary: true,

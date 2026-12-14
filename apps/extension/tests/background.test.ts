@@ -149,6 +149,31 @@ describe("extension capture and context-menu saving", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it("sends a YouTube video's player data and captions read in the reader's tab", async () => {
+    store.connection = configuration;
+    const captions = { languageCode: "en", body: '{"events":[{"tStartMs":0,"segs":[{"utf8":"</script> tides"}]}]}' };
+    mock.scripting.executeScript.mockResolvedValueOnce([{ result: { player: '{"videoDetails":{"videoId":"dQw4w9WgXcQ"}}', captions } }]);
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json(article, { status: 201 }));
+    const url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+    const result = await dispatch({ type: "save", url, changes: { title: "Tides", tags: [], archived: false, starred: false }, videoTabId: 7 });
+    expect(result).toMatchObject({ ok: true });
+    expect(mock.scripting.executeScript).toHaveBeenCalledWith(expect.objectContaining({ target: { tabId: 7 }, world: "MAIN", args: ["dQw4w9WgXcQ"] }));
+    const body = JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body));
+    expect(body.content).toContain('var ytInitialPlayerResponse = {"videoDetails":{"videoId":"dQw4w9WgXcQ"}};');
+    expect(body.content).toContain('id="wallaby-youtube-captions"');
+    expect(body.content, "the captions cannot close their script early").not.toContain("</script> tides");
+  });
+
+  it("saves a video by its address when its tab can't be read", async () => {
+    store.connection = configuration;
+    mock.scripting.executeScript.mockRejectedValueOnce(new Error("Cannot access contents of the page"));
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json(article, { status: 201 }));
+    const result = await dispatch({ type: "save", url: "https://youtu.be/dQw4w9WgXcQ", changes: { title: "Tides", tags: [], archived: false, starred: false }, videoTabId: 7 });
+    expect(result).toMatchObject({ ok: true });
+    expect(mock.scripting.executeScript, "youtu.be is a link, not the video's page").not.toHaveBeenCalled();
+    expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body)).content).toBeUndefined();
+  });
+
   it("installs page and link context menus", async () => {
     installed();
     await vi.waitFor(() => expect(mock.contextMenus.create).toHaveBeenCalledTimes(2));

@@ -410,6 +410,9 @@ form.dragging .pdf-upload-field, .pdf-upload-field:focus-within { color: var(--f
 .reader-pager .next { grid-column: 2; justify-content: flex-end; text-align: right; }
 .article-content > :first-child { margin-top: 0; }
 .article-content p { margin: 0 0 1.4em; }
+.article-content .transcript-time { margin: 0 0 .2em; font-family: var(--sans, system-ui); font-size: .78em; font-variant-numeric: tabular-nums; }
+.article-content .transcript-time a { text-decoration: none; }
+.article-content .video-link, .article-content .transcript-note { margin: 0 0 1.4em; font-family: var(--sans, system-ui); font-size: .9em; }
 .article-content h1, .article-content h2, .article-content h3 { margin: 1.7em 0 .7em; font-weight: 600; line-height: 1.2; }
 .article-content img, .article-content video, .article-content iframe { max-width: 100%; height: auto; }
 .article-content figure { margin: 2em 0; }

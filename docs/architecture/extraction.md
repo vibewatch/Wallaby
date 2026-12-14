@@ -49,6 +49,7 @@ Entry points:
    or no longer answers, read the Internet Archive's latest capture and say so
    in the reader. Set `WALLABY_ARCHIVE_FALLBACK=false` to never contact the
    archive.
+7. **YouTube videos** ([below](#youtube-videos)) are saved as their transcript.
 
 ## Site rules
 
@@ -201,6 +202,40 @@ The test suite covers:
 - the generic fallback for site rules that yield no article, and its limits (image-only results and `autodetect_on_failure: no`).
 
 Full equivalence with the upstream reference implementations requires porting their fixtures and running a differential corpus that compares semantic fields and sanitized DOM output. Until those contract rows and fixtures are complete, the engine is production-useful but does not claim byte-for-byte output equivalence with any other engine.
+
+## YouTube videos
+
+`packages/extractor/src/youtube.ts` handles watch, shorts, live, embed, and `youtu.be` links:
+
+- **Details and tracks** come from the watch page's `ytInitialPlayerResponse` (title, channel,
+  length, largest thumbnail, publish date, and caption tracks). The page is requested with
+  YouTube's consent cookies, so a consent page doesn't stand in for it. Nothing else is called,
+  and no API key is used.
+- **Track.** Captions people wrote in a language the caller prefers
+  (`fetchContent(url, …, { languages })`), else people's captions in the language spoken (that of
+  the speech-recognition track), else the speech-recognition track, else any written track. The
+  instance passes no preference; the browser companion uses the browser's languages.
+- **Captions** are fetched as `json3` (the XML `srv1` and `srv3` forms are read too), without
+  music and applause cues, and merged into paragraphs: a paragraph ends at the end of a sentence
+  once it has 400 characters or the speaker pauses for 1.5 s, at any pause of 4 s, and before 900
+  characters (speech recognition rarely punctuates).
+- **Markup.** Each paragraph is a `<p>` after `<div class="transcript-time">` holding a link to
+  `watch?v=…&t=…s`. The link is outside the paragraph, so listening doesn't read it and paragraph
+  indexes (highlights, citations, listening) count only the words. A note says when the transcript
+  is speech recognition.
+- **No transcript.** A video without tracks says it has no captions and keeps its description.
+  YouTube often answers servers with a bot check instead of the page (seen from cloud hosts); then
+  oEmbed gives the title, channel, and thumbnail, and the content says to save the video with the
+  browser companion. The companion reads the player data and the captions in the reader's tab and
+  sends them as the page, with the captions in
+  `<script type="application/json" id="wallaby-youtube-captions">`; the extractor reads them
+  instead of asking YouTube.
+- **Entries** keep `videoId` and `videoSeconds`; reloading never replaces a transcript with a copy
+  that has none.
+
+Limits: chapters, speaker names, and on-screen text aren't kept; a live stream has no transcript
+until YouTube publishes its captions; captions YouTube serves only to signed-in or
+proof-of-origin-checked players come back empty, and the content says so.
 
 ## PDF structure
 

@@ -39,6 +39,10 @@ browser instead of having your instance fetch it. Use it for articles you are
 signed in to read, or pages your instance can't reach. Your cookies are never
 sent, and only save content you are allowed to keep.
 
+On a YouTube video, **Save article** also reads the video's captions in your
+browser, in your browser's language when the video has them, and sends them, so
+Wallaby saves the transcript even when YouTube won't show it to your instance.
+
 To save without opening the popup, right-click a page or a link and choose
 **Save page to Wallaby** or **Save link to Wallaby**. The toolbar badge shows
 the result. Saving this way never overwrites an article you already saved.

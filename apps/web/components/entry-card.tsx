@@ -1,4 +1,4 @@
-import { Archive, Clock3, ExternalLink, Globe2, Star } from "lucide-react";
+import { Archive, Clock3, ExternalLink, Globe2, Play, Star } from "lucide-react";
 import Link from "next/link";
 
 import { ActionForm } from "@/components/action-form";
@@ -51,7 +51,9 @@ export function EntryCard({ entry, list = "", selectionFormId, highlight = null,
         ) : null}
         <div className="entry-card-footer">
           <div className="entry-facts">
-            <span><Clock3 size={14} /> {adjustedReadingTime(entry.readingTime, readingSpeed)} min</span>
+            {entry.videoId
+              ? <span aria-label={entry.videoSeconds ? `Video, ${videoLength(entry.videoSeconds)}` : "Video"}><Play size={14} /> {entry.videoSeconds ? videoLength(entry.videoSeconds) : "Video"}</span>
+              : <span><Clock3 size={14} /> {adjustedReadingTime(entry.readingTime, readingSpeed)} min</span>}
             {progressText ? <span className={isFinished(progress) ? "entry-progress-text finished" : "entry-progress-text"}>{progressText}</span> : null}
             {entry.language ? <span>{entry.language.split(/[-_]/)[0].toUpperCase()}</span> : null}
             {entry.tags.slice(0, 3).map((tag) => <Link key={tag.id} href={`/entries?tag=${tag.slug}`}>#{tag.label}</Link>)}
@@ -75,6 +77,14 @@ function relativeDate(date: Date): string {
   if (days === 1) return "Yesterday";
   if (days < 30) return `${days} days ago`;
   return new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: date.getFullYear() === new Date().getFullYear() ? undefined : "numeric" }).format(date);
+}
+
+/** A video's length as the player shows it: 4:05, or 1:02:09. */
+function videoLength(seconds: number): string {
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  const rest = String(seconds % 60).padStart(2, "0");
+  return hours ? `${hours}:${String(minutes).padStart(2, "0")}:${rest}` : `${minutes}:${rest}`;
 }
 
 function adjustedReadingTime(readingTime: number, readingSpeed: number): number {

@@ -4,9 +4,13 @@ import { ContentExtractor, type ContentExtractorOptions } from "./content-extrac
 import { HttpFetcher } from "./fetcher";
 import { evaluateLoginExpression } from "./login-expression";
 import { extractPdf } from "./pdf";
-import type { Content, ContentTypeAction, ExtractedContent, FetchRequestOptions, FetchResult, ExtractorLogger, ExtractorOptions, HeadersRecord, SiteCredential } from "./types";
+import type { Content, ContentTypeAction, ExtractedContent, ExtractionPreferences, FetchRequestOptions, FetchResult, ExtractorLogger, ExtractorOptions, HeadersRecord, SiteCredential } from "./types";
 import { SiteConfig } from "./types";
 import { normalizeUrl } from "./url";
+import { chooseTrack, oembedDetails, oembedUrl, parseCaptions, suppliedCaptions, trackJsonUrl, transcriptParagraphs, videoDetails, videoHtml, watchUrl, youtubeVideoId, type TranscriptParagraph } from "./youtube";
+
+/** Skips YouTube's cookie consent page, which would stand in for the video's. */
+const youtubeConsent = ["SOCS=CAI", "CONSENT=YES+1"];
 
 const defaultContentTypeActions: Record<string, ContentTypeAction> = {
   "application/zip": { action: "link", name: "ZIP" },
@@ -96,7 +100,7 @@ export class Extractor {
     this.imgNoReferrer = toggle;
   }
 
-  async fetchContent(input: string | URL, prefetchedContent?: string, credential?: SiteCredential): Promise<Content> {
+  async fetchContent(input: string | URL, prefetchedContent?: string, credential?: SiteCredential, preferences: ExtractionPreferences = {}): Promise<Content> {
     const requestedUrl = normalizeUrl(input);
     if (!this.isUrlAllowed(requestedUrl.toString())) {
       throw new Error(`Url "${requestedUrl.toString()}" is not allowed to be parsed.`);
@@ -104,6 +108,11 @@ export class Extractor {
     this.logger.debug("extractor.fetch.start", { host: requestedUrl.hostname, prefetched: prefetchedContent !== undefined, authenticated: Boolean(credential) });
     let siteConfig = this.configBuilder.buildFromUrl(requestedUrl);
     const prefetched = prefetchedContent ?? (this.prefetchedContent === null ? null : this.takePrefetchedContent());
+    const videoId = youtubeVideoId(requestedUrl);
+    if (videoId) {
+      const video = await this.fetchVideo(videoId, prefetched, preferences.languages ?? []);
+      if (video) return video;
+    }
     const cookies = new CookieJar();
     if (prefetched === null && credential) await this.login(requestedUrl, siteConfig, credential, cookies);
     let fetched = prefetched === null
@@ -377,6 +386,80 @@ export class Extractor {
       { method: "POST", body: body.toString() },
     );
     this.logger.info("extractor.login.complete", { host: url.hostname, status: response.status, cookieCount: cookies.getCookiesSync(loginUrl.toString()).length });
+  }
+
+  /**
+   * A YouTube video as its transcript, with timestamp links, or its description when there is no
+   * transcript. Null when the watch page has no player data for it (removed, private, or a consent
+   * page), so the page is read like any other.
+   */
+  private async fetchVideo(id: string, prefetched: string | null, languages: string[]): Promise<Content | null> {
+    const page = new URL(watchUrl(id));
+    const headers = { "accept-language": "en-US,en;q=0.8" };
+    let details = prefetched === null ? null : videoDetails(prefetched, id);
+    let fetched: FetchResult | null = null;
+    if (!details) {
+      try {
+        fetched = await this.fetcher.fetch(page, headers, { cookies: youtubeConsent });
+        details = fetched.status < 400 ? videoDetails(fetched.body, id) : null;
+      } catch (error) {
+        this.logger.warn("extractor.youtube.page.failed", { error: error instanceof Error ? error.message : String(error) });
+      }
+    }
+    // YouTube often hides watch pages from servers behind a bot check; oEmbed still names the video.
+    if (!details) {
+      try {
+        const oembed = await this.fetcher.fetch(oembedUrl(id), headers, {});
+        details = oembed.status < 400 ? oembedDetails(oembed.body, id) : null;
+      } catch (error) {
+        this.logger.info("extractor.youtube.oembed.failed", { error: error instanceof Error ? error.message : String(error) });
+      }
+    }
+    if (!details) {
+      this.logger.info("extractor.youtube.unreadable", { status: fetched?.status });
+      return null;
+    }
+    const supplied = prefetched === null ? null : suppliedCaptions(prefetched);
+    let track = supplied?.track ?? chooseTrack(details.tracks, languages);
+    let paragraphs: TranscriptParagraph[] = [];
+    if (supplied) {
+      try {
+        paragraphs = transcriptParagraphs(parseCaptions(supplied.body));
+      } catch {
+        this.logger.warn("extractor.youtube.captions.invalid", {});
+      }
+    }
+    const captions = !paragraphs.length && track?.baseUrl ? trackJsonUrl(track) : null;
+    // Only YouTube's own caption URLs are followed.
+    if (captions && /(^|\.)youtube\.com$/.test(captions.hostname)) {
+      if (supplied) track = chooseTrack(details.tracks, languages);
+      try {
+        const response = await this.fetcher.fetch(captions, headers, { cookies: youtubeConsent });
+        if (response.status < 400) paragraphs = transcriptParagraphs(parseCaptions(response.body));
+      } catch (error) {
+        this.logger.warn("extractor.youtube.captions.failed", { error: error instanceof Error ? error.message : String(error) });
+      }
+    }
+    this.logger.info("extractor.youtube.complete", { tracks: details.tracks.length, paragraphs: paragraphs.length, recognized: track?.kind === "asr" });
+    const summary = (paragraphs[0]?.text ?? details.description).replace(/\s+/g, " ").trim();
+    return {
+      title: details.title ?? "YouTube video",
+      html: videoHtml(details, paragraphs, track),
+      url: page.toString(),
+      summary: summary.length > 300 ? `${summary.slice(0, 297).trimEnd()}…` : summary,
+      language: paragraphs.length && track ? track.languageCode.split(/[-_]/)[0].toLowerCase() : null,
+      date: details.publishedAt,
+      authors: details.author ? [details.author] : [],
+      image: details.thumbnail,
+      isNativeAd: false,
+      nextPageUrl: null,
+      // The video was read, whatever the watch page answered.
+      status: 200,
+      headers: { "content-type": "text/html" },
+      mimeType: "text/html",
+      isNotParsed: false,
+      video: { id, seconds: details.seconds, transcript: paragraphs.length > 0 },
+    };
   }
 
   private mimeContent(

@@ -76,10 +76,14 @@ An entry:
   "snapshot": null,
   "shareUrl": null,
   "originalFile": null,
+  "video": null,
   "createdAt": "2026-01-03T09:00:00.000Z",
   "updatedAt": "2026-01-03T09:00:00.000Z"
 }
 ```
+
+`video` is set for a YouTube video saved as its transcript: `{ "id": "dQw4w9WgXcQ", "seconds": 754 }` (`seconds` is null when YouTube didn't say). Its `content` puts each paragraph after a `<div class="transcript-time">` link to its moment in the video, outside the paragraph, so the link is neither read aloud nor part of a paragraph's index.
+
 
 `listenParagraph` is the paragraph (an index into the speech paragraphs, from 0) that listening last reached on any device, and `listenedAt` when; both are `null` until the entry is listened to.
 

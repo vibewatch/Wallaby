@@ -6,7 +6,7 @@ export type Message =
   | { type: "connect"; baseUrl: string; token: string }
   | { type: "disconnect" }
   | { type: "lookup"; url: string }
-  | { type: "save"; url: string; changes: EntryChanges; captureTabId?: number }
+  | { type: "save"; url: string; changes: EntryChanges; captureTabId?: number; videoTabId?: number }
   | { type: "update"; id: string; changes: EntryChanges }
   | { type: "delete"; id: string }
   | { type: "open"; id?: string };

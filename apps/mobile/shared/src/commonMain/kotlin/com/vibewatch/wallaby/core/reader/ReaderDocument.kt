@@ -1,7 +1,6 @@
 package com.vibewatch.wallaby.core.reader
 
 import com.vibewatch.wallaby.core.api.Entry
-import com.vibewatch.wallaby.core.api.readingTimeLabel
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.ExperimentalTime
@@ -48,7 +47,7 @@ fun readerDocument(entry: Entry, dark: Boolean, style: ReaderStyle = ReaderStyle
     val meta = listOfNotNull(
         entry.authors.takeIf { it.isNotEmpty() }?.joinToString(", ")?.let { "By ${escape(it)}" },
         published(entry.publishedAt),
-        readingTimeLabel(entry.readingTime),
+        entry.lengthLabel,
     ).joinToString("<span class=\"dot\">·</span>")
     val hero = heroImage(entry)
     val tags = entry.tags.joinToString("") { "<span class=\"tag\">#${escape(it)}</span>" }
@@ -68,6 +67,9 @@ fun readerDocument(entry: Entry, dark: Boolean, style: ReaderStyle = ReaderStyle
           h1.title { margin: 0 0 14px; font: 700 ${style.fontSize + 12}px/1.18 Georgia, "Noto Serif", serif; letter-spacing: -.015em; }
           .meta { margin: 0; color: ${palette.muted}; font-size: 14px; line-height: 1.5; }
           .dot { margin: 0 .45em; opacity: .7; }
+          .transcript-time { margin: 0 0 .2em; font: 600 13px system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+          .transcript-time a { text-decoration: none; }
+          .video-link, .transcript-note { margin: 0 0 1.2em; font: 15px system-ui, sans-serif; }
           .tags { margin-top: 14px; display: flex; flex-wrap: wrap; gap: 6px; }
           .tag { padding: 3px 10px; border-radius: 99px; background: ${palette.chip}; color: ${palette.chipText}; font-size: 12px; font-weight: 600; }
           .hero { margin: 8px 0 26px; } .hero img { display: block; width: 100%; max-height: 300px; object-fit: cover; border-radius: 18px; }

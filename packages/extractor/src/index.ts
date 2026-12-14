@@ -7,12 +7,14 @@ export { DEFAULT_PDF_MAX_PAGES, extractPdf, PdfTooLongError, ScannedPdfError, ty
 export { ConfigBuilder, mergeSiteConfig, normalizeHost, parseSiteConfig } from "./site-config";
 export { absoluteUrl, assertPublicUrl, normalizeUrl } from "./url";
 export { normalizeXPath } from "./xpath";
+export { youtubeVideoId } from "./youtube";
 export { SiteConfig } from "./types";
 export type {
   ArchivedCopy,
   Content,
   ContentTypeAction,
   ExtractedContent,
+  ExtractionPreferences,
   Fetcher,
   FetchRequestOptions,
   FetchResult,
@@ -21,4 +23,5 @@ export type {
   HeadersRecord,
   MultiValueDirective,
   SiteCredential,
+  VideoInfo,
 } from "./types";

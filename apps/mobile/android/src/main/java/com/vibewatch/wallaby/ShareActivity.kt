@@ -65,7 +65,6 @@ import com.vibewatch.wallaby.ui.RemoteImage
 import com.vibewatch.wallaby.ui.SiteMonogram
 import com.vibewatch.wallaby.ui.WallabyTheme
 import com.vibewatch.wallaby.ui.previewAddress
-import com.vibewatch.wallaby.core.api.readingTimeLabel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.lifecycle.lifecycleScope
@@ -277,7 +276,7 @@ private fun Saved(entry: Entry, existing: Boolean, baseUrl: String) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         SiteMonogram(entry.domain, 14.dp)
                         Text(
-                            listOfNotNull(entry.domain?.removePrefix("www."), readingTimeLabel(entry.readingTime)).joinToString(" · "),
+                            listOfNotNull(entry.domain?.removePrefix("www."), entry.lengthLabel).joinToString(" · "),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,

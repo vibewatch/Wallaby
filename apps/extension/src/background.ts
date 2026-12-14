@@ -1,4 +1,5 @@
 import { articleUrl, connectionInput, hostPermission, readerUrl, WallabyClient, type Connection } from "./api";
+import { captureVideo, videoPage, youtubeVideoId } from "./youtube";
 import { api } from "./browser";
 import type { Message, Reply, Result } from "./messages";
 
@@ -81,6 +82,8 @@ async function handle(message: Message): Promise<Result> {
       }
       content = captured.result.content;
     }
+    const videoId = message.videoTabId !== undefined && content === undefined ? youtubeVideoId(message.url) : null;
+    if (videoId) content = await videoContent(message.videoTabId!, videoId);
     return { entry: await client.save(message.url, message.changes, content) };
   }
   if (message.type === "update") return { entry: await client.update(message.id, message.changes) };
@@ -90,6 +93,17 @@ async function handle(message: Message): Promise<Result> {
     return {};
   }
   throw new Error("Unknown extension action. Reload the extension and try again.");
+}
+
+/** A YouTube video's player data and captions, read in the reader's tab; nothing when they can't be. */
+async function videoContent(tabId: number, id: string): Promise<string | undefined> {
+  try {
+    const [captured] = await api.scripting.executeScript({ target: { tabId }, world: "MAIN", func: captureVideo, args: [id] });
+    return captured?.result ? videoPage(captured.result) : undefined;
+  } catch {
+    // The instance reads the video itself, and says so when YouTube hides the transcript from it.
+    return undefined;
+  }
 }
 
 function instanceAddress(value: unknown): string {
