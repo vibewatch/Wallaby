@@ -60,27 +60,27 @@ export function ListeningSettings({ initial, briefingIncluded }: { initial: List
 
   return (
     <form className="settings-form listening-settings" onSubmit={save}>
-      <label className="settings-toggle"><input type="checkbox" checked={autoArchive} onChange={(event) => setAutoArchive(event.target.checked)} /><span>Archive articles when I finish listening to them</span></label>
+      <label className="settings-toggle"><input type="checkbox" name="autoArchiveListened" checked={autoArchive} onChange={(event) => setAutoArchive(event.target.checked)} /><span>Archive articles when I finish listening to them</span></label>
       <fieldset>
         <legend>Daily briefing</legend>
         <p className="rule-help">Every morning, the articles you saved become a short two-host audio overview at the front of your listen queue. It costs the credits of an audio overview{briefingIncluded ? "" : " and comes with Wallaby Pro"}; days with nothing new are skipped for free.</p>
-        <label className="settings-toggle"><input type="checkbox" checked={briefing.enabled} onChange={(event) => change({ enabled: event.target.checked })} /><span>Make a daily briefing</span></label>
-        <label><span>Time</span><input type="time" value={briefing.time} onChange={(event) => change({ time: event.target.value })} aria-label="Briefing time" required /></label>
-        <label><span>Time zone</span><select value={briefing.timezone} onChange={(event) => change({ timezone: event.target.value })} aria-label="Briefing time zone">
+        <label className="settings-toggle"><input type="checkbox" name="briefingEnabled" checked={briefing.enabled} onChange={(event) => change({ enabled: event.target.checked })} /><span>Make a daily briefing</span></label>
+        <label><span>Time</span><input type="time" name="briefingTime" value={briefing.time} onChange={(event) => change({ time: event.target.value })} aria-label="Briefing time" required /></label>
+        <label><span>Time zone</span><select name="briefingTimezone" value={briefing.timezone} onChange={(event) => change({ timezone: event.target.value })} aria-label="Briefing time zone">
           {zones.map((zone) => <option key={zone} value={zone}>{zone}</option>)}
         </select></label>
-        <label><span>Articles</span><select value={briefing.source.kind} onChange={(event) => change({ source: { ...briefing.source, kind: event.target.value as BriefingSettings["source"]["kind"] } })} aria-label="Briefing articles">
+        <label><span>Articles</span><select name="briefingSource" value={briefing.source.kind} onChange={(event) => change({ source: { ...briefing.source, kind: event.target.value as BriefingSettings["source"]["kind"] } })} aria-label="Briefing articles">
           <option value="recent">Saved in the last day</option>
           <option value="unread">My newest unread</option>
           <option value="tag">Tagged</option>
         </select></label>
         {briefing.source.kind === "tag" ? (
-          <label><span>Tag</span><input value={briefing.source.tag ?? ""} onChange={(event) => change({ source: { ...briefing.source, tag: event.target.value } })} aria-label="Briefing tag" required /></label>
+          <label><span>Tag</span><input name="briefingTag" value={briefing.source.tag ?? ""} onChange={(event) => change({ source: { ...briefing.source, tag: event.target.value } })} aria-label="Briefing tag" required /></label>
         ) : null}
-        <label><span>At most</span><select value={briefing.source.limit ?? 10} onChange={(event) => change({ source: { ...briefing.source, limit: Number(event.target.value) } })} aria-label="Briefing article limit">
+        <label><span>At most</span><select name="briefingLimit" value={briefing.source.limit ?? 10} onChange={(event) => change({ source: { ...briefing.source, limit: Number(event.target.value) } })} aria-label="Briefing article limit">
           {[3, 5, 10].map((limit) => <option key={limit} value={limit}>{limit} articles</option>)}
         </select></label>
-        <label><span>Length</span><select value={briefing.length} onChange={(event) => change({ length: Number(event.target.value) as BriefingSettings["length"] })} aria-label="Briefing length">
+        <label><span>Length</span><select name="briefingLength" value={briefing.length} onChange={(event) => change({ length: Number(event.target.value) as BriefingSettings["length"] })} aria-label="Briefing length">
           {[5, 10, 15].map((minutes) => <option key={minutes} value={minutes}>{minutes} minutes</option>)}
         </select></label>
       </fieldset>
