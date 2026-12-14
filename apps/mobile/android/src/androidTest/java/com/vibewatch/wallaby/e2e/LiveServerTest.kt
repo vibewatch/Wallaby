@@ -141,6 +141,10 @@ class LiveServerTest {
         waitFor(hasContentDescription("Remembered"))
         compose.onNodeWithContentDescription("Remembered").performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithText("four centimetres", substring = true).fetchSemanticsNodes().isEmpty() }
+        // The answer reaches the instance: sent at once, or kept and sent with the next sync when the
+        // connection dropped.
+        val graph = InstrumentationRegistry.getInstrumentation().targetContext.wallaby.graph!!
+        compose.waitUntil(30_000) { runBlocking { graph.library.sync(); graph.api.review() }.reviewed >= 1 }
 
         // A highlight with a note, from the text view.
         compose.onNodeWithText("How tides work").performClick()

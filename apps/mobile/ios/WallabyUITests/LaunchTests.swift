@@ -8,7 +8,8 @@ final class LaunchTests: XCTestCase {
     /// A fresh install opens on the connect screen, ready for an address and the account, or a token.
     func testFreshInstallShowsConnect() {
         let app = XCUIApplication()
-        app.launchArguments = ["-WallabyUITestReset"]
+        // Not offering to save a link the simulator may have on its pasteboard (shared with the Mac).
+        app.launchArguments = ["-WallabyUITestReset", "-copied.offer", "NO"]
         app.launch()
         XCTAssertTrue(app.textFields["address"].waitForExistence(timeout: 90))
         XCTAssertTrue(app.textFields["username"].exists)

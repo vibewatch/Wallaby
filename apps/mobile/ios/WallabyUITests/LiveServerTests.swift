@@ -15,7 +15,8 @@ final class LiveServerTests: XCTestCase {
             throw XCTSkip("No test instance: set TEST_RUNNER_WALLABY_E2E_URL and TEST_RUNNER_WALLABY_E2E_TOKEN")
         }
         app = XCUIApplication()
-        app.launchArguments = ["-WallabyUITestReset"]
+        // Not offering to save a link the simulator may have on its pasteboard (shared with the Mac).
+        app.launchArguments = ["-WallabyUITestReset", "-copied.offer", "NO"]
         app.launch()
         let field = app.textFields["address"]
         XCTAssertTrue(field.waitForExistence(timeout: 90))
@@ -182,7 +183,10 @@ final class LiveServerTests: XCTestCase {
         wait(for: app.switches["auto-archive"], value: "1", timeout: 15)
 
         // The sites followed by RSS are listed from Settings; the test instance follows none.
-        app.buttons["Sites you follow"].tap()
+        // Below the other sections: scroll to it.
+        let sites = app.buttons["Sites you follow"]
+        for _ in 0..<6 where !sites.isHittable { app.swipeUp() }
+        sites.tap()
         XCTAssertTrue(app.staticTexts["No subscriptions yet"].waitForExistence(timeout: 30), "Subscriptions load from the instance")
         app.navigationBars.buttons.element(boundBy: 0).tap()
         app.navigationBars.buttons.element(boundBy: 0).tap()

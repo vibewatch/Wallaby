@@ -19,7 +19,8 @@ final class DocsScreenshots: XCTestCase {
         output = URL(fileURLWithPath: directory, isDirectory: true)
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
         app = XCUIApplication()
-        app.launchArguments = ["-WallabyUITestReset"]
+        // Not offering to save a link the simulator may have on its pasteboard (shared with the Mac).
+        app.launchArguments = ["-WallabyUITestReset", "-copied.offer", "NO"]
         app.launch()
         let field = app.textFields["address"]
         XCTAssertTrue(field.waitForExistence(timeout: 90))
