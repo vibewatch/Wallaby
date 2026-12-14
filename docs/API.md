@@ -139,6 +139,19 @@ An annotation is:
 
 Both exports use the reader's template from **Settings → Highlights export**: plain text with placeholders (`{{title}}`, `{{url}}`, `{{author}}`, `{{tags}}`, `{{saved}}`, `{{published}}`, `{{domain}}`, `{{wallaby_url}}`, `{{highlight_count}}`, and inside one `{{#highlights}}…{{/highlights}}` section `{{quote}}`, `{{note}}`, `{{color}}`, `{{created}}`, `{{link}}`). Substitution never runs code. Values are escaped for where they land: JSON-style quoted strings in the front matter, backslash-escaped Markdown (including Obsidian's `==`, `%%`, `#`, and `$`) in the body, and percent-encoded spaces and brackets in links. A multi-line note repeats its line's `>` and indentation, and a line whose placeholders are all empty is left out.
 
+## Preferences
+
+- `GET /api/preferences` returns the reader's app-facing preferences.
+- `PATCH /api/preferences` with any subset of them returns the same full object.
+
+| Field | Meaning |
+|---|---|
+| `usageMetrics` | `true` (the default) lets Wallaby record the reader's usage events for the instance's administrator. Setting it to `false` stops recording and deletes the events already recorded. See [Product metrics](METRICS.md). |
+
+## Usage events
+
+`POST /api/usage` `{ "events": [{ "kind": "listen_seconds", "entryId": "…", "value": 42 }] }` records up to 50 product events and returns `204`. Kinds: `listen_seconds` (`value` = seconds listened since the last report, at most 3,600; needs `entryId`), `listen_completed` (listening reached the end of the last paragraph; needs `entryId`), `opened` (an article was opened; needs `entryId`; repeats within 30 minutes count once), `saved` (counted once per article; the server already records saves made through the API), `studio_feature_used` (`feature` = a plan feature key; the server records the features it runs itself), and `briefing_opened`. Events about entries that are not the reader's are dropped, and nothing is recorded when the reader has turned `usageMetrics` off. Never send article content; the API accepts none. See [Product metrics](METRICS.md) for what is kept and for how long.
+
 ## Tags
 
 - `GET /api/tags` returns `[{ "id", "label", "slug", "entryCount" }]`.

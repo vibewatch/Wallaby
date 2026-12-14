@@ -1,7 +1,9 @@
 import Stripe from "stripe";
 
 import { db } from "@/lib/db";
+import { activeStatuses } from "@/lib/billing/entitlements";
 import { isPlanId, type PlanId } from "@/lib/billing/plans";
+import { recordUpgrade } from "@/lib/usage";
 
 type StripeConfig = { secretKey: string; webhookSecret: string; prices: Partial<Record<Exclude<PlanId, "free">, string>> };
 
@@ -110,7 +112,9 @@ export async function syncSubscription(subscription: SubscriptionSnapshot, price
     cancelAtPeriodEnd: subscription.cancel_at_period_end,
     ...period,
   };
+  const previous = await db.subscription.findUnique({ where: { userId: owner.id }, select: { plan: true, status: true } });
   await db.subscription.upsert({ where: { userId: owner.id }, create: { userId: owner.id, ...data }, update: data });
+  if (activeStatuses.has(data.status)) await recordUpgrade(owner.id, previous && activeStatuses.has(previous.status) ? previous.plan : "free", plan);
   return owner.id;
 }
 

@@ -10,6 +10,7 @@ import { entryOrderBy, parseEntrySort } from "@/lib/entry-sort";
 import { InvalidEntryUrlError, parseEntryUrl } from "@wallaby/shared";
 import { pageNumber, positiveInteger } from "@/lib/pagination";
 import { findEntryPage, resolveEntryQuery } from "@/lib/search";
+import { recordUsageEvent } from "@/lib/usage";
 
 /**
  * Lists entries with the library's own filters: `view`, `q`, `tag`, `sort`,
@@ -98,6 +99,7 @@ export async function POST(request: Request) {
   if (!result.created) {
     await mergeIntoExistingEntry(userId, result.entry.id, { tags: parseTags(parsed.data.tags), archived: parsed.data.archived, starred: parsed.data.starred, content: parsed.data.content });
   }
+  if (result.created) await recordUsageEvent(userId, "saved", { entryId: result.entry.id });
   const entry = await db.entry.findUniqueOrThrow({ where: { id: result.entry.id }, select: entryApiSelect });
   return Response.json(serializeEntry(entry), { status: result.created ? 201 : 200 });
 }

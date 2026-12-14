@@ -1,8 +1,9 @@
 import { db } from "@/lib/db";
 import { featureLabels, isPlanId, planFor, plans, type AiFeature, type Plan } from "@/lib/billing/plans";
+import { recordUpgrade, recordUsageEvent } from "@/lib/usage";
 
 /** Stripe statuses that keep a paid plan in force; `past_due` stays usable while Stripe retries the payment. */
-const activeStatuses = new Set(["active", "trialing", "past_due"]);
+export const activeStatuses = new Set(["active", "trialing", "past_due"]);
 
 export type PlanState = {
   plan: Plan;
@@ -65,6 +66,8 @@ export class AiAccessError extends Error {
 export async function assertEntitled(userId: string, feature: AiFeature, credits: number): Promise<PlanState> {
   const state = await planState(userId);
   if (!state.plan.features.includes(feature)) {
+    // A refused attempt still says which feature drew the reader to Studio.
+    await recordUsageEvent(userId, "studio_feature_used", { feature, value: 0 });
     throw new AiAccessError("plan", `${featureLabels[feature]} come with Wallaby ${planFor(feature).name}.`, feature);
   }
   if (state.creditsLeft < credits) {
@@ -76,6 +79,7 @@ export async function assertEntitled(userId: string, feature: AiFeature, credits
 /** Records a completed action against the reader's credits. Failed provider calls are never charged. */
 export async function chargeCredits(userId: string, feature: AiFeature, credits: number, tokens: { input?: number; output?: number } = {}): Promise<void> {
   await db.aiUsage.create({ data: { userId, feature, credits, inputTokens: tokens.input ?? 0, outputTokens: tokens.output ?? 0 } });
+  await recordUsageEvent(userId, "studio_feature_used", { feature });
 }
 
 /** An administrator's grant: the plan applies until changed, with calendar-month credits. A Stripe subscription is left to Stripe. */
@@ -90,4 +94,5 @@ export async function grantPlan(userId: string, planId: string): Promise<void> {
     create: { userId, plan: planId, status: "active", source: "admin" },
     update: { plan: planId, status: "active", source: "admin", stripeSubscriptionId: null, currentPeriodStart: null, currentPeriodEnd: null, cancelAtPeriodEnd: false },
   });
+  await recordUpgrade(userId, existing && activeStatuses.has(existing.status) ? existing.plan : "free", planId);
 }

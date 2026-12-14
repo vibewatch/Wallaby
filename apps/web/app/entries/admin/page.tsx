@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 
 import { createInstanceOriginRule, createManagedUser, deleteInstanceOriginRule, deleteManagedUser, resetManagedUserPassword, updateImageDownloadSettings, updateInstanceOriginRule, updateManagedUser } from "@/lib/actions";
 import { ActionForm } from "@/components/action-form";
+import { UsageCard } from "@/components/admin/usage-card";
 import { getImageDownloadConfiguration } from "@/lib/article-images";
 import { requireAdmin } from "@/lib/auth-user";
 import { onDeviceVoiceInstalled } from "@/lib/ai/availability";
@@ -11,16 +12,20 @@ import { describeTextProvider } from "@/lib/ai/llm";
 import { planIds, plans } from "@/lib/billing/plans";
 import { db } from "@/lib/db";
 import { setUserPlan } from "@/lib/studio-actions";
+import { aggregateUsage, usageReport } from "@/lib/usage-report";
 
 export const metadata: Metadata = { title: "Administration" };
 
 export default async function AdminPage() {
   const admin = await requireAdmin();
-  const [users, instanceRules, imageConfiguration, textProvider] = await Promise.all([
+  // Includes today: the totals are recomputed from the raw events first.
+  await aggregateUsage();
+  const [users, instanceRules, imageConfiguration, textProvider, usage] = await Promise.all([
     db.user.findMany({ include: { _count: { select: { entries: true, annotations: true, apiTokens: true } }, subscription: { select: { plan: true, source: true, status: true } } }, orderBy: { createdAt: "asc" } }),
     db.ignoreOriginInstanceRule.findMany({ orderBy: { createdAt: "asc" } }),
     getImageDownloadConfiguration(),
     describeTextProvider(),
+    usageReport(),
   ]);
   const images = imageSettings();
   const providerNames = { anthropic: "Anthropic", "azure-openai": "Azure OpenAI", openai: "OpenAI-compatible" } as const;
@@ -47,6 +52,7 @@ export default async function AdminPage() {
           <dt>Billing</dt><dd>{process.env.STRIPE_SECRET_KEY?.trim() ? "Stripe" : "Plans are assigned here"}</dd>
         </dl>
       </section>
+      <UsageCard report={usage} />
       <section className="portability-card">
         <div className="portability-title"><UserPlus size={20} /><div><h2>Create a user</h2><p>New accounts receive an isolated library and default preferences.</p></div></div>
         <form action={createManagedUser} className="admin-create-form">

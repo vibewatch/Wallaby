@@ -1,9 +1,11 @@
 import { db } from "@/lib/db";
+import { aggregateUsage, expiredUsageEvents } from "@/lib/usage-report";
 
 /**
  * Deletes rows that can no longer be used: expired sign-in, two-factor, reset,
- * and API credentials, stale throttle counters, and the per-item
- * payloads of imports that finished long ago. Job summaries are kept, so the
+ * and API credentials, stale throttle counters, the per-item payloads of
+ * imports that finished long ago, and usage events older than 90 days (added
+ * to the daily usage totals first). Job summaries are kept, so the
  * import history stays visible. Every rule only removes records that the app
  * already rejects, so pruning never changes behaviour; it only bounds growth.
  */
@@ -19,6 +21,7 @@ export async function pruneExpiredRecords({ now = new Date(), dryRun = false, im
   const expires = { expires: { lt: now } };
   const expiresAt = { expiresAt: { lt: now } };
   const throttles = { updatedAt: { lt: new Date(now.getTime() - throttleRetentionMs) }, OR: [{ blockedUntil: null }, { blockedUntil: { lt: now } }] };
+  const usageEvents = expiredUsageEvents(now);
   const importItems = { job: { status: { in: ["completed", "failed"] }, completedAt: { lt: new Date(now.getTime() - importRetentionDays * 24 * 60 * 60 * 1_000) } } };
   const rules: Record<string, Rule> = {
     sessions: { count: () => db.session.count({ where: expires }), remove: () => db.session.deleteMany({ where: expires }) },
@@ -31,7 +34,10 @@ export async function pruneExpiredRecords({ now = new Date(), dryRun = false, im
     passwordResetTokens: { count: () => db.passwordResetToken.count({ where: expiresAt }), remove: () => db.passwordResetToken.deleteMany({ where: expiresAt }) },
     authThrottles: { count: () => db.authThrottle.count({ where: throttles }), remove: () => db.authThrottle.deleteMany({ where: throttles }) },
     importItems: { count: () => db.importJobItem.count({ where: importItems }), remove: () => db.importJobItem.deleteMany({ where: importItems }) },
+    usageEvents: { count: () => db.usageEvent.count({ where: usageEvents }), remove: () => db.usageEvent.deleteMany({ where: usageEvents }) },
   };
+  // Totals first, so no event leaves before it has been counted.
+  if (!dryRun) await aggregateUsage({ now });
   const counts: PruneCounts = {};
   for (const [name, rule] of Object.entries(rules)) {
     counts[name] = dryRun ? await rule.count() : (await rule.remove()).count;
