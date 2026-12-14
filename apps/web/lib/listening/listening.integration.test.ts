@@ -232,6 +232,7 @@ describe("preferences", () => {
     expect(initial).toEqual({
       autoArchiveListened: false,
       briefing: { enabled: false, time: "07:00", timezone: "UTC", source: { kind: "recent" }, length: 10 },
+      review: { enabled: true, perDay: 5, inBriefing: false },
       translationLanguage: "zh-CN",
       usageMetrics: true,
     });

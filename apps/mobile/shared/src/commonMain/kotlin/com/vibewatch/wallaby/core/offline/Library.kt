@@ -2,6 +2,9 @@ package com.vibewatch.wallaby.core.offline
 
 import com.vibewatch.wallaby.core.speech.ModelDownload
 import com.vibewatch.wallaby.core.api.Annotation
+import com.vibewatch.wallaby.core.api.DailyReview
+import com.vibewatch.wallaby.core.api.ReviewItem
+import com.vibewatch.wallaby.core.api.ReviewResult
 import com.vibewatch.wallaby.core.api.AnnotationAnchor
 import com.vibewatch.wallaby.core.api.Entry
 import com.vibewatch.wallaby.core.api.EntryPage
@@ -120,6 +123,29 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
         val fresh = added.filter { label -> known.none { Tags.same(it.label, label) } }.map { LibraryTag(label = it) }
         if (fresh.isNotEmpty()) store.putTags(known + fresh)
         return update(entry, tags = labels)
+    }
+
+    // Highlight review
+
+    /** The day's highlight review; offline, the list last seen, less the ones answered since. */
+    @Throws(Exception::class)
+    suspend fun review(): DailyReview {
+        if (store.changes().any { it is Change.Review }) sync()
+        val review = try {
+            api.review().also(store::putReview)
+        } catch (error: WallabyException) {
+            if (!error.unreachable) throw error
+            store.review() ?: DailyReview(items = emptyList())
+        }
+        val answered = store.changes().filterIsInstance<Change.Review>().map { it.annotationId }.toSet()
+        return if (answered.isEmpty()) review else review.copy(items = review.items.filterNot { it.annotation.id in answered })
+    }
+
+    /** Answers one highlight of the day's review; offline, it leaves the list at once and is sent later. */
+    @Throws(Exception::class)
+    suspend fun answerReview(item: ReviewItem, result: ReviewResult) {
+        offlineOr(Change.Review(item.annotation.id, result.wire), offline = { }) { api.answerReview(item.annotation.id, result) }
+        store.review()?.let { kept -> store.putReview(kept.copy(reviewed = kept.reviewed + 1, items = kept.items.filterNot { it.annotation.id == item.annotation.id })) }
     }
 
     // Text and highlights
@@ -413,6 +439,7 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
             }
             is Change.EditAnnotation -> api.updateAnnotation(change.annotationId, change.text)
             is Change.DeleteAnnotation -> api.deleteAnnotation(change.annotationId)
+            is Change.Review -> api.answerReview(change.annotationId, ReviewResult.entries.firstOrNull { it.wire == change.result } ?: ReviewResult.Again)
         }
         return null
     }

@@ -57,6 +57,9 @@ Android uses the core's JVM build. iOS links it as the static framework
   the instance's id; one made and removed offline is never sent. If the
   instance refuses it (`quote_not_found`, because the article's text changed),
   it is dropped and the reader is told, with its words to copy.
+- The day's highlight review is kept as last seen. An answer given offline
+  leaves the list at once and is queued like any change; one the instance
+  refuses (the highlight was deleted) is dropped.
 - Stored data is sealed. Android encrypts it with an AES-GCM key held in the
   Keystore. iOS uses file protection until first unlock and excludes the files
   from backups.

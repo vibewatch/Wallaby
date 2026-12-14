@@ -9,6 +9,7 @@ import { z } from "zod";
 import { briefingSchema, readBriefing, writeBriefing } from "@/lib/briefing-settings";
 import { db } from "@/lib/db";
 import { normalizeLanguage, translationLanguage } from "@/lib/translation-language";
+import { readReview, reviewSettingsSchema, writeReview } from "@/lib/review";
 
 type Field<T, P> = {
   /** Validates the value a `PATCH` sends. */
@@ -28,6 +29,7 @@ const fields = {
   autoArchiveListened: column("autoArchiveListened", z.boolean()),
   // A partial change is merged into the current settings.
   briefing: field({ patch: briefingSchema.partial(), read: readBriefing, write: (value, current) => writeBriefing({ ...current, ...value }) }),
+  review: field({ patch: reviewSettingsSchema.partial(), read: readReview, write: (value, current) => writeReview({ ...current, ...value }) }),
   // Unset follows the interface language, so the stored value may be null while the read one never is.
   translationLanguage: field({
     patch: z.string().max(35).refine((value) => normalizeLanguage(value) !== null, { message: "Use a language tag such as zh-CN, es, or ja" }),

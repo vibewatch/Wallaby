@@ -182,6 +182,11 @@ model Annotation {
   /// Where the quote sits in the article's readable paragraphs: `[{ paragraph, start, end }]`, UTF-16 offsets.
   anchors   Json     @default("[]")
   color     String   @default("yellow")
+  /// Highlight review: when it is next due (a week after it was made when unset), the days
+  /// between reviews it is at, and when the reader last reviewed it.
+  reviewDueAt    DateTime?
+  reviewInterval Int       @default(0)
+  reviewedAt     DateTime?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -189,6 +194,7 @@ model Annotation {
 
   @@index([entryId])
   @@index([userId, updatedAt])
+  @@index([userId, reviewDueAt])
 }
 
 model UserPreference {
@@ -234,6 +240,10 @@ model UserPreference {
   briefingSource      Json?
   /// Minutes: 5, 10, or 15.
   briefingLength      Int     @default(10)
+  /// Highlight review: a few old highlights each day, and whether the briefing closes with them.
+  reviewEnabled       Boolean @default(true)
+  reviewPerDay        Int     @default(5)
+  reviewInBriefing    Boolean @default(false)
   user                User    @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 

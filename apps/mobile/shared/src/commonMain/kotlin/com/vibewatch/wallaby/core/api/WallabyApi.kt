@@ -202,6 +202,16 @@ class WallabyApi(private val connection: Connection, private val transport: Http
     @Throws(Exception::class)
     suspend fun latestBriefing(): Briefing? = get<LatestBriefing>("briefings/latest").briefing
 
+    // Highlight review
+
+    @Throws(Exception::class)
+    suspend fun review(): DailyReview = get("review")
+
+    @Throws(Exception::class)
+    suspend fun answerReview(annotationId: String, result: ReviewResult) {
+        send("POST", "review/${encode(annotationId)}", jsonBody(ReviewAnswer.serializer(), ReviewAnswer(result.wire)))
+    }
+
     // Studio
 
     @Throws(Exception::class)

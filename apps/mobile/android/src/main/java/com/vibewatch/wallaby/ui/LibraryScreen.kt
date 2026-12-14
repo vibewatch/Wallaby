@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.Dp
 import com.vibewatch.wallaby.app.AppGraph
 import androidx.compose.material3.Surface
 import com.vibewatch.wallaby.core.api.Briefing
+import com.vibewatch.wallaby.core.api.ReviewItem
 import com.vibewatch.wallaby.core.listen.Track
 import com.vibewatch.wallaby.playback.PlaybackConnection
 import android.content.Context
@@ -168,6 +169,8 @@ fun LibraryScreen(
     var briefing by remember { mutableStateOf<Briefing?>(null) }
     LaunchedEffect(graph) { briefing = runCatching { api.latestBriefing() }.getOrNull()?.takeIf { it.status == "ready" && it.artifactId != null } }
     val state by model.state.collectAsState()
+    var review by remember { mutableStateOf<List<ReviewItem>>(emptyList()) }
+    LaunchedEffect(graph, state.offline) { review = runCatching { library.review() }.getOrNull()?.items.orEmpty() }
     val context = LocalContext.current
     var searching by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
@@ -335,6 +338,25 @@ fun LibraryScreen(
                                 PlaybackConnection.ensure(context)
                                 graph.listen.play(Track.Overview(today.artifactId!!, "Today’s briefing"))
                             })
+                        }
+                    }
+                    if (review.isNotEmpty() && state.view == LibraryView.Unread && state.query.isEmpty() && state.tag == null && state.site == null) {
+                        item(key = "review") {
+                            ReviewCard(
+                                review,
+                                onOpen = { onOpenEntry(it.entry.id, it.paragraph) },
+                                onAnswer = { item, result ->
+                                    review = review - item
+                                    scope.launch {
+                                        try {
+                                            library.answerReview(item, result)
+                                        } catch (error: Exception) {
+                                            review = listOf(item) + review
+                                            snackbar.showSnackbar(error.message ?: "Your answer couldn’t be saved.")
+                                        }
+                                    }
+                                },
+                            )
                         }
                     }
                     if (state.query.isNotEmpty()) {

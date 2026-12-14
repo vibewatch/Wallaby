@@ -6,6 +6,7 @@ import { AddEntry } from "@/components/add-entry";
 import { ActionForm } from "@/components/action-form";
 import { EntryCard } from "@/components/entry-card";
 import { BriefingCard } from "@/components/listening/briefing-card";
+import { ReviewCard } from "@/components/review-card";
 import { TagInput } from "@/components/tag-input";
 import { SortSelect } from "@/components/sort-select";
 import { bulkUpdateEntries, saveLibraryLayout } from "@/lib/actions";
@@ -20,6 +21,7 @@ import { entryOrderBy, parseEntrySort } from "@/lib/entry-sort";
 import { pageNumber } from "@/lib/pagination";
 import { parseLibraryLayout } from "@/lib/preferences";
 import { PROGRESS_FINISHED, PROGRESS_STARTED, progressPercent } from "@/lib/reading-progress";
+import { dailyReview } from "@/lib/review";
 import { findEntryPage, resolveEntryQuery, tokenizeSearch } from "@/lib/search";
 
 export const metadata: Metadata = { title: "Library" };
@@ -62,7 +64,7 @@ export default async function EntriesPage({ searchParams }: { searchParams: Sear
   const layout = parseLibraryLayout(preference?.libraryLayout);
 
   const home = view === "unread" && !isFiltered && page === 1;
-  const [{ entries, total }, selectedTag, languageRows, tagLabels, resumeEntry, briefing] = await Promise.all([
+  const [{ entries, total }, selectedTag, languageRows, tagLabels, resumeEntry, briefing, review] = await Promise.all([
     findEntryPage({ where, ranked: sort === "relevance" ? ranked : null, orderBy: entryOrderBy(sort), page, pageSize, includeContent: Boolean(query) }),
     tag ? db.tag.findFirst({ where: { userId: user.id, slug: tag } }) : null,
     db.entry.findMany({ where: { userId: user.id, language: { not: null } }, distinct: ["language"], select: { language: true }, orderBy: { language: "asc" } }),
@@ -73,6 +75,7 @@ export default async function EntriesPage({ searchParams }: { searchParams: Sear
       select: { id: true, title: true, domainName: true, readingProgress: true },
     }) : null,
     home ? latestBriefing(user.id) : null,
+    home ? dailyReview(user.id) : null,
   ]);
   // Only today's briefing, in the reader's own time zone, belongs at the top.
   const todaysBriefing = briefing && preference && briefing.date === localDateTime(new Date(), readBriefing(preference).timezone).date ? briefing : null;
@@ -104,6 +107,7 @@ export default async function EntriesPage({ searchParams }: { searchParams: Sear
         <AddEntry tagSuggestions={tagLabels} />
       </header>
       {todaysBriefing ? <BriefingCard briefing={todaysBriefing} /> : null}
+      {review?.items.length ? <ReviewCard items={review.items} /> : null}
       {resumeEntry ? <Link className="continue-reading" href={entryHref(resumeEntry.id, list)}>
         {/* Named by its text: "Continue reading <title> <site> · N% read". */}
         <span className="continue-icon" aria-hidden="true"><BookOpenText size={25} strokeWidth={1.5} /></span>

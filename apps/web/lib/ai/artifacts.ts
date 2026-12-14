@@ -6,7 +6,7 @@ import { AiProviderError, AiRefusalError, generateStructured, type Usage } from 
 import { generateImage, imageSettings, ImageError } from "@/lib/ai/images";
 import { aiMediaPath, removeAiMedia, writeAiMedia } from "@/lib/ai/media";
 import {
-  IllustrationSchema, illustrationInstruction, PodcastSchema, podcastInstruction, studioDocuments, studioKinds, studioSystemPrompt,
+  type BriefingHighlight, IllustrationSchema, illustrationInstruction, PodcastSchema, podcastInstruction, studioDocuments, studioKinds, studioSystemPrompt,
   SummarySchema, summaryInstruction, type StudioKind,
 } from "@/lib/ai/prompts";
 import { formatSources, loadSources, SourceNotFoundError, SourcesTooLongError } from "@/lib/ai/sources";
@@ -68,7 +68,7 @@ async function requestedLanguage(userId: string, language: string | undefined): 
  * exists is reused unless the reader asks for a new one. A translation is one per article and
  * language, and costs by the article's length.
  */
-export async function requestArtifact(userId: string, kind: ArtifactKind, target: Target, options: { regenerate?: boolean; language?: string; minutes?: number } = {}): Promise<AiArtifact> {
+export async function requestArtifact(userId: string, kind: ArtifactKind, target: Target, options: { regenerate?: boolean; language?: string; minutes?: number; highlights?: BriefingHighlight[] } = {}): Promise<AiArtifact> {
   const entryId = target.entryId || null;
   const notebookId = target.notebookId || null;
   if (Boolean(entryId) === Boolean(notebookId)) throw new ArtifactRequestError("Choose an article or a notebook");
@@ -90,7 +90,8 @@ export async function requestArtifact(userId: string, kind: ArtifactKind, target
   const credits = kind === "translation" ? translationCredits(sources[0].paragraphs.reduce((total, paragraph) => total + paragraph.length, 0)) : featureCredits[feature];
   await assertEntitled(userId, feature, credits);
   const minutes = kind === "audio_overview" ? options.minutes : undefined;
-  return db.aiArtifact.create({ data: { ...where, credits, ...(minutes ? { options: { minutes } } : {}) } });
+  const highlights = kind === "audio_overview" && options.highlights?.length ? options.highlights : undefined;
+  return db.aiArtifact.create({ data: { ...where, credits, ...(minutes || highlights ? { options: { ...(minutes ? { minutes } : {}), ...(highlights ? { highlights } : {}) } } : {}) } });
 }
 
 type Generated = { title?: string; content?: Prisma.InputJsonValue; media?: { data: Buffer; extension: "webp"; type: string }; usage?: Usage };
@@ -117,7 +118,7 @@ async function generate(artifact: AiArtifact): Promise<Generated> {
   }
   if (kind === "audio_overview") {
     // The server writes the two-host script; the reader's browser performs it with the on-device voice.
-    const { value, usage } = await generateStructured({ schema: PodcastSchema, name: "podcast", system: studioSystemPrompt, sources: formatted, instruction: podcastInstruction(sources.reduce((total, source) => total + source.paragraphs.join(" ").length, 0), requestedMinutes(artifact.options)), effort: "medium" });
+    const { value, usage } = await generateStructured({ schema: PodcastSchema, name: "podcast", system: studioSystemPrompt, sources: formatted, instruction: podcastInstruction(sources.reduce((total, source) => total + source.paragraphs.join(" ").length, 0), requestedMinutes(artifact.options), requestedHighlights(artifact.options)), effort: "medium" });
     return { title: value.title, content: { segments: value.segments }, usage };
   }
   if (kind === "illustration") {
@@ -128,6 +129,14 @@ async function generate(artifact: AiArtifact): Promise<Generated> {
     return { title: `Illustration for ${title}`, content: { alt: value.alt, prompt: value.prompt, width: picture.width, height: picture.height }, media: { data: picture.image, extension: "webp", type: "image/webp" }, usage };
   }
   throw new ArtifactRequestError("Unknown kind");
+}
+
+/** Old highlights a daily briefing closes with, when the reader asked for them. */
+function requestedHighlights(options: Prisma.JsonValue): BriefingHighlight[] {
+  const highlights = (options as { highlights?: unknown } | null)?.highlights;
+  return Array.isArray(highlights)
+    ? highlights.filter((item): item is BriefingHighlight => typeof item?.quote === "string" && typeof item?.title === "string").slice(0, 2)
+    : [];
 }
 
 /** The length an audio overview was asked to have, when it was (a daily briefing's, say). */

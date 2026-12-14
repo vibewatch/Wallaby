@@ -192,6 +192,7 @@ Deleting an entry or an audio overview removes its queue items. When a queued ar
 | `usageMetrics` | `true` (the default) lets Wallaby record the reader's usage events for the instance's administrator. Setting it to `false` stops recording and deletes the events already recorded. See [Product metrics](../operations/metrics.md). |
 | `translationLanguage` | The language for parallel translations, a BCP 47 tag (`400` otherwise). Until the reader sets it, it follows their interface language, or `zh-CN` when that is English. |
 | `briefing` | The [daily briefing](#daily-briefing): `time` is `HH:MM` (24-hour) in the IANA `timezone`; `source.kind` is `recent` (saved in the last day), `unread` (newest unread), or `tag` (with `tag`); `source.limit` is 1–10; `length` is 5, 10, or 15 minutes. |
+| `review` | [Highlight review](#highlight-review): `{ "enabled": true, "perDay": 5, "inBriefing": false }`. `perDay` is 1–10; with `inBriefing`, the daily briefing closes with one or two of the day's highlights at no extra charge. A partial one is merged. |
 
 ## Daily briefing
 
@@ -204,6 +205,20 @@ Each morning at the reader's `briefing.time`, the worker turns new articles (at 
 ```
 
 `status` is `queued`, `running`, `ready`, `failed`, or `skipped`; `reason` explains a skipped or failed one (`no_new_articles`, `credits`, `plan`, `unavailable`, or a message). `minutes` is the requested length until the script exists, then its spoken length.
+
+## Highlight review
+
+A few old highlights come back each day. A highlight is first due a week after it was made. Answering `remembered` moves it up the intervals 1, 3, 7, 21, and 60 days (a first `remembered` waits 3); `again` brings it back in a day. The day's list holds the highlights due now, the longest due first, up to `review.perDay` less those already answered that day (in the briefing's time zone). Highlights without words (notes only) are left out.
+
+`GET /api/review`:
+
+```json
+{ "enabled": true, "perDay": 5, "reviewed": 1, "items": [{ "annotation": { "id": "…", "quote": "…", "text": "", "anchors": [{ "paragraph": 4, "start": 0, "end": 52 }], "reviewInterval": 0, "reviewDueAt": "…" }, "entry": { "id": "…", "title": "…", "url": "…", "domain": "example.com" }, "paragraph": 4 }] }
+```
+
+`paragraph` is the readable paragraph the highlight starts in, to open the article there (null when it couldn't be placed). With review turned off, `enabled` is false and `items` empty.
+
+`POST /api/review/:annotationId` with `{ "result": "remembered" | "again" }` returns `{ "id", "reviewInterval", "reviewDueAt" }`; `404` for a highlight that isn't the reader's.
 
 ## Annotations
 

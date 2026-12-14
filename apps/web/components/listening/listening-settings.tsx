@@ -5,8 +5,9 @@ import { useEffect, useState } from "react";
 
 import { useToast } from "@/components/toast";
 import type { BriefingSettings } from "@/lib/briefing-settings";
+import type { ReviewSettings } from "@/lib/review";
 
-type ListeningPreferences = { autoArchiveListened: boolean; briefing: BriefingSettings };
+type ListeningPreferences = { autoArchiveListened: boolean; briefing: BriefingSettings; review: ReviewSettings };
 
 function timeZones(current: string): string[] {
   const all = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [];
@@ -14,7 +15,7 @@ function timeZones(current: string): string[] {
 }
 
 /**
- * Listening preferences and the daily briefing, saved through `PATCH /api/preferences` so the
+ * Listening preferences, the daily briefing, and highlight review, saved through `PATCH /api/preferences` so the
  * apps and the web share them.
  */
 export function ListeningSettings({ initial, briefingIncluded }: { initial: ListeningPreferences; briefingIncluded: boolean }) {
@@ -22,6 +23,7 @@ export function ListeningSettings({ initial, briefingIncluded }: { initial: List
   const router = useRouter();
   const [autoArchive, setAutoArchive] = useState(initial.autoArchiveListened);
   const [briefing, setBriefing] = useState(initial.briefing);
+  const [review, setReview] = useState(initial.review);
   const [saving, setSaving] = useState(false);
   const [zones, setZones] = useState<string[]>([initial.briefing.timezone]);
 
@@ -44,7 +46,7 @@ export function ListeningSettings({ initial, briefingIncluded }: { initial: List
       const response = await fetch("/api/preferences", {
         method: "PATCH",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ autoArchiveListened: autoArchive, briefing: { ...briefing, source } }),
+        body: JSON.stringify({ autoArchiveListened: autoArchive, briefing: { ...briefing, source }, review }),
       });
       if (!response.ok) {
         const failure = await response.json().catch(() => null) as { error?: { details?: { message: string }[] } } | null;
@@ -83,6 +85,15 @@ export function ListeningSettings({ initial, briefingIncluded }: { initial: List
         <label><span>Length</span><select name="briefingLength" value={briefing.length} onChange={(event) => change({ length: Number(event.target.value) as BriefingSettings["length"] })} aria-label="Briefing length">
           {[5, 10, 15].map((minutes) => <option key={minutes} value={minutes}>{minutes} minutes</option>)}
         </select></label>
+      </fieldset>
+      <fieldset id="review">
+        <legend>Highlight review</legend>
+        <p className="rule-help">A few of your highlights come back each day at the top of your library, a week after you make them. Ones you remember come back less often (after 3, 7, 21, then 60 days); the ones to see again, tomorrow.</p>
+        <label className="settings-toggle"><input type="checkbox" name="reviewEnabled" checked={review.enabled} onChange={(event) => setReview({ ...review, enabled: event.target.checked })} /><span>Show today&apos;s review</span></label>
+        <label><span>Each day</span><select name="reviewPerDay" value={review.perDay} onChange={(event) => setReview({ ...review, perDay: Number(event.target.value) })} aria-label="Highlights to review each day">
+          {[3, 5, 10].map((count) => <option key={count} value={count}>{count} highlights</option>)}
+        </select></label>
+        <label className="settings-toggle"><input type="checkbox" name="reviewInBriefing" checked={review.inBriefing} onChange={(event) => setReview({ ...review, inBriefing: event.target.checked })} /><span>Close the daily briefing with one or two of them, at no extra cost</span></label>
       </fieldset>
       <button className="primary-button" disabled={saving}>Save listening settings</button>
     </form>

@@ -108,7 +108,7 @@ export default async function SettingsPage() {
         </div>
       </section>
       <section className="settings-section" id="listening">
-        <div className="settings-label"><Headphones size={18} /><div><h2>Listening</h2><p>The listen queue and your daily briefing.</p></div></div>
+        <div className="settings-label"><Headphones size={18} /><div><h2>Listening</h2><p>The listen queue, your daily briefing, and highlight review.</p></div></div>
         <ListeningSettings initial={readPreferences(preference)} briefingIncluded={plan.plan.features.includes("briefing")} />
       </section>
       <section className="settings-section">

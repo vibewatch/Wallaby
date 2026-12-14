@@ -4,6 +4,7 @@ import com.vibewatch.wallaby.core.api.AnnotationAnchor
 import com.vibewatch.wallaby.core.api.Connection
 import com.vibewatch.wallaby.core.api.HttpResponse
 import com.vibewatch.wallaby.core.api.LibraryView
+import com.vibewatch.wallaby.core.api.ReviewResult
 import com.vibewatch.wallaby.core.api.WallabyApi
 import com.vibewatch.wallaby.core.reader.ArticleText
 import kotlinx.coroutines.test.runTest
@@ -39,6 +40,9 @@ class LibraryTest {
         class Note(val id: String, val entryId: String, val quote: String, var text: String?)
         val notes = mutableListOf<Note>()
         var noteIds = 0
+        /** Highlights due for review, and the answers the instance got. */
+        val due = mutableListOf<Note>()
+        val answers = mutableListOf<Pair<String, String>>()
 
         fun noteJson(n: Note): String {
             val paragraph = paragraphs.getValue(n.entryId).indexOfFirst { n.quote in it }
@@ -90,6 +94,13 @@ class LibraryTest {
                         "DELETE" -> { articles.remove(article.id); HttpResponse(204, "") }
                         else -> HttpResponse(405, "")
                     }
+                }
+                path == "review" && method == "GET" -> HttpResponse(200, """{"enabled":true,"perDay":5,"reviewed":${answers.size},"items":[${due.joinToString(",") { """{"annotation":${noteJson(it)},"entry":{"id":"${it.entryId}","title":"Title ${it.entryId}","domain":"example.com"},"paragraph":1}""" }}]}""")
+                parts.size == 2 && parts[0] == "review" && method == "POST" -> {
+                    val note = due.firstOrNull { it.id == parts[1] } ?: return@WallabyApi HttpResponse(404, """{"error":{"code":"not_found","message":"Annotation not found"}}""")
+                    due.remove(note)
+                    answers += note.id to payload.getValue("result").jsonPrimitive.content
+                    HttpResponse(200, """{"id":"${note.id}","reviewInterval":3,"reviewDueAt":"2026-12-17T08:00:00.000Z"}""")
                 }
                 path == "tags" -> {
                     val counts = articles.values.flatMap { it.tags }.groupingBy { it.lowercase() }.eachCount()
@@ -379,6 +390,34 @@ class LibraryTest {
         server.online = true
         assertTrue(library.sync())
         assertEquals(listOf("News", "Science", "travel"), server.articles.getValue("e3").tags)
+    }
+
+    @Test fun answersTheDaysReviewOfflineAndSendsTheAnswersLater() = runTest {
+        val server = Server()
+        server.due += listOf(Server.Note("n1", "e1", "Second paragraph of e1.", null), Server.Note("n2", "e2", "Second paragraph of e2.", "Worth it"))
+        server.due += Server.Note("gone", "e3", "Second paragraph of e3.", null)
+        val library = Library(server.api, store())
+        val review = library.review()
+        assertEquals(listOf("n1", "n2", "gone"), review.items.map { it.annotation.id })
+        assertEquals(1, review.items[1].paragraph)
+        assertEquals("Worth it", review.items[1].annotation.note)
+
+        server.online = false
+        library.answerReview(review.items[0], ReviewResult.Remembered)
+        // Deleted on the web meanwhile: the instance will refuse it, and the rest still go through.
+        server.due.removeAll { it.id == "gone" }
+        library.answerReview(review.items[2], ReviewResult.Again)
+        val offline = library.review()
+        assertEquals(listOf("n2"), offline.items.map { it.annotation.id }, "answered highlights leave the list at once")
+        assertEquals(2, offline.reviewed)
+
+        server.online = true
+        assertEquals(listOf("n2"), library.review().items.map { it.annotation.id })
+        assertEquals(listOf("n1" to "remembered"), server.answers)
+        library.answerReview(library.review().items.single(), ReviewResult.Again)
+        assertEquals(listOf("n1" to "remembered", "n2" to "again"), server.answers)
+        assertTrue(library.review().items.isEmpty())
+        assertTrue(library.sync())
     }
 
     @Test fun keepsTheArticleTextWhenAChangeComesBackWithoutIt() = runTest {

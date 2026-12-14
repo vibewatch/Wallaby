@@ -27,7 +27,7 @@ struct SettingsScreen: View {
             }
             if let preferences {
                 Section("Listening") {
-                    Toggle(isOn: Binding(get: { preferences.autoArchiveListened }, set: { save(PreferenceChanges(autoArchiveListened: KotlinBoolean(bool: $0), briefing: nil, usageMetrics: nil, translationLanguage: nil)) })) {
+                    Toggle(isOn: Binding(get: { preferences.autoArchiveListened }, set: { save(PreferenceChanges(autoArchiveListened: KotlinBoolean(bool: $0), briefing: nil, review: nil, usageMetrics: nil, translationLanguage: nil)) })) {
                         VStack(alignment: .leading) {
                             Text("Archive articles when finished")
                             Text("After the voice reads an article to the end.").font(.caption).foregroundStyle(.secondary)
@@ -36,6 +36,7 @@ struct SettingsScreen: View {
                     .accessibilityIdentifier("auto-archive")
                 }
                 briefingSection(preferences.briefing)
+                reviewSection(preferences.review)
                 Section {
                     NavigationLink(value: Route.feeds) { Text("Sites you follow") }
                 } header: {
@@ -44,12 +45,12 @@ struct SettingsScreen: View {
                     Text("RSS and Atom feeds whose new posts arrive in your library. Follow a site from the share menu.")
                 }
                 Section("Studio") {
-                    Picker("Translate into", selection: Binding(get: { preferences.translationLanguage }, set: { save(PreferenceChanges(autoArchiveListened: nil, briefing: nil, usageMetrics: nil, translationLanguage: $0)) })) {
+                    Picker("Translate into", selection: Binding(get: { preferences.translationLanguage }, set: { save(PreferenceChanges(autoArchiveListened: nil, briefing: nil, review: nil, usageMetrics: nil, translationLanguage: $0)) })) {
                         ForEach(languages, id: \.0) { code, name in Text(name).tag(code) }
                     }
                 }
                 Section("Privacy") {
-                    Toggle(isOn: Binding(get: { preferences.usageMetrics }, set: { save(PreferenceChanges(autoArchiveListened: nil, briefing: nil, usageMetrics: KotlinBoolean(bool: $0), translationLanguage: nil)) })) {
+                    Toggle(isOn: Binding(get: { preferences.usageMetrics }, set: { save(PreferenceChanges(autoArchiveListened: nil, briefing: nil, review: nil, usageMetrics: KotlinBoolean(bool: $0), translationLanguage: nil)) })) {
                         VStack(alignment: .leading) {
                             Text("Share usage counts with my instance")
                             Text("Minutes listened and features used, never article text. Only your instance’s administrator sees totals.").font(.caption).foregroundStyle(.secondary)
@@ -118,6 +119,27 @@ struct SettingsScreen: View {
         } header: { Text("Daily briefing") }
     }
 
+    private func reviewSection(_ review: ReviewSettings) -> some View {
+        Section {
+            Toggle("Today’s review", isOn: Binding(get: { review.enabled }, set: { saveReview(ReviewSettings(enabled: $0, perDay: review.perDay, inBriefing: review.inBriefing)) }))
+                .accessibilityIdentifier("review-enabled")
+            if review.enabled {
+                Picker("Each day", selection: Binding(get: { review.perDay }, set: { saveReview(ReviewSettings(enabled: review.enabled, perDay: $0, inBriefing: review.inBriefing)) })) {
+                    ForEach([Int32(3), 5, 10], id: \.self) { Text("\($0) highlights").tag($0) }
+                }
+                Toggle("In the briefing", isOn: Binding(get: { review.inBriefing }, set: { saveReview(ReviewSettings(enabled: review.enabled, perDay: review.perDay, inBriefing: $0)) }))
+            }
+        } header: {
+            Text("Highlight review")
+        } footer: {
+            Text("A few of your highlights come back each day at the top of the library, a week after you make them. In the briefing, one or two of them close it, at no extra cost.")
+        }
+    }
+
+    private func saveReview(_ review: ReviewSettings) {
+        save(PreferenceChanges(autoArchiveListened: nil, briefing: nil, review: review, usageMetrics: nil, translationLanguage: nil))
+    }
+
     private var offlineSection: some View {
         Section {
             Toggle(isOn: $offlineEnabled) {
@@ -162,7 +184,7 @@ struct SettingsScreen: View {
             source: source,
             length: length.map { Int32($0) } ?? briefing.length
         )
-        save(PreferenceChanges(autoArchiveListened: nil, briefing: changed, usageMetrics: nil, translationLanguage: nil))
+        save(PreferenceChanges(autoArchiveListened: nil, briefing: changed, review: nil, usageMetrics: nil, translationLanguage: nil))
         if enabled == true && app.settings.briefingNotifications { BackgroundRefresh.requestNotifications() }
     }
 

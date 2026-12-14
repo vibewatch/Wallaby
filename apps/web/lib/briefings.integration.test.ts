@@ -111,6 +111,33 @@ beforeEach(async () => {
   await db.userPreference.updateMany({ data: { briefingEnabled: false } });
 });
 
+describe("highlights in the briefing", () => {
+  it("closes with an old highlight only when the reader asked for it, at no extra charge", async () => {
+    for (const inBriefing of [false, true]) {
+      const userId = await newUser("pro", { reviewInBriefing: inBriefing });
+      await newEntry(userId);
+      const old = await newEntry(userId, { title: "Notes on tides", createdAt: new Date("2026-10-01T00:00:00Z") });
+      await db.annotation.create({ data: { userId, entryId: old, quote: "The moon pulls the sea.", text: "", ranges: [], createdAt: new Date("2026-10-02T00:00:00Z") } });
+      replies.push(script);
+      requests.length = 0;
+      const [briefing] = await briefings.runDueBriefings(shanghaiMorning);
+      expect(briefing).toMatchObject({ status: "ready" });
+      const prompt = JSON.stringify(requests[0]);
+      const artifact = await db.aiArtifact.findUniqueOrThrow({ where: { id: briefing!.artifactId! } });
+      if (inBriefing) {
+        expect(prompt).toContain('from your highlights');
+        expect(prompt).toContain('<highlight article=\\"Notes on tides\\">The moon pulls the sea.</highlight>');
+        expect(artifact.options).toMatchObject({ minutes: 5, highlights: [{ quote: "The moon pulls the sea.", title: "Notes on tides" }] });
+      } else {
+        expect(prompt).not.toContain("from your highlights");
+        expect(artifact.options).toEqual({ minutes: 5 });
+      }
+      expect(await credits(userId)).toBe(20);
+      await db.userPreference.update({ where: { userId }, data: { briefingEnabled: false } });
+    }
+  });
+});
+
 describe("scheduling", () => {
   it("finds the reader's local morning", () => {
     const morning = { enabled: true, time: "06:30", timezone: "Asia/Shanghai" };

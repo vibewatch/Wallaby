@@ -60,11 +60,16 @@ data class BriefingSettings(
     val length: Int = 10,
 )
 
+/** Highlight review: a few old highlights each day, and whether the briefing closes with them. */
+@Serializable
+data class ReviewSettings(val enabled: Boolean = true, val perDay: Int = 5, val inBriefing: Boolean = false)
+
 /** The reader's settings that the apps show; the same ones as on the web's Settings page. */
 @Serializable
 data class Preferences(
     val autoArchiveListened: Boolean = false,
     val briefing: BriefingSettings = BriefingSettings(),
+    val review: ReviewSettings = ReviewSettings(),
     val usageMetrics: Boolean = true,
     val translationLanguage: String = "zh-CN",
 )
@@ -73,9 +78,27 @@ data class Preferences(
 data class PreferenceChanges(
     val autoArchiveListened: Boolean? = null,
     val briefing: BriefingSettings? = null,
+    val review: ReviewSettings? = null,
     val usageMetrics: Boolean? = null,
     val translationLanguage: String? = null,
 )
+
+@Serializable
+data class ReviewEntry(val id: String, val title: String = "", val url: String = "", val domain: String? = null)
+
+/** An old highlight due for review, with its article and the paragraph to open it at. */
+@Serializable
+data class ReviewItem(val annotation: Annotation, val entry: ReviewEntry, val paragraph: Int? = null)
+
+/** The day's highlight review: [items] are due now, up to [perDay] less the [reviewed] ones. */
+@Serializable
+data class DailyReview(val enabled: Boolean = true, val perDay: Int = 5, val reviewed: Int = 0, val items: List<ReviewItem> = emptyList())
+
+/** "Remembered" moves a highlight's next review further off; "again" brings it back tomorrow. */
+enum class ReviewResult(val wire: String) { Remembered("remembered"), Again("again") }
+
+@Serializable
+internal data class ReviewAnswer(val result: String)
 
 @Serializable
 data class BriefingEntry(val id: String, val title: String = "")

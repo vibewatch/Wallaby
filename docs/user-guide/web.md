@@ -89,6 +89,12 @@ and background tint. Set these under **Settings → Reading & library**. Your
 place is saved as you read, so another device opens at the same spot.
 
 - **Highlight** by selecting text. Add a note in the **Notes** panel.
+- **Today's review** at the top of your library brings back a few highlights
+  a week after you make them. Choose **Remembered** and one comes back after
+  3, then 7, 21, and 60 days; **See again** brings it back tomorrow. Click the
+  article's name to open it at the highlight. Choose how many a day, turn it
+  off, or have the daily briefing close with one or two of them, under
+  **Settings → Listening → Highlight review**.
 - **Export highlights as Markdown** for Obsidian and other note-taking apps.
   Edit the template under **Settings → Highlights export**.
 - The toolbar stars, archives, fetches the article again, shares a public

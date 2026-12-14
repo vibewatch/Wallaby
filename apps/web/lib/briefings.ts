@@ -16,6 +16,7 @@ import { briefingDue, maximumBriefingSources, readBriefing, type BriefingSetting
 import { db } from "@/lib/db";
 import { addToQueue } from "@/lib/listening/queue";
 import { podcastSegments } from "@/lib/listening/speech-plans";
+import { briefingHighlights } from "@/lib/review";
 
 /** The plan feature a briefing needs and is charged as: it is an audio overview. */
 const briefingFeature: AiFeature = "briefing";
@@ -126,7 +127,9 @@ export async function startBriefing(userId: string, date: string, settings: Brie
         sources: { create: entries.map((entry) => ({ entryId: entry.id })) },
       },
     });
-    const artifact = await requestArtifact(userId, "audio_overview", { notebookId: notebook.id }, { minutes: settings.length });
+    // With highlight review in the briefing, it closes with one or two of the day's old highlights, at no extra charge.
+    const highlights = await briefingHighlights(userId, now);
+    const artifact = await requestArtifact(userId, "audio_overview", { notebookId: notebook.id }, { minutes: settings.length, ...(highlights.length ? { highlights } : {}) });
     await db.briefing.update({ where: { id: briefing.id }, data: { status: "running", notebookId: notebook.id, artifactId: artifact.id, entries } });
     // The Studio worker may claim it first; then `reconcileBriefings` finishes this briefing.
     await processArtifact(artifact.id);

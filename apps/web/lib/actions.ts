@@ -31,6 +31,7 @@ import { isCredentialEncryptionConfigured } from "@/lib/secret-box";
 import { upsertSiteCredential } from "@/lib/site-credentials";
 import { parseTheme, THEME_COOKIE, type Theme, themes } from "@/lib/theme";
 import { type ActionResult, parseUndoToken, pluralizeEntries, undoFor } from "@/lib/toast";
+import { recordReview, ReviewNotFoundError, type ReviewResult } from "@/lib/review";
 import { issueApiToken } from "@/lib/api-tokens";
 import { signInRevocations, verifyPasswordCredentials } from "@/lib/password-auth";
 import { isPasswordResetAvailable, requestPasswordReset, resetPassword } from "@/lib/password-reset";
@@ -263,6 +264,19 @@ async function flipArchived(entryId: string, archived: boolean): Promise<ActionR
     message: archived ? "Moved back to unread" : "Archived",
     undo: undoFor("archive", [{ id: entryId, value: archived }]),
   };
+}
+
+/** "Remembered" or "again" for a highlight in the day's review. */
+export async function reviewHighlight(annotationId: string, result: ReviewResult): Promise<ActionResult> {
+  const user = await requireUser();
+  try {
+    await recordReview(user.id, annotationId, result);
+  } catch (error) {
+    if (error instanceof ReviewNotFoundError) return { message: "That highlight is no longer in your library", tone: "danger" };
+    throw error;
+  }
+  revalidatePath("/entries");
+  return { message: result === "remembered" ? "It will come back later." : "It will come back tomorrow.", tone: "success" };
 }
 
 export async function toggleStarred(entryId: string): Promise<ActionResult> {

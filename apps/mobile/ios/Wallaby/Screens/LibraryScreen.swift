@@ -18,6 +18,7 @@ struct LibraryScreen: View {
     @State private var tagging: Entry?
     @State private var filtering = false
     @State private var asking = false
+    @State private var review: [ReviewItem] = []
 
     var body: some View {
         List {
@@ -30,6 +31,14 @@ struct LibraryScreen: View {
             if let briefing, state?.view == .unread, query.isEmpty {
                 BriefingCard(briefing: briefing) { app.playBriefing() }
                     .listRowSeparator(.hidden)
+            }
+            if !review.isEmpty, state?.view == .unread, query.isEmpty, state?.tag == nil, state?.site == nil {
+                ReviewCard(items: review) { item in
+                    path.append(.entry(item.entry.id, paragraph: item.paragraph.map { Int(truncating: $0) }))
+                } onAnswer: { item, result in
+                    answer(item, result)
+                }
+                .listRowSeparator(.hidden)
             }
             if let state {
                 ForEach(state.items, id: \.id) { entry in
@@ -161,7 +170,20 @@ struct LibraryScreen: View {
             watching = graph.watchLibrary(model: created) { state = $0 }
             briefing = try? await graph.api.latestBriefing().flatMap { $0.status == "ready" && $0.artifactId != nil ? $0 : nil }
         }
+        .task(id: state?.offline) { review = (try? await graph.library.review().items) ?? review }
         .onDisappear { }
+    }
+
+    private func answer(_ item: ReviewItem, _ result: ReviewResult) {
+        review.removeAll { $0.annotation.id == item.annotation.id }
+        Task {
+            do {
+                try await graph.library.answerReview(item: item, result: result)
+            } catch {
+                review.insert(item, at: 0)
+                notice = error.message
+            }
+        }
     }
 
     @ViewBuilder

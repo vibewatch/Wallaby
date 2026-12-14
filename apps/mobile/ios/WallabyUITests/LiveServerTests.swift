@@ -204,6 +204,19 @@ final class LiveServerTests: XCTestCase {
 
     /// The library row is one button whose label holds the title (and the excerpt); tapping the title text
     /// inside it doesn't always open it.
+    /// Today's review shows the seeded month-old highlight; it opens its article, and "Remembered" schedules it.
+    func testTodaysReview() throws {
+        let highlight = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "four centimetres")).firstMatch
+        XCTAssertTrue(highlight.waitForExistence(timeout: 30), "Today's review shows the old highlight")
+        highlight.tap()
+        XCTAssertTrue(element("article").waitForExistence(timeout: 30), "The highlight opens its article")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        let remembered = app.buttons["Remembered"]
+        XCTAssertTrue(remembered.waitForExistence(timeout: 30))
+        remembered.tap()
+        XCTAssertTrue(highlight.waitForNonExistence(timeout: 30), "An answered highlight leaves the review")
+    }
+
     private func openArticle(_ title: String) {
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 30), "The library lists “\(title)”")

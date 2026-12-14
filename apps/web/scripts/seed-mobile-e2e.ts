@@ -83,6 +83,28 @@ try {
       },
     });
   }
+  // An archived article with a month-old highlight, due in today's review. Only the review shows
+  // it, so its title never matches the library's rows.
+  const quote = "The moon drifts about four centimetres further from the Earth every year.";
+  const archived = await db.entry.create({
+    data: {
+      userId: user.id,
+      url: "https://moon.example/drift",
+      givenUrl: "https://moon.example/drift",
+      urlHash: createHash("sha256").update(`https://moon.example/drift#${randomUUID()}`).digest("hex"),
+      title: "Notes on the drifting moon",
+      domainName: "moon.example",
+      language: "en",
+      readingTime: 1,
+      archived: true,
+      archivedAt: new Date(Date.now() - 20 * 86_400_000),
+      content: `<p>Lasers bounced off mirrors left on the moon measure its distance.</p>\n<p>${quote}</p>`,
+      createdAt: new Date(Date.now() - 40 * 86_400_000),
+    },
+  });
+  await db.annotation.create({
+    data: { userId: user.id, entryId: archived.id, quote, text: "", ranges: [], anchors: [{ paragraph: 1, start: 0, end: quote.length }], createdAt: new Date(Date.now() - 30 * 86_400_000) },
+  });
   console.info(`Seeded ${articles.length} articles for ${user.username}`);
 } finally {
   await db.$disconnect();

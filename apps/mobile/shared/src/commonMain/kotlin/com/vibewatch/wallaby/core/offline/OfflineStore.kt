@@ -1,6 +1,7 @@
 package com.vibewatch.wallaby.core.offline
 
 import com.vibewatch.wallaby.core.api.Annotation
+import com.vibewatch.wallaby.core.api.DailyReview
 import com.vibewatch.wallaby.core.api.Entry
 import com.vibewatch.wallaby.core.api.LibraryTag
 import com.vibewatch.wallaby.core.api.OverviewSpeech
@@ -52,6 +53,10 @@ sealed class Change {
 
     @Serializable @SerialName("deleteAnnotation")
     data class DeleteAnnotation(val annotationId: String, val entryId: String) : Change()
+
+    /** An answer in the day's highlight review: `remembered` or `again`. */
+    @Serializable @SerialName("review")
+    data class Review(val annotationId: String, val result: String) : Change()
 
     /** The highlight this change is about, if any. */
     internal val highlightId: String?
@@ -201,6 +206,11 @@ class OfflineStore(
     fun tags(): List<LibraryTag>? = read(root / "tags", ListSerializer(LibraryTag.serializer()))
 
     fun putTags(tags: List<LibraryTag>) = write(root / "tags", ListSerializer(LibraryTag.serializer()), tags, null)
+
+    /** The day's highlight review as last seen, for offline. */
+    fun review(): DailyReview? = read(root / "review", DailyReview.serializer())
+
+    fun putReview(review: DailyReview) = write(root / "review", DailyReview.serializer(), review, null)
 
     // Text and highlights
 

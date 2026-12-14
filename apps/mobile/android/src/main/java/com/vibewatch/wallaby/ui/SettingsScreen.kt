@@ -58,6 +58,7 @@ import com.vibewatch.wallaby.app.AppGraph
 import com.vibewatch.wallaby.core.api.BriefingSettings
 import com.vibewatch.wallaby.core.api.BriefingSource
 import com.vibewatch.wallaby.core.api.PreferenceChanges
+import com.vibewatch.wallaby.core.api.ReviewSettings
 import com.vibewatch.wallaby.data.OfflineSettings
 import com.vibewatch.wallaby.work.BackgroundWork
 import kotlinx.coroutines.launch
@@ -134,6 +135,21 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onFeeds: () -> Unit, bot
                         ChoiceRow("Length", "${briefing.length} min", listOf("5 min", "10 min", "15 min")) { save(PreferenceChanges(briefing = briefing.copy(length = it.removeSuffix(" min").toInt()))) }
                         ChoiceRow("From", sourceLabel(briefing.source), listOf("Yesterday’s saves", "Newest unread")) {
                             save(PreferenceChanges(briefing = briefing.copy(source = if (it == "Newest unread") BriefingSource("unread", limit = 10) else BriefingSource("recent"))))
+                        }
+                    }
+                }
+            }
+            item { Section("Highlight review") }
+            item {
+                val review = preferences?.review ?: ReviewSettings()
+                Column {
+                    ToggleRow("Today’s review", "A few of your highlights come back each day at the top of the library, a week after you make them.", review.enabled, enabled = preferences != null) {
+                        save(PreferenceChanges(review = review.copy(enabled = it)))
+                    }
+                    if (review.enabled) {
+                        ChoiceRow("Each day", "${review.perDay} highlights", listOf("3 highlights", "5 highlights", "10 highlights")) { save(PreferenceChanges(review = review.copy(perDay = it.substringBefore(" ").toInt()))) }
+                        ToggleRow("In the briefing", "Close the daily briefing with one or two of them, at no extra cost.", review.inBriefing, enabled = preferences != null) {
+                            save(PreferenceChanges(review = review.copy(inBriefing = it)))
                         }
                     }
                 }

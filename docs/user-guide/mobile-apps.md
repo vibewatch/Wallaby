@@ -74,11 +74,17 @@ line spacing. The menu stars, archives, shares, opens the original, adds the
 article to the listen queue, shows your highlights, and deletes.
 
 To highlight, switch to the text view, select words, and tap **Highlight**.
-In **Highlights**, tap a highlight to jump to it, or add a note to it (the
-pencil on Android; touch and hold on iOS). Highlights and notes work offline
+In **Highlights**, tap a highlight to jump to it, or tap its pencil to add or
+edit a note. Highlights and notes work offline
 too, in articles kept on the phone, and reach the web once you are back
 online. If an article's text changed meanwhile, the app tells you which
 highlights could not be saved and lets you copy their words.
+
+**Today's review**, at the top of Unread, brings back a few old highlights each
+day, as on the web. Tap one to open its article there, then **Remembered** or
+**See again**. Answers work offline and are sent once you're back online. Turn
+it off, choose how many a day, or add them to the briefing under
+**Settings → Highlight review**.
 
 ## Listening
 
