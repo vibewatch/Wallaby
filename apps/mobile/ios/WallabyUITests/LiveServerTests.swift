@@ -24,6 +24,9 @@ final class LiveServerTests: XCTestCase {
         app.secureTextFields["token"].typeText(token)
         app.buttons["connect"].tap()
         XCTAssertTrue(app.staticTexts["How tides work"].waitForExistence(timeout: 60), "The library lists the seeded articles")
+        // The system offers to keep the token with the passwords; the test doesn't want it to.
+        let notNow = app.buttons["Not Now"]
+        if notNow.waitForExistence(timeout: 10) { notNow.tap() }
     }
 
     /// Reading, the text view, listening with the natural voice, the mini player, the queue,

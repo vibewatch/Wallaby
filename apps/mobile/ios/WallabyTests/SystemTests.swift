@@ -30,7 +30,9 @@ final class SystemTests: XCTestCase {
         XCTAssertEqual(center.playbackState, .playing)
 
         nowPlaying.update(state(.paused))
-        XCTAssertEqual(center.nowPlayingInfo?[MPNowPlayingInfoPropertyPlaybackRate] as? Double, 0, "A paused track does not advance")
+        // The system drops a rate of 0 from the info it keeps; either way, the track doesn't advance.
+        let pausedInfo = try XCTUnwrap(center.nowPlayingInfo, "A paused track stays on the lock screen")
+        XCTAssertEqual(pausedInfo[MPNowPlayingInfoPropertyPlaybackRate] as? Double ?? 0, 0, "A paused track does not advance")
         XCTAssertEqual(center.playbackState, .paused)
 
         nowPlaying.update(state(.idle))
