@@ -60,6 +60,7 @@
     "site-configs:retire": "npm run site-configs:retire -w @wallaby/web --"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
     "@playwright/test": "1.62.1",
     "@types/node": "24.10.1",
     "eslint": "9.39.1",

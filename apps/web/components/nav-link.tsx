@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import type { ReactNode } from "react";
 
-export function NavLink({ href, children, className, label }: { href: string; children: ReactNode; className?: string; label: string }) {
+export function NavLink({ href, children, className, label }: { href: string; children: ReactNode; className?: string; label?: string }) {
   const pathname = usePathname();
   const params = useSearchParams();
   const [path, query = ""] = href.split("?");
