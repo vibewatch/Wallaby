@@ -12,13 +12,24 @@ is listed at the end.
 | --- | --- |
 | ![Confirming the instance to connect to on Android](../images/android/connect.png) | ![The connect screen on iOS](../images/ios/connect.png) |
 
+Enter your instance's address (such as `https://read.example.com`), your
+username or email, and your password, and tap **Sign in**. If your account has
+two-step verification, enter the code from your authenticator app, a recovery
+code, or the code emailed to you. Signing in creates a token named after the
+phone (such as "Pixel 9 (Android app)"); the password isn't kept. The token is
+listed under **Settings → API access** on the web.
+
+Or connect with a token instead: choose **API token**, then
+
 1. In Wallaby on the web, open **Settings → API access** and create a token
    for this phone.
 2. Scan the QR code shown next to it with your phone's camera. The app opens
    and asks you to confirm the instance before it connects.
 
-Or type your instance's address (such as `https://read.example.com`) and paste
-the token on the connect screen.
+Or type the address and paste the token on the connect screen.
+
+The first time you connect, a short introduction shows what the app can do;
+tap **Skip** to go straight to your library.
 
 The token is encrypted with a key kept in the phone's secure hardware. To
 disconnect, choose **⋮ → Disconnect** (Android) or **⋯ → Disconnect** (iOS);

@@ -12,6 +12,20 @@ curl -H "Authorization: Bearer wby_…" https://wallaby.example/api/entries
 
 Tokens are shown once and stored only as hashes. Revoke them in Settings; an emailed or administrator password reset revokes all of them. Requests from the signed-in app also work with its session, but a write that the browser marks as coming from another site is refused.
 
+### `POST /api/tokens`
+
+Signs in with a username (or email) and password for a new personal token, the way the phone apps connect. It takes no `Authorization` header. The token is named after `deviceName` and listed under **Settings → API access**.
+
+```json
+{ "username": "reader", "password": "…", "deviceName": "Pixel 9 (Android app)" }
+```
+
+- `201 { "token": "wby_…" }`: signed in. The token is shown only in this response.
+- `202 { "challenge": "…", "method": "TOTP" | "EMAIL", "destination": "r•••@example.com" }`: the account has two-step verification. Send `{ "challenge", "code", "deviceName" }` to the same endpoint with the code from the authenticator app, a recovery code, or the emailed code (`destination` is set for email). A challenge works once and expires like the web's.
+- `401 invalid_credentials` for a wrong username or password, `401 invalid_code` for a wrong or expired code, `429 rate_limited` after repeated failures (the same limits as signing in on the web), and `503 two_factor_unavailable` when the instance can't send the emailed code.
+
+Responses are never cached.
+
 ## Conventions
 
 - Bodies are JSON only (`Content-Type: application/json`); anything else returns `415`. Unknown fields are rejected, not ignored. The exceptions are file uploads: a PDF to `POST /api/entries` and an OPML file to `POST /api/feeds/opml`.
@@ -25,10 +39,12 @@ Tokens are shown once and stored only as hashes. Revoke them in Settings; an ema
 | Status | Codes |
 |---|---|
 | 400 | `invalid_request`, `invalid_json`, `invalid_url` |
-| 401 | `access_denied` |
+| 401 | `access_denied`, `invalid_credentials`, `invalid_code` |
 | 404 | `not_found` |
 | 413 | `pdf_too_large`, `opml_too_large`, `plan_too_large` |
 | 415 | `unsupported_media_type` |
+| 429 | `rate_limited` |
+| 503 | `two_factor_unavailable` |
 | 422 | `page_unavailable`, `pdf_scanned`, `pdf_invalid`, `feed_not_found`, `feed_unavailable`, `invalid_opml` |
 
 ## Entries

@@ -5,13 +5,16 @@ final class LaunchTests: XCTestCase {
         continueAfterFailure = false
     }
 
-    /// A fresh install opens on the connect screen, ready for an address and a token.
+    /// A fresh install opens on the connect screen, ready for an address and the account, or a token.
     func testFreshInstallShowsConnect() {
         let app = XCUIApplication()
         app.launchArguments = ["-WallabyUITestReset"]
         app.launch()
         XCTAssertTrue(app.textFields["address"].waitForExistence(timeout: 90))
-        XCTAssertTrue(app.secureTextFields["token"].exists)
+        XCTAssertTrue(app.textFields["username"].exists)
+        XCTAssertTrue(app.secureTextFields["password"].exists)
+        app.buttons["API token"].tap()
+        XCTAssertTrue(app.secureTextFields["token"].waitForExistence(timeout: 10))
         let connect = app.buttons["connect"]
         XCTAssertTrue(connect.exists)
         XCTAssertFalse(connect.isEnabled, "Nothing to connect to yet")

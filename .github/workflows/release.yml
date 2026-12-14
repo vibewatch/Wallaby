@@ -110,6 +110,7 @@ jobs:
         run: |
           npm ci
           echo "WALLABY_E2E_TOKEN=wb_mobile_e2e_$(openssl rand -hex 16)" >> "$GITHUB_ENV"
+          echo "WALLABY_E2E_PASSWORD=$(openssl rand -hex 16)" >> "$GITHUB_ENV"
           export SITE_CREDENTIALS_KEY="$(openssl rand -base64 32)" TWO_FACTOR_KEY="$(openssl rand -base64 32)"
           echo "SITE_CREDENTIALS_KEY=$SITE_CREDENTIALS_KEY" >> "$GITHUB_ENV"
           echo "TWO_FACTOR_KEY=$TWO_FACTOR_KEY" >> "$GITHUB_ENV"
@@ -120,7 +121,7 @@ jobs:
         working-directory: apps/web
         run: |
           npm run db:migrate
-          WALLABY_SEED_TOKEN="$WALLABY_E2E_TOKEN" npx tsx scripts/seed-mobile-e2e.ts
+          WALLABY_SEED_TOKEN="$WALLABY_E2E_TOKEN" WALLABY_SEED_PASSWORD="$WALLABY_E2E_PASSWORD" npx tsx scripts/seed-mobile-e2e.ts
           nohup npm run start -- --hostname 127.0.0.1 --port 3400 > .tmp/mobile-e2e/server.log 2>&1 &
           for attempt in $(seq 1 60); do curl -sf http://127.0.0.1:3400/api/health/live > /dev/null && break; sleep 2; done
           curl -sf -H "Authorization: Bearer $WALLABY_E2E_TOKEN" "http://127.0.0.1:3400/api/entries?view=unread" > /dev/null
@@ -140,6 +141,7 @@ jobs:
           xcrun simctl bootstatus "$device" -b
           # TEST_RUNNER_ variables reach the tests, which use the instance started above.
           TEST_RUNNER_WALLABY_E2E_URL="$WALLABY_E2E_URL" TEST_RUNNER_WALLABY_E2E_TOKEN="$WALLABY_E2E_TOKEN" \
+          TEST_RUNNER_WALLABY_E2E_USERNAME=mobile-reader TEST_RUNNER_WALLABY_E2E_PASSWORD="$WALLABY_E2E_PASSWORD" \
           xcodebuild test -project Wallaby.xcodeproj -scheme Wallaby -destination "id=$device" \
             -retry-tests-on-failure -test-iterations 2 \
             -derivedDataPath build/DerivedData -resultBundlePath build/Tests.xcresult \

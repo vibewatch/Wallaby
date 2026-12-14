@@ -1,6 +1,6 @@
 "use server";
 
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 
 import { compare, hash } from "bcryptjs";
 import QRCode from "qrcode";
@@ -31,6 +31,7 @@ import { isCredentialEncryptionConfigured } from "@/lib/secret-box";
 import { upsertSiteCredential } from "@/lib/site-credentials";
 import { parseTheme, THEME_COOKIE, type Theme, themes } from "@/lib/theme";
 import { type ActionResult, parseUndoToken, pluralizeEntries, undoFor } from "@/lib/toast";
+import { issueApiToken } from "@/lib/api-tokens";
 import { signInRevocations, verifyPasswordCredentials } from "@/lib/password-auth";
 import { isPasswordResetAvailable, requestPasswordReset, resetPassword } from "@/lib/password-reset";
 import { administratorIssues } from "@/lib/administrator";
@@ -614,10 +615,7 @@ export async function createApiToken(_state: TokenState, formData: FormData): Pr
   const user = await requireUser();
   const name = z.string().trim().min(1).max(100).safeParse(formData.get("name"));
   if (!name.success) return { error: "Give this token a short name." };
-  const token = `wby_${randomBytes(32).toString("base64url")}`;
-  await db.apiToken.create({
-    data: { userId: user.id, name: name.data, tokenHash: createHash("sha256").update(token).digest("hex") },
-  });
+  const token = await issueApiToken(user.id, name.data);
   revalidatePath("/entries/settings");
   return { token, connectQr: await appConnectionQr(token) };
 }

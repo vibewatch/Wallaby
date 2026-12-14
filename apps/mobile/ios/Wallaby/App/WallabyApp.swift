@@ -47,11 +47,15 @@ struct WallabyApp: App {
 /// The connect screen until there is a connection, then the library and everything opened from it.
 struct RootView: View {
     @Environment(AppModel.self) private var app
+    /// The introduction shows once, after connecting for the first time.
+    @AppStorage("intro.seen") private var introSeen = false
 
     var body: some View {
         @Bindable var app = app
         Group {
-            if let graph = app.graph {
+            if app.graph != nil && !introSeen {
+                IntroView { introSeen = true }
+            } else if let graph = app.graph {
                 MainView(graph: graph)
                     .id(ObjectIdentifier(graph))
             } else {

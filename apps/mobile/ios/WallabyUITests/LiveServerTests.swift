@@ -2,7 +2,8 @@ import XCTest
 
 /// The app against a real Wallaby instance, seeded by `apps/web/scripts/seed-mobile-e2e.ts`: one
 /// reader on Plus with three short English articles. CI starts the server and passes its address
-/// and token as `TEST_RUNNER_WALLABY_E2E_URL` and `TEST_RUNNER_WALLABY_E2E_TOKEN`; without them
+/// and token as `TEST_RUNNER_WALLABY_E2E_URL` and `TEST_RUNNER_WALLABY_E2E_TOKEN`, and the reader's
+/// username and password as `TEST_RUNNER_WALLABY_E2E_USERNAME` and `_PASSWORD`; without them
 /// these tests are skipped.
 final class LiveServerTests: XCTestCase {
     private var app: XCUIApplication!
@@ -20,16 +21,55 @@ final class LiveServerTests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 90))
         field.tap()
         field.typeText(address)
+        // The account sign-in has its own test; the others connect with the token.
+        if name.contains("testSignsInWithTheAccount") { return }
+        app.buttons["API token"].tap()
         app.secureTextFields["token"].tap()
         app.secureTextFields["token"].typeText(token)
         app.buttons["connect"].tap()
+        dismissPasswordOffer()
+        let skip = app.buttons["intro-skip"]
+        XCTAssertTrue(skip.waitForExistence(timeout: 60), "The introduction shows after connecting for the first time")
+        skip.tap()
         XCTAssertTrue(app.staticTexts["How tides work"].waitForExistence(timeout: 60), "The library lists the seeded articles")
-        // The system offers to keep the token with the passwords; the test doesn't want it to.
+    }
+
+    /// The system offers to keep the token or password with the passwords; the test doesn't want it to.
+    private func dismissPasswordOffer() {
         let notNow = app.buttons["Not Now"]
         if notNow.waitForExistence(timeout: 10) {
             notNow.tap()
             XCTAssertTrue(notNow.waitForNonExistence(timeout: 10))
         }
+    }
+
+    /// Signing in with the username and password makes a token for the phone; then the introduction,
+    /// page by page, and the library.
+    func testSignsInWithTheAccount() throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard let username = environment["WALLABY_E2E_USERNAME"], let password = environment["WALLABY_E2E_PASSWORD"] else {
+            throw XCTSkip("Set TEST_RUNNER_WALLABY_E2E_USERNAME and TEST_RUNNER_WALLABY_E2E_PASSWORD")
+        }
+        XCTAssertTrue(app.textFields["username"].exists, "Signing in with the account is the default")
+        app.textFields["username"].tap()
+        app.textFields["username"].typeText(username)
+        app.secureTextFields["password"].tap()
+        app.secureTextFields["password"].typeText("not the password")
+        app.buttons["connect"].tap()
+        let refused = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@", "Problem", "password")).firstMatch
+        XCTAssertTrue(refused.waitForExistence(timeout: 30), "A wrong password is explained")
+        let field = app.secureTextFields["password"]
+        field.tap()
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 20))
+        field.typeText(password)
+        app.buttons["connect"].tap()
+        dismissPasswordOffer()
+        let next = app.buttons["intro-next"]
+        XCTAssertTrue(next.waitForExistence(timeout: 60), "The introduction shows after signing in")
+        for _ in 0..<3 { next.tap() }
+        XCTAssertTrue(app.buttons["Start reading"].waitForExistence(timeout: 10), "The last page starts reading")
+        next.tap()
+        XCTAssertTrue(app.staticTexts["How tides work"].waitForExistence(timeout: 60), "The library lists the reader's articles")
     }
 
     /// Reading, the text view with a highlight and its note, tagging and filtering by tag, listening with the natural voice, the mini player, the queue,

@@ -25,6 +25,10 @@ deploy it safely (TLS, secrets, backups) is in
 
 - API tokens, reset links, and recovery codes are stored only as SHA-256
   hashes. A token is shown once, when it is created.
+- The phone apps can sign in with a password for a token
+  (`POST /api/tokens`). It goes through the same password check, sign-in rate
+  limits, and two-step challenge as the web sign-in; a two-step challenge is
+  used once. The app keeps only the token it gets back, never the password.
 - Publication logins (site credentials) and newsletter mailbox passwords are
   encrypted with AES-256-GCM under `SITE_CREDENTIALS_KEY`.
 - The phone apps encrypt their token with a hardware-backed key

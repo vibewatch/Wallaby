@@ -26,15 +26,19 @@ final class DocsScreenshots: XCTestCase {
         shot("connect")
         field.tap()
         field.typeText(address)
+        app.buttons["API token"].tap()
         app.secureTextFields["token"].tap()
         app.secureTextFields["token"].typeText(token)
         app.buttons["connect"].tap()
-        XCTAssertTrue(app.staticTexts["Why phone batteries wear out"].waitForExistence(timeout: 60), "The library lists the seeded articles")
         let notNow = app.buttons["Not Now"]
         if notNow.waitForExistence(timeout: 10) {
             notNow.tap()
             XCTAssertTrue(notNow.waitForNonExistence(timeout: 10))
         }
+        let skip = app.buttons["intro-skip"]
+        XCTAssertTrue(skip.waitForExistence(timeout: 60))
+        skip.tap()
+        XCTAssertTrue(app.staticTexts["Why phone batteries wear out"].waitForExistence(timeout: 60), "The library lists the seeded articles")
     }
 
     func testScreenshots() throws {

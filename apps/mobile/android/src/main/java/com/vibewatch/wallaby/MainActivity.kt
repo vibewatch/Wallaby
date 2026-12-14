@@ -35,7 +35,9 @@ import com.vibewatch.wallaby.core.api.connectionLink
 import com.vibewatch.wallaby.core.listen.Track
 import com.vibewatch.wallaby.core.speech.NarrationStatus
 import com.vibewatch.wallaby.playback.PlaybackConnection
+import androidx.core.content.edit
 import com.vibewatch.wallaby.ui.ConnectScreen
+import com.vibewatch.wallaby.ui.IntroScreen
 import com.vibewatch.wallaby.ui.LibraryScreen
 import com.vibewatch.wallaby.ui.LibraryViewModel
 import com.vibewatch.wallaby.ui.MiniPlayer
@@ -53,6 +55,7 @@ class MainActivity : ComponentActivity() {
     private val linkError = mutableStateOf<String?>(null)
     // An article to open straight away, such as one just saved from the share sheet or a cited source.
     private val requestedEntry = mutableStateOf<String?>(null)
+    private val introSeen by lazy { mutableStateOf(getSharedPreferences("intro", MODE_PRIVATE).getBoolean("seen", false)) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -72,6 +75,11 @@ class MainActivity : ComponentActivity() {
                             initialAddress = rejected.orEmpty(),
                             onConnected = { linkError.value = null; wallaby.connect(it) },
                         )
+                    } else if (!introSeen.value) {
+                        IntroScreen(onDone = {
+                            getSharedPreferences("intro", MODE_PRIVATE).edit { putBoolean("seen", true) }
+                            introSeen.value = true
+                        })
                     } else {
                         App(current)
                     }

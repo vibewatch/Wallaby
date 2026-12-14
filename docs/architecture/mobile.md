@@ -83,6 +83,10 @@ Android uses the core's JVM build. iOS links it as the static framework
   - **iOS:** in the Keychain, after first unlock and on this device only. The
     Keychain access group `com.vibewatch.wallaby.shared` is shared with the
     share extension.
+- Signing in with the account (`AccountSignIn` in the shared module) posts the
+  username and password, then the two-step code if asked, to `POST /api/tokens`
+  and keeps only the token it returns, named after the device. Both apps show
+  a one-time introduction after the first connect.
 - A `wallaby://connect?url=…&token=…` link (the QR code in **Settings → API
   access**) fills in both. Since any web page can open such a link, the app
   shows the instance and connects only after the reader confirms.

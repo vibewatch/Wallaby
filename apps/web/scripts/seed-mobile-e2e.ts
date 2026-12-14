@@ -5,14 +5,18 @@
  *
  *   DATABASE_URL=file:/tmp/mobile-e2e.db WALLABY_SEED_TOKEN=wb_… npx tsx scripts/seed-mobile-e2e.ts
  *
+ * Set WALLABY_SEED_PASSWORD too to give the reader a password, for signing in from the apps.
+ *
  * Run `prisma migrate deploy` on the database first. Never point it at a real instance.
  */
 import { createHash, randomUUID } from "node:crypto";
 
 import { PrismaClient } from "@prisma/client";
+import { hash } from "bcryptjs";
 
 const token = process.env.WALLABY_SEED_TOKEN;
 if (!token || token.length < 20) throw new Error("Set WALLABY_SEED_TOKEN to the API token the tests will use (at least 20 characters)");
+const password = process.env.WALLABY_SEED_PASSWORD;
 if (!process.env.DATABASE_URL?.startsWith("file:")) throw new Error("The mobile seed only writes to a local SQLite database");
 
 const articles = [
@@ -57,7 +61,7 @@ const articles = [
 const db = new PrismaClient();
 try {
   const user = await db.user.create({
-    data: { username: "mobile-reader", name: "Mobile Reader", email: "mobile@example.test", preference: { create: {} } },
+    data: { username: "mobile-reader", name: "Mobile Reader", email: "mobile@example.test", passwordHash: password ? await hash(password, 10) : null, preference: { create: {} } },
   });
   await db.subscription.create({ data: { userId: user.id, plan: "plus", status: "active", source: "admin" } });
   await db.apiToken.create({ data: { userId: user.id, name: "Mobile end-to-end tests", tokenHash: createHash("sha256").update(token).digest("hex") } });
