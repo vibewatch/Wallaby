@@ -1,5 +1,6 @@
 /**
- * Cached speech plans. Planning a paragraph runs eSpeak-NG, one chunk at a time per process, so
+ * Cached speech plans. English is planned for Paradee-8M and Chinese for Kokoro v1.1-zh
+ * (`speechPlanner`). Planning a paragraph runs eSpeak-NG or jieba, one chunk at a time per process, so
  * a long article (hundreds of paragraphs) takes seconds; the plan only changes with the article's
  * text, the voice, or the model. Plans are kept per entry, voice, and model with the SHA-256 of
  * the article's paragraphs: in memory for the most recent articles, and gzipped in the
@@ -12,10 +13,50 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import { onDeviceVoiceDirectory } from "@/lib/ai/availability";
 import { articleParagraphs } from "@/lib/ai/sources";
 import { db } from "@/lib/db";
-import { loadParadeeConfig, planParagraph, planVoice, type ParadeeConfig, type PlannedParagraph, type SpeechPlanVoice } from "@/lib/ondevice-tts/speech-plan";
+import { loadParadeeConfig, planParagraph, planVoice, planVoices, type ParadeeConfig, type PlannedParagraph, type SpeechPlanVoice } from "@/lib/ondevice-tts/speech-plan";
+import { kokoroZhDownload, KOKORO_ZH_MODEL, PARADEE_MODEL, speechLanguageOf, type SpeechLanguage, type SpeechModelDownload } from "@/lib/ondevice-tts/speech-models";
+import { KOKORO_SAMPLE_RATE, kokoroZhVoices, planChineseParagraph, planZhVoice } from "@/lib/ondevice-tts/zh/plan";
 
-/** Plans are only valid for this model; a device with another one must not use them. */
-export const speechModel = "paradee-8m-v1.3";
+/** English plans are only valid for this model; a device with another one must not use them. */
+export const speechModel = PARADEE_MODEL;
+
+/** How one language is planned: its model, voices, and planner. Plans are only valid for `model`. */
+export interface SpeechPlanner {
+  language: SpeechLanguage;
+  model: string;
+  sampleRate: number;
+  /** The voice ids a client may ask for. */
+  voices: readonly string[];
+  voice(id: string | null | undefined): SpeechPlanVoice;
+  plan(index: number, text: string, voice: SpeechPlanVoice): Promise<PlannedParagraph>;
+  /** The files a device fetches before it can speak (null when the app ships the model). */
+  download(voice: SpeechPlanVoice): { model: SpeechModelDownload; voice: SpeechModelDownload } | null;
+}
+
+/** The planner for a language: Paradee-8M for English, Kokoro v1.1-zh for Chinese. */
+export async function speechPlanner(language: SpeechLanguage): Promise<SpeechPlanner> {
+  if (language === "zh") {
+    return {
+      language,
+      model: KOKORO_ZH_MODEL,
+      sampleRate: KOKORO_SAMPLE_RATE,
+      voices: kokoroZhVoices.map((voice) => voice.id),
+      voice: planZhVoice,
+      plan: (index, text) => planChineseParagraph(index, text),
+      download: (voice) => kokoroZhDownload(voice.id),
+    };
+  }
+  const config = await speechConfig();
+  return {
+    language,
+    model: PARADEE_MODEL,
+    sampleRate: config.sample_rate ?? 24_000,
+    voices: planVoices,
+    voice: (id) => planVoice(config, id),
+    plan: (index, text, voice) => planParagraph(index, text, config, voice),
+    download: () => null,
+  };
+}
 
 const defaultMaximumPlanBytes = 2 * 1024 * 1024;
 let planByteLimit = defaultMaximumPlanBytes;
@@ -91,8 +132,8 @@ export function speechConfig(): Promise<ParadeeConfig> {
 }
 
 /** A strong validator for one response: the same text, voice, model, and range give the same plan. */
-export function speechPlanTag(contentHash: string, voice: string, range: string): string {
-  return `"${sha256([contentHash, voice, speechModel, range].join("|")).slice(0, 32)}"`;
+export function speechPlanTag(contentHash: string, voice: string, range: string, model: string): string {
+  return `"${sha256([contentHash, voice, model, range].join("|")).slice(0, 32)}"`;
 }
 
 /** Whether an `If-None-Match` header names this ETag. */
@@ -114,17 +155,18 @@ function logTiming(fields: Record<string, unknown>): void {
 export async function planEntryParagraphs(
   entryId: string,
   text: ArticleText,
-  config: ParadeeConfig,
+  planner: SpeechPlanner,
   voice: SpeechPlanVoice,
   range: { from: number; count: number } | "all",
 ): Promise<{ paragraphs: PlannedParagraph[]; source: PlanSource }> {
   const started = performance.now();
-  const key = `${entryId}|${voice.id}|${speechModel}`;
+  const model = planner.model;
+  const key = `${entryId}|${voice.id}|${model}`;
   let cached = plans.get(key);
   let source: PlanSource = "memory";
   if (!cached || cached.contentHash !== text.contentHash) {
     source = "database";
-    const row = await db.speechPlanCache.findUnique({ where: { entryId_voice_model: { entryId, voice: voice.id, model: speechModel } } });
+    const row = await db.speechPlanCache.findUnique({ where: { entryId_voice_model: { entryId, voice: voice.id, model } } });
     const stored = row && row.contentHash === text.contentHash ? decodePlan(row.plan, text.paragraphs.length) : null;
     cached = { contentHash: text.contentHash, planned: stored ?? text.paragraphs.map(() => null) };
     if (!stored) source = "planned";
@@ -135,7 +177,7 @@ export async function planEntryParagraphs(
   let planned = 0;
   for (let index = from; index < to; index++) {
     if (cached.planned[index]) continue;
-    cached.planned[index] = await planParagraph(index, text.paragraphs[index]!, config, voice);
+    cached.planned[index] = await planner.plan(index, text.paragraphs[index]!, voice);
     planned += 1;
   }
   plans.set(key, cached);
@@ -143,8 +185,8 @@ export async function planEntryParagraphs(
     source = "planned";
     const plan = encodePlan(cached.planned);
     await db.speechPlanCache.upsert({
-      where: { entryId_voice_model: { entryId, voice: voice.id, model: speechModel } },
-      create: { entryId, voice: voice.id, model: speechModel, contentHash: text.contentHash, paragraphCount: text.paragraphs.length, plan },
+      where: { entryId_voice_model: { entryId, voice: voice.id, model } },
+      create: { entryId, voice: voice.id, model, contentHash: text.contentHash, paragraphCount: text.paragraphs.length, plan },
       update: { contentHash: text.contentHash, paragraphCount: text.paragraphs.length, plan },
     }).catch((error: unknown) => {
       // The entry was deleted meanwhile; there is nothing to keep the plan for.
@@ -152,7 +194,7 @@ export async function planEntryParagraphs(
     });
   }
   if (source !== "memory") {
-    logTiming({ entryId, voice: voice.id, source, paragraphs: to - from, planned, paragraphCount: text.paragraphs.length, durationMs: Math.round(performance.now() - started) });
+    logTiming({ entryId, voice: voice.id, model, source, paragraphs: to - from, planned, paragraphCount: text.paragraphs.length, durationMs: Math.round(performance.now() - started) });
   }
   return { paragraphs: cached.planned.slice(from, to) as PlannedParagraph[], source };
 }
@@ -170,12 +212,16 @@ function decodePlan(plan: Uint8Array, length: number): (PlannedParagraph | null)
   }
 }
 
-/** Plans an entry's whole article ahead of listening, as the worker does for queued entries. */
+/**
+ * Plans an entry's whole article ahead of listening, as the worker does for queued entries, with
+ * the model for its language (false when no model speaks it).
+ */
 export async function warmEntryPlan(entryId: string, voiceId?: string): Promise<boolean> {
   const entry = await db.entry.findUnique({ where: { id: entryId }, select: { id: true, content: true, language: true } });
-  if (!entry || (entry.language && !entry.language.toLowerCase().startsWith("en"))) return false;
-  const config = await speechConfig();
-  await planEntryParagraphs(entry.id, articleText(entry.content ?? ""), config, planVoice(config, voiceId), "all");
+  const language = entry ? speechLanguageOf(entry.language) : null;
+  if (!entry || !language) return false;
+  const planner = await speechPlanner(language);
+  await planEntryParagraphs(entry.id, articleText(entry.content ?? ""), planner, planner.voice(voiceId), "all");
   return true;
 }
 

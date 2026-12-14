@@ -4,8 +4,8 @@ import { onDeviceVoiceInstalled } from "@/lib/ai/availability";
 import { aiErrorResponse } from "@/lib/ai/http";
 import { AiAccessError, assertEntitled } from "@/lib/billing/entitlements";
 import { db } from "@/lib/db";
-import { articleText, matchesTag, maximumPlanBytes, planEntryParagraphs, speechConfig, speechModel, speechPlanTag } from "@/lib/listening/speech-plans";
-import { planVoice, planVoices } from "@/lib/ondevice-tts/speech-plan";
+import { articleText, matchesTag, maximumPlanBytes, planEntryParagraphs, speechPlanner, speechPlanTag } from "@/lib/listening/speech-plans";
+import { speechLanguageOf } from "@/lib/ondevice-tts/speech-models";
 
 const defaultCount = 4;
 const maximumCount = 20;
@@ -16,11 +16,12 @@ function wholeNumber(value: string | null, fallback: number): number | null {
 }
 
 /**
- * Speech plans for an entry's paragraphs, for apps that run the natural voice on the device
- * themselves (the Android app): model inputs and word-to-token alignment, but no audio.
- * `?voice=af_heart&from=0&count=4`, or `?all=1` for the whole article. Plans are cached, and the
- * ETag lets a client that already has this plan skip the body. Free with the plans that include
- * the natural voice.
+ * Speech plans for an entry's paragraphs, for clients that run the natural voice on the device
+ * themselves: model inputs and word-to-token alignment, but no audio. English articles are planned
+ * for Paradee-8M, Chinese ones (`zh*`) for Kokoro v1.1-zh, whose files the response names in
+ * `download` with their SHA-256. `?voice=af_heart&from=0&count=4`, or `?all=1` for the whole
+ * article. Plans are cached, and the ETag lets a client that already has this plan skip the body.
+ * Free with the plans that include the natural voice.
  */
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const userId = await authenticateApiRequest(request);
@@ -45,25 +46,29 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 
   const entry = await db.entry.findFirst({ where: { id, userId }, select: { id: true, content: true, language: true } });
   if (!entry) return notFound("Entry");
-  if (entry.language && !entry.language.toLowerCase().startsWith("en")) {
-    return apiError(422, "unsupported_language", "The natural voice speaks English; use the device's own voice for this article.");
+  const language = speechLanguageOf(entry.language);
+  if (!language) {
+    return apiError(422, "unsupported_language", "The natural voice speaks English and Chinese; use the device's own voice for this article.");
   }
 
-  const config = await speechConfig();
-  const voice = planVoice(config, query.get("voice"));
+  const planner = await speechPlanner(language);
+  const voice = planner.voice(query.get("voice"));
   const text = articleText(entry.content ?? "");
-  const etag = speechPlanTag(text.contentHash, voice.id, all ? "all" : `${from}+${count}`);
+  const etag = speechPlanTag(text.contentHash, voice.id, all ? "all" : `${from}+${count}`, planner.model);
   // Not kept by browsers or proxies; the apps keep plans themselves and ask again with If-None-Match.
   const headers = { etag, "cache-control": "private, no-store" };
   if (matchesTag(request.headers.get("if-none-match"), etag)) return new Response(null, { status: 304, headers });
 
-  const { paragraphs } = await planEntryParagraphs(entry.id, text, config, voice, all ? "all" : { from, count });
+  const { paragraphs } = await planEntryParagraphs(entry.id, text, planner, voice, all ? "all" : { from, count });
+  const download = planner.download(voice);
   const body = JSON.stringify({
     entryId: entry.id,
-    model: speechModel,
+    language,
+    model: planner.model,
     voice,
-    voices: planVoices,
-    sampleRate: config.sample_rate ?? 24_000,
+    voices: planner.voices,
+    ...(download ? { download } : {}),
+    sampleRate: planner.sampleRate,
     paragraphCount: text.paragraphs.length,
     from,
     paragraphs,

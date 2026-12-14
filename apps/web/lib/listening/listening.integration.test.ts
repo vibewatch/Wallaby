@@ -273,7 +273,7 @@ describe.skipIf(!voiceInstalled)("speech plan cache", () => {
     const text = plans.articleText(article(6));
     expect(row.contentHash).toBe(text.contentHash);
 
-    const config = await plans.speechConfig();
+    const config = await plans.speechPlanner("en");
     const voice = { id: "af_heart", index: 0 };
     const started = performance.now();
     const hit = await plans.planEntryParagraphs(entryId, text, config, voice, { from: 0, count: 4 });
@@ -307,6 +307,32 @@ describe.skipIf(!voiceInstalled)("speech plan cache", () => {
 
     await db.entry.delete({ where: { id: entryId } });
     expect(await db.speechPlanCache.count({ where: { entryId } })).toBe(0);
+  });
+
+  it("plans a Chinese article for the Chinese model, names its files, and refuses other languages", async () => {
+    const userId = session.userId = await newUser("plus");
+    const entryId = await newEntry(userId, "<p>你好，世界！我有3本书。</p><p>银行还要开门。</p>", { language: "zh-CN" });
+    const response = await speechRoute.GET(get(`/api/entries/${entryId}/speech?voice=zm_010`), context(entryId));
+    expect(response.status).toBe(200);
+    const body = await response.json() as Record<string, unknown> & { paragraphs: { chunks: { inputs: number[][] }[] }[] };
+    expect(body).toMatchObject({
+      language: "zh",
+      model: "kokoro-82m-v1.1-zh-int8",
+      voice: { id: "zm_010", index: 4 },
+      sampleRate: 24_000,
+      paragraphCount: 2,
+      download: {
+        model: { url: "/api/speech-models/kokoro-82m-v1.1-zh-int8/model.onnx", sha256: expect.stringMatching(/^[0-9a-f]{64}$/), bytes: 127_356_504 },
+        voice: { url: "/api/speech-models/kokoro-82m-v1.1-zh-int8/voices/zm_010.bin", bytes: 522_240 },
+      },
+    });
+    expect(body.paragraphs[0]!.chunks[0]!.inputs[0]!.slice(0, 4)).toEqual([0, 73, 127, 172]);
+    expect(await db.speechPlanCache.count({ where: { entryId, model: "kokoro-82m-v1.1-zh-int8" } })).toBe(1);
+
+    const french = await newEntry(userId, "<p>Bonjour.</p>", { language: "fr" });
+    const refused = await speechRoute.GET(get(`/api/entries/${french}/speech`), context(french));
+    expect(refused.status).toBe(422);
+    expect(await refused.json()).toMatchObject({ error: { code: "unsupported_language" } });
   });
 
   it("refuses a whole plan over 2 MB so the client pages instead", async () => {

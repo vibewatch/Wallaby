@@ -35,9 +35,10 @@ export default function nextConfig(phase: string): NextConfig {
       },
     },
     transpilePackages: ["@wallaby/extractor", "@wallaby/shared"],
-    // PDF.js loads its worker module at run time, and the IMAP and mail parsers load charset
-    // tables the same way; bundling breaks those imports, so Node loads these packages itself.
-    serverExternalPackages: ["pdfjs-dist", "imapflow", "mailparser"],
+    // PDF.js loads its worker module at run time, the IMAP and mail parsers load charset tables
+    // the same way, and jieba reads its WASM file from beside its module; bundling breaks those
+    // imports, so Node loads these packages itself.
+    serverExternalPackages: ["pdfjs-dist", "imapflow", "mailparser", "jieba-wasm"],
     // Dependencies and the shared packages live at the workspace root, two levels up.
     turbopack: { root: workspaceRoot },
     outputFileTracingRoot: workspaceRoot,
@@ -48,6 +49,7 @@ export default function nextConfig(phase: string): NextConfig {
       "/*": [
         "../../packages/extractor-site-config/configs/**/*.txt",
         "../../node_modules/@fontsource/unifont/files/unifont-latin-400-normal.woff2",
+        "../../node_modules/jieba-wasm/pkg/nodejs/jieba_rs_wasm_bg.wasm",
       ],
     },
     async headers() {
