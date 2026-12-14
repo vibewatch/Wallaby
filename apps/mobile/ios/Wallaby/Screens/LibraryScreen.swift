@@ -59,6 +59,8 @@ struct LibraryScreen: View {
         }
         .listStyle(.plain)
         .navigationTitle(state?.view.label ?? "Unread")
+        // Inline: a large title would sit under the view picker's bar and show only as a blur.
+        .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, prompt: "Search your library")
         .onSubmit(of: .search) { model?.search(query: query) }
         .onChange(of: query) { _, now in if now.isEmpty { model?.search(query: "") } }

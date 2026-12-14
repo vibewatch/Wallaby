@@ -65,7 +65,10 @@ struct ListenPanel: View {
                         }
                     }
                 } label: {
-                    Label(narration.currentVoice.label, systemImage: "person.wave.2").frame(minHeight: 44)
+                    Label(narration.currentVoice.label, systemImage: "person.wave.2")
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .frame(minHeight: 44)
                 }
                 .accessibilityLabel("Voice: \(narration.currentVoice.label)")
                 Spacer()

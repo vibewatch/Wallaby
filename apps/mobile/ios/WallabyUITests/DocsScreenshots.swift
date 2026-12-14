@@ -43,7 +43,7 @@ final class DocsScreenshots: XCTestCase {
 
         openArticle("Why phone batteries wear out")
         XCTAssertTrue(element("article").waitForExistence(timeout: 30))
-        sleep(2)
+        waitForPage(showing: "A lithium-ion battery")
         shot("reader")
 
         // Listening, past the first paragraph so a word is highlighted mid-sentence.
@@ -82,7 +82,7 @@ final class DocsScreenshots: XCTestCase {
         // A Chinese article.
         openArticle("城市里的茶馆")
         XCTAssertTrue(element("article").waitForExistence(timeout: 30))
-        sleep(2)
+        waitForPage(showing: "在成都")
         shot("reader-chinese")
         app.navigationBars.buttons.element(boundBy: 0).tap()
 
@@ -111,6 +111,12 @@ final class DocsScreenshots: XCTestCase {
         } catch {
             XCTFail("Could not save \(name).png: \(error)")
         }
+    }
+
+    /// The article page exists before the web view has drawn it; wait for its text to show.
+    private func waitForPage(showing text: String) {
+        XCTAssertTrue(containing(text).waitForExistence(timeout: 60), "The article page shows “\(text)”")
+        sleep(3)
     }
 
     private func openArticle(_ title: String) {
