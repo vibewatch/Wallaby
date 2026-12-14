@@ -4,6 +4,7 @@ import Link from "next/link";
 import { ActionForm } from "@/components/action-form";
 import { toggleArchived, toggleStarred } from "@/lib/actions";
 import { entryHref } from "@/lib/entry-list";
+import { originalHref } from "@/lib/original-link";
 import { clampProgress, isFinished, isStarted, progressLabel } from "@/lib/reading-progress";
 import { searchSnippet, type LibraryEntry, type SearchTokens } from "@/lib/search";
 import { cssUrl } from "@/lib/text";
@@ -24,6 +25,7 @@ export function EntryCard({ entry, list = "", selectionFormId, highlight = null,
   const progress = clampProgress(entry.readingProgress);
   const progressText = progressLabel(progress);
   const href = entryHref(entry.id, list);
+  const original = originalHref(entry);
   const snippet = highlight ? searchSnippet(entry.content ?? "", highlight) : null;
   return (
     <article className={`entry-card${compact ? " compact" : ""}${displayThumbnail ? "" : " no-thumbnail"}`} data-entry-card={entry.id}>
@@ -56,7 +58,7 @@ export function EntryCard({ entry, list = "", selectionFormId, highlight = null,
           <div className="card-actions">
             <ActionForm action={starAction}><button data-shortcut="star" className={entry.starred ? "active" : ""} aria-label={entry.starred ? "Remove star" : "Star entry"}><Star size={17} fill={entry.starred ? "currentColor" : "none"} /></button></ActionForm>
             <ActionForm action={archiveAction}><button data-shortcut="archive" className={entry.archived ? "active" : ""} aria-label={entry.archived ? "Mark unread" : "Archive entry"}><Archive size={17} /></button></ActionForm>
-            <a href={entry.url} target="_blank" rel="noopener noreferrer" aria-label="Open original" data-shortcut="original"><ExternalLink size={17} /></a>
+            {original ? <a href={original} target="_blank" rel="noopener noreferrer" aria-label="Open original" data-shortcut="original"><ExternalLink size={17} /></a> : null}
             <Link href={`/entries?view=same-domain&entry=${entry.id}`} aria-label={`More from ${entry.domainName ?? "this domain"}`}><Globe2 size={17} /></Link>
           </div>
         </div>

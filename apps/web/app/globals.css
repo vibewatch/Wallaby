@@ -238,6 +238,10 @@ form[aria-busy="true"] button[type="submit"], form[aria-busy="true"] button:not(
 .tag-input [role="option"]:hover, .tag-input [role="option"][aria-selected="true"] { color: var(--forest); background: var(--forest-soft); }
 .save-entry-form { max-width: 680px; padding: 18px; display: grid; grid-template-columns: 1fr auto; gap: 10px; background: var(--white); border: 1px solid var(--line); border-radius: 7px; box-shadow: 0 12px 36px var(--shadow-soft); }
 .save-entry-form .url-field input { min-height: 40px; font-size: .8rem; }
+.pdf-upload-field { grid-column: 1 / -1; position: relative; padding: 10px 12px; display: flex; align-items: center; justify-content: center; gap: 7px; color: var(--muted); border: 1px dashed var(--line-strong); border-radius: 4px; font-size: .7rem; cursor: pointer; }
+.pdf-upload-field input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.pdf-upload-field[aria-disabled] { cursor: progress; opacity: .8; }
+form.dragging .pdf-upload-field, .pdf-upload-field:focus-within { color: var(--forest); border-color: var(--forest); background: var(--surface, transparent); }
 .save-entry-page .saved-notice { max-width: 680px; margin: 0 0 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .spin { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }

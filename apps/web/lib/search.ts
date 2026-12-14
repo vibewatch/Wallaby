@@ -184,6 +184,7 @@ const libraryEntrySelect = {
   id: true,
   title: true,
   url: true,
+  originalPath: true,
   summary: true,
   archived: true,
   starred: true,

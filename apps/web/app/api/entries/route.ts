@@ -9,6 +9,7 @@ import { parseEntryFilters } from "@/lib/entry-filters";
 import { entryOrderBy, parseEntrySort } from "@/lib/entry-sort";
 import { InvalidEntryUrlError, parseEntryUrl } from "@wallaby/shared";
 import { pageNumber, positiveInteger } from "@/lib/pagination";
+import { PdfUploadError, pdfUploadLimits, savePdfUpload } from "@/lib/pdf-upload";
 import { findEntryPage, resolveEntryQuery } from "@/lib/search";
 
 /**
@@ -71,10 +72,14 @@ const createEntry = z.object({
   starred: z.boolean().optional(),
 }).strict();
 
-/** Saves a URL. Returns 201 for a new entry and 200 when it was already saved, after merging any new tags. */
+/**
+ * Saves a URL, or an uploaded PDF sent as `multipart/form-data`. Returns 201 for a new entry and
+ * 200 when it was already saved, after merging any new tags.
+ */
 export async function POST(request: Request) {
   const userId = await authenticateApiRequest(request);
   if (!userId) return unauthorized();
+  if (isMultipart(request)) return uploadPdf(request, userId);
   const body = await readJson(request);
   if (!body.ok) return body.response;
   const parsed = createEntry.safeParse(body.value);
@@ -99,5 +104,31 @@ export async function POST(request: Request) {
     await mergeIntoExistingEntry(userId, result.entry.id, { tags: parseTags(parsed.data.tags), archived: parsed.data.archived, starred: parsed.data.starred, content: parsed.data.content });
   }
   const entry = await db.entry.findUniqueOrThrow({ where: { id: result.entry.id }, select: entryApiSelect });
+  return Response.json(serializeEntry(entry), { status: result.created ? 201 : 200 });
+}
+
+function isMultipart(request: Request): boolean {
+  return request.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase() === "multipart/form-data";
+}
+
+/** `file` is the PDF; `tags` is optional and comma-separated. */
+async function uploadPdf(request: Request, userId: string): Promise<Response> {
+  const { maxBytes } = pdfUploadLimits();
+  // The form is read into memory, so an oversized upload is refused before that when its size is declared.
+  if (Number(request.headers.get("content-length") ?? 0) > maxBytes + 64 * 1024) return apiError(413, "pdf_too_large", `This PDF is larger than the ${Math.floor(maxBytes / 1024 / 1024)} MB limit`);
+  let form: FormData;
+  try { form = await request.formData(); }
+  catch { return apiError(400, "invalid_request", "The upload could not be read as multipart/form-data"); }
+  const file = form.get("file");
+  if (!(file instanceof File)) return apiError(400, "invalid_request", "Attach the PDF as the form field \"file\"");
+  const tags = form.get("tags");
+  let result: Awaited<ReturnType<typeof savePdfUpload>>;
+  try {
+    result = await savePdfUpload(userId, { bytes: new Uint8Array(await file.arrayBuffer()), filename: file.name, tags: parseTags(typeof tags === "string" ? tags.slice(0, 6_000) : undefined) });
+  } catch (error) {
+    if (error instanceof PdfUploadError) return apiError(error.status, error.code, error.message);
+    throw error;
+  }
+  const entry = await db.entry.findUniqueOrThrow({ where: { id: result.entryId }, select: entryApiSelect });
   return Response.json(serializeEntry(entry), { status: result.created ? 201 : 200 });
 }

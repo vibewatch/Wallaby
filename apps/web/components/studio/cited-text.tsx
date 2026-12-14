@@ -1,7 +1,17 @@
 import Link from "next/link";
 import { Fragment } from "react";
 
-export type SourceRef = { n: number; entryId: string; title: string };
+/** `paragraph` and `page` are set when a citation points into the source; `page` only for PDFs. */
+export type SourceRef = { n: number; entryId: string; title: string; paragraph?: number | null; page?: number | null };
+
+function citationLink(n: number, source: SourceRef) {
+  const page = source.page ? `, page ${source.page}` : "";
+  return (
+    <Link key={n} className="citation" href={`/entries/${source.entryId}`} title={`${source.title}${page}`} aria-label={`Source ${n}: ${source.title}${page}`}>
+      {n}{source.page ? <span className="citation-page"> p.&nbsp;{source.page}</span> : null}
+    </Link>
+  );
+}
 
 /** Turns `[1]` and `[2, 3]` into links to the cited sources. Model output is always rendered as text, never HTML. */
 function citations(text: string, sources: SourceRef[], keyPrefix: string): React.ReactNode[] {
@@ -14,10 +24,7 @@ function citations(text: string, sources: SourceRef[], keyPrefix: string): React
     parts.push(text.slice(last, match.index));
     parts.push(
       <span className="citation-group" key={`${keyPrefix}-${match.index}`}>
-        {numbers.map((n) => {
-          const source = byNumber.get(n)!;
-          return <Link key={n} className="citation" href={`/entries/${source.entryId}`} title={source.title} aria-label={`Source ${n}: ${source.title}`}>{n}</Link>;
-        })}
+        {numbers.map((n) => citationLink(n, byNumber.get(n)!))}
       </span>,
     );
     last = match.index + match[0].length;

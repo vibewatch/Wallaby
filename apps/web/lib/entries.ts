@@ -8,6 +8,7 @@ import { db } from "@/lib/db";
 import { parseEntryUrl } from "@wallaby/shared";
 import { getExtractor } from "@/lib/extractor";
 import { resolveEntryRedirect } from "@/lib/ignore-origin";
+import { localSourceOf } from "@/lib/local-sources";
 import { findSiteCredential } from "@/lib/site-credentials";
 import { escapeHtml, parseTags, stripHtml } from "@/lib/text";
 import { applyTaggingRules } from "@/lib/rules";
@@ -216,6 +217,8 @@ export class SavedCopyKeptError extends Error {
 export async function reloadEntry(userId: string, entryId: string) {
   const entry = await db.entry.findFirst({ where: { id: entryId, userId } });
   if (!entry) throw new EntryNotFoundError();
+  if (entry.originalPath) return reloadUploadedEntry(entry.id, entry.originalPath);
+  if (localSourceOf(entry.givenUrl) === "newsletter") throw new SavedCopyKeptError("it came from your newsletter inbox, not a web page");
   const url = new URL(entry.givenUrl);
   const credential = await findSiteCredential(userId, url.hostname);
   const extracted = await getExtractor().fetchContent(url, undefined, credential);
@@ -256,6 +259,18 @@ export async function reloadEntry(userId: string, entryId: string) {
   });
   try { return await localizeEntryImages(entry.id); }
   catch { return db.entry.findUniqueOrThrow({ where: { id: entry.id }, include: { tags: true, annotations: true } }); }
+}
+
+/** An uploaded PDF is read again from its stored original, for example after the PDF reader improves. */
+async function reloadUploadedEntry(entryId: string, originalPath: string) {
+  const { reextractOriginalPdf } = await import("@/lib/pdf-upload");
+  const pdf = await reextractOriginalPdf(originalPath);
+  const plainText = stripHtml(pdf.html);
+  return db.entry.update({
+    where: { id: entryId },
+    data: { content: pdf.html, summary: pdf.summary, readingTime: readingTime(plainText), isNotParsed: false, extractionError: null },
+    include: { tags: true, annotations: true },
+  });
 }
 
 /**
