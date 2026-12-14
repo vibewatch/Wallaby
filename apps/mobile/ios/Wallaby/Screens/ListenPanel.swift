@@ -1,0 +1,159 @@
+import SwiftUI
+import WallabyCore
+
+/// What the narration is doing, in words, for the panel and for VoiceOver.
+func statusLine(_ state: NarrationState) -> String {
+    switch state.status {
+    case .preparing: return "Preparing the voice…"
+    case .failed: return state.message ?? "The voice stopped."
+    case .finished: return "Finished"
+    default: return state.paragraphCount > 0 ? "Paragraph \(state.paragraph + 1) of \(state.paragraphCount)" : "Natural voice"
+    }
+}
+
+private func sleepLabel(_ timer: SleepTimer) -> String {
+    if let minutes = timer as? SleepTimer.Minutes { return "\(minutes.minutes) minutes" }
+    if timer is SleepTimer.EndOfParagraph { return "End of paragraph" }
+    if timer is SleepTimer.EndOfArticle { return "End of article" }
+    return "Off"
+}
+
+/// The full listening controls, under the article being read aloud.
+struct ListenPanel: View {
+    let state: ListenState
+    let session: ListenSession
+    var onFollow: (() -> Void)?
+    @Environment(AppModel.self) private var app
+
+    private var narration: NarrationState { state.narration }
+    private var playing: Bool { narration.status == .playing || narration.status == .preparing }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(statusLine(narration))
+                    .font(.subheadline)
+                    .foregroundStyle(narration.status == .failed ? .red : .secondary)
+                    .accessibilityAddTraits(.updatesFrequently)
+                Spacer()
+                if let onFollow {
+                    Button(action: onFollow) { Image(systemName: "location.fill").frame(width: 44, height: 44) }
+                        .accessibilityLabel("Follow the voice")
+                }
+                sleepMenu
+                Button { session.stop() } label: { Image(systemName: "xmark").frame(width: 44, height: 44) }
+                    .accessibilityLabel("Stop listening")
+            }
+            if !narration.text.isEmpty {
+                Text(spokenText)
+                    .font(.system(.body, design: .serif))
+                    .lineLimit(3)
+                    .accessibilityHidden(true)
+            }
+            if let notice = state.notice {
+                Text(notice).font(.footnote).foregroundStyle(.secondary)
+            }
+            HStack {
+                Menu {
+                    ForEach(NarrationVoice.entries, id: \.self) { voice in
+                        Button { app.voiceChanged(voice) } label: {
+                            if voice == narration.voice { Label("\(voice.label) · \(voice.accent)", systemImage: "checkmark") } else { Text("\(voice.label) · \(voice.accent)") }
+                        }
+                    }
+                } label: {
+                    Label(narration.voice.label, systemImage: "person.wave.2").frame(minHeight: 44)
+                }
+                .accessibilityLabel("Voice: \(narration.voice.label)")
+                Spacer()
+                Button { session.previousParagraph() } label: { Image(systemName: "backward.end.fill").frame(width: 44, height: 44) }
+                    .accessibilityLabel("Previous paragraph")
+                Button { session.toggle() } label: {
+                    Image(systemName: playing ? "pause.circle.fill" : "play.circle.fill").font(.system(size: 52))
+                }
+                .accessibilityLabel(playing ? "Pause" : "Play")
+                Button { session.nextParagraph() } label: { Image(systemName: "forward.end.fill").frame(width: 44, height: 44) }
+                    .accessibilityLabel("Next paragraph")
+                if state.upNext != nil {
+                    Button { session.skipTrack() } label: { Image(systemName: "forward.fill").frame(width: 44, height: 44) }
+                        .accessibilityLabel("Skip to the next in the queue")
+                }
+                Spacer()
+                Menu {
+                    ForEach(NarratorKt.narrationSpeeds, id: \.self) { speed in
+                        Button("\(speed.floatValue.formatted())×") { app.speedChanged(speed.floatValue) }
+                    }
+                } label: {
+                    Text("\(narration.speed.formatted())×").font(.headline).frame(minWidth: 44, minHeight: 44)
+                }
+                .accessibilityLabel("Speed \(narration.speed.formatted()) times")
+            }
+        }
+        .padding(16)
+        .background(RoundedRectangle(cornerRadius: 28).fill(.regularMaterial))
+        .padding(.horizontal, 12)
+        .padding(.bottom, 8)
+    }
+
+    private var sleepMenu: some View {
+        Menu {
+            Button("Off") { session.setSleepTimer(timer: SleepTimer.Off.shared) }
+            ForEach(SleepTimer.Companion.shared.choices, id: \.self) { timer in
+                Button(sleepLabel(timer)) { session.setSleepTimer(timer: timer) }
+            }
+        } label: {
+            if let remaining = session.sleepRemaining()?.int64Value {
+                Text(Duration.milliseconds(remaining).formatted(.time(pattern: .minuteSecond))).font(.caption.monospacedDigit()).frame(minWidth: 44, minHeight: 44)
+            } else {
+                Image(systemName: state.sleep is SleepTimer.Off ? "moon" : "moon.fill").frame(width: 44, height: 44)
+            }
+        }
+        .accessibilityLabel("Sleep timer: \(sleepLabel(state.sleep))")
+    }
+
+    private var spokenText: AttributedString {
+        var text = AttributedString(narration.text)
+        if let word = narration.word, let range = Range(word.nsRange, in: narration.text), let attributed = Range(range, in: text) {
+            text[attributed].backgroundColor = Color.accentColor.opacity(0.3)
+        }
+        return text
+    }
+}
+
+/// The current track along the bottom of the other screens, while listening.
+struct MiniPlayer: View {
+    let state: ListenState
+    let session: ListenSession
+    let onOpen: () -> Void
+
+    private var playing: Bool { state.narration.status == .playing || state.narration.status == .preparing }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Button(action: onOpen) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(state.track?.title ?? "").font(.subheadline.bold()).lineLimit(1)
+                    Text(statusLine(state.narration)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens what is playing")
+            Button { session.toggle() } label: {
+                Image(systemName: playing ? "pause.fill" : "play.fill").font(.title2).frame(width: 44, height: 44)
+            }
+            .accessibilityLabel(playing ? "Pause" : "Play")
+            Button { session.stop() } label: { Image(systemName: "xmark").frame(width: 44, height: 44) }
+                .accessibilityLabel("Stop listening")
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(.bar)
+        .overlay(alignment: .top) {
+            if state.narration.paragraphCount > 0 {
+                ProgressView(value: Double(state.narration.paragraph) / Double(state.narration.paragraphCount))
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+}

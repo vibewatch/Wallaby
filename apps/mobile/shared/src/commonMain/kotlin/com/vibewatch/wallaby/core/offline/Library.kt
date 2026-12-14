@@ -25,6 +25,7 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
     private val syncLock = Mutex()
 
     /** A page of a view or search; offline, the articles kept on the phone that belong in the view. */
+    @Throws(Exception::class)
     suspend fun entries(view: LibraryView, query: String = "", page: Int = 1): EntryPage = try {
         api.entries(view, query, page)
     } catch (error: WallabyException) {
@@ -42,6 +43,7 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
     }
 
     /** An article with its text, kept for reading offline. */
+    @Throws(Exception::class)
     suspend fun entry(id: String): Entry = try {
         api.entry(id).also(store::putEntry)
     } catch (error: WallabyException) {
@@ -52,6 +54,7 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
     fun isOffline(id: String): Boolean = store.hasEntry(id) && store.entry(id)?.content != null
 
     /** Stars, archives, or retags [entry]; offline, the change shows at once and is sent later. */
+    @Throws(Exception::class)
     suspend fun update(entry: Entry, archived: Boolean? = null, starred: Boolean? = null, tags: List<String>? = null): Entry {
         val id = entry.id
         val changed = entry.copy(archived = archived ?: entry.archived, starred = starred ?: entry.starred, tags = tags ?: entry.tags)
@@ -62,16 +65,19 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
     }
 
     /** Archives an article known only by its id (when a listened article finishes). */
+    @Throws(Exception::class)
     suspend fun archive(id: String) {
         val entry = store.entry(id) ?: runCatching { api.entry(id) }.getOrNull() ?: return
         update(entry, archived = true)
     }
 
+    @Throws(Exception::class)
     suspend fun delete(id: String) {
         store.removeEntry(id)
         offlineOr(Change.Delete(id), { }) { api.delete(id) }
     }
 
+    @Throws(Exception::class)
     suspend fun progress(id: String, fraction: Double? = null, paragraph: Int? = null) {
         store.entry(id)?.let { kept ->
             store.putEntry(kept.copy(
@@ -84,6 +90,7 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
 
     // Queue
 
+    @Throws(Exception::class)
     suspend fun queue(): List<QueueItem> = try {
         api.queue().also(store::putQueue)
     } catch (error: WallabyException) {
@@ -91,6 +98,7 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
         store.queue().orEmpty()
     }
 
+    @Throws(Exception::class)
     suspend fun enqueue(entry: Entry, next: Boolean = false): List<QueueItem> {
         offlineOr(Change.Enqueue(entryId = entry.id, next = next), {
             val kept = store.queue().orEmpty().filterNot { it.entry?.id == entry.id }
@@ -100,11 +108,13 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
         return queue()
     }
 
+    @Throws(Exception::class)
     suspend fun enqueueOverview(artifactId: String, next: Boolean = false): List<QueueItem> {
         api.enqueue(artifactId = artifactId, next = next)
         return queue()
     }
 
+    @Throws(Exception::class)
     suspend fun dequeue(item: QueueItem): List<QueueItem> {
         store.putQueue(store.queue().orEmpty().filterNot { it.id == item.id })
         if (!item.id.startsWith("local-")) offlineOr(Change.Dequeue(item.id), { }) { api.dequeue(item.id) }
@@ -128,6 +138,7 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
         }
     }
 
+    @Throws(Exception::class)
     suspend fun overviewPlans(artifactId: String): PlanSource {
         val kept = store.overview(artifactId)
         val speech = try {
@@ -145,6 +156,7 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
     // Sync
 
     /** Replays changes made offline. Stops at the first that cannot reach the instance; drops ones it refuses. */
+    @Throws(Exception::class)
     suspend fun sync(): Boolean = syncLock.withLock {
         val pending = store.changes().toMutableList()
         while (pending.isNotEmpty()) {
@@ -170,6 +182,7 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
      * Keeps articles and their voice ready for offline use: the listen queue first, then the newest
      * unread, then starred. Plans are fetched whole and only when they changed.
      */
+    @Throws(Exception::class)
     suspend fun prefetch(voice: String, unread: Int = 30, withVoice: Boolean = true): PrefetchReport {
         sync()
         val queue = queue()

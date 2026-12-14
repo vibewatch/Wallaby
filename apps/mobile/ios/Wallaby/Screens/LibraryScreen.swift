@@ -1,0 +1,223 @@
+import SwiftUI
+import WallabyCore
+
+/// Saved articles by view, with search, paging, today's briefing, and actions on a long press.
+struct LibraryScreen: View {
+    let graph: WallabyGraph
+    @Binding var path: [Route]
+    @Environment(AppModel.self) private var app
+    @State private var model: LibraryModel?
+    @State private var state: LibraryState?
+    @State private var watching: Watching?
+    @State private var query = ""
+    @State private var briefing: Briefing?
+    @State private var adding = false
+    @State private var newLink = ""
+    @State private var confirmDisconnect = false
+    @State private var notice: String?
+
+    var body: some View {
+        List {
+            if let state, state.offline {
+                Label("Offline: showing articles kept on this phone.", systemImage: "icloud.slash")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .accessibilityAddTraits(.updatesFrequently)
+            }
+            if let briefing, state?.view == .unread, query.isEmpty {
+                BriefingCard(briefing: briefing) { app.playBriefing() }
+                    .listRowSeparator(.hidden)
+            }
+            if let state {
+                ForEach(state.items, id: \.id) { entry in
+                    NavigationLink(value: Route.entry(entry.id)) {
+                        ArticleRow(entry: entry, baseUrl: graph.connection.baseUrl, offline: graph.library.isOffline(id: entry.id))
+                    }
+                    .contextMenu { actions(for: entry) }
+                    .swipeActions(edge: .trailing) {
+                        Button { change(entry, archived: !entry.archived) } label: {
+                            Label(entry.archived ? "Unread" : "Archive", systemImage: entry.archived ? "tray.and.arrow.up" : "archivebox")
+                        }
+                        .tint(.green)
+                    }
+                    .swipeActions(edge: .leading) {
+                        Button { enqueue(entry, next: false) } label: { Label("Queue", systemImage: "text.badge.plus") }
+                            .tint(.indigo)
+                    }
+                    .onAppear { if entry.id == state.items.last?.id { model?.loadMore() } }
+                }
+                if state.loading && !state.refreshing {
+                    HStack { Spacer(); ProgressView(); Spacer() }
+                        .listRowSeparator(.hidden)
+                }
+                if let error = state.error, state.items.isEmpty {
+                    EmptyStateView(icon: "exclamationmark.triangle", title: "Couldn’t load your library", message: error, action: "Try again") { model?.refresh() }
+                } else if !state.loading && state.items.isEmpty {
+                    EmptyStateView(icon: "tray", title: query.isEmpty ? "Nothing here yet" : "No matches", message: query.isEmpty ? "Share a link to Wallaby from any app, or save one here." : "Try other words.")
+                }
+            }
+        }
+        .listStyle(.plain)
+        .navigationTitle(state?.view.label ?? "Unread")
+        .searchable(text: $query, prompt: "Search your library")
+        .onSubmit(of: .search) { model?.search(query: query) }
+        .onChange(of: query) { _, now in if now.isEmpty { model?.search(query: "") } }
+        .refreshable { model?.refresh() }
+        .safeAreaInset(edge: .top) {
+            Picker("View", selection: Binding(get: { state?.view ?? .unread }, set: { model?.select(view: $0) })) {
+                ForEach(LibraryView.entries, id: \.self) { view in Text(view.label).tag(view) }
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal)
+            .padding(.bottom, 4)
+            .background(.bar)
+        }
+        .toolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button { path.append(.queue) } label: { Label("Listen queue", systemImage: "list.bullet.below.rectangle") }
+                Button { adding = true } label: { Label("Save a link", systemImage: "plus") }
+                Menu {
+                    Button { path.append(.settings) } label: { Label("Settings", systemImage: "gearshape") }
+                    Button(role: .destructive) { confirmDisconnect = true } label: { Label("Disconnect", systemImage: "rectangle.portrait.and.arrow.right") }
+                } label: { Label("More", systemImage: "ellipsis.circle") }
+            }
+        }
+        .alert("Save a link", isPresented: $adding) {
+            TextField("https://", text: $newLink).keyboardType(.URL).textInputAutocapitalization(.never)
+            Button("Save") { save(newLink) }
+            Button("Cancel", role: .cancel) { newLink = "" }
+        }
+        .confirmationDialog("Disconnect from \(URL(string: graph.connection.baseUrl)?.host ?? "this instance")?", isPresented: $confirmDisconnect, titleVisibility: .visible) {
+            Button("Disconnect", role: .destructive) { app.disconnect() }
+        } message: {
+            Text("The token and the articles kept on this phone are removed from it.")
+        }
+        .overlay(alignment: .bottom) {
+            if let notice {
+                Text(notice)
+                    .padding(12)
+                    .background(Capsule().fill(.regularMaterial))
+                    .padding(.bottom, 12)
+                    .task(id: notice) { try? await Task.sleep(for: .seconds(3)); self.notice = nil }
+                    .accessibilityAddTraits(.isStaticText)
+            }
+        }
+        .task {
+            guard model == nil else { return }
+            let created = graph.libraryModel()
+            model = created
+            watching = graph.watchLibrary(model: created) { state = $0 }
+            briefing = try? await graph.api.latestBriefing().flatMap { $0.status == "ready" && $0.artifactId != nil ? $0 : nil }
+        }
+        .onDisappear { }
+    }
+
+    @ViewBuilder
+    private func actions(for entry: Entry) -> some View {
+        Button { app.play(Track.Article(entryId: entry.id, title: entry.displayTitle, site: entry.site, imageUrl: entry.previewImage, resumeParagraph: entry.listenParagraph, queueItemId: nil)) } label: {
+            Label("Listen now", systemImage: "headphones")
+        }
+        Button { enqueue(entry, next: false) } label: { Label("Add to listen queue", systemImage: "text.badge.plus") }
+        Button { enqueue(entry, next: true) } label: { Label("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") }
+        Button { change(entry, starred: !entry.starred) } label: { Label(entry.starred ? "Remove star" : "Star", systemImage: entry.starred ? "star.slash" : "star") }
+        Button { change(entry, archived: !entry.archived) } label: { Label(entry.archived ? "Move to Unread" : "Archive", systemImage: "archivebox") }
+        ShareLink(item: URL(string: entry.url) ?? URL(string: "about:blank")!) { Label("Share", systemImage: "square.and.arrow.up") }
+    }
+
+    private func change(_ entry: Entry, archived: Bool? = nil, starred: Bool? = nil) {
+        Task {
+            do {
+                let updated = try await graph.library.update(entry: entry, archived: archived.map { KotlinBoolean(bool: $0) }, starred: starred.map { KotlinBoolean(bool: $0) }, tags: nil)
+                if archived != nil { model?.remove(id: entry.id) } else { model?.replace(entry: updated) }
+                notice = archived == true ? "Archived" : archived == false ? "Moved to Unread" : (starred == true ? "Starred" : "Star removed")
+            } catch {
+                notice = error.message
+            }
+        }
+    }
+
+    private func enqueue(_ entry: Entry, next: Bool) {
+        Task {
+            do {
+                let queue = try await graph.library.enqueue(entry: entry, next: next)
+                graph.listen.setQueue(items: queue)
+                notice = next ? "Plays next" : "Added to the listen queue"
+            } catch {
+                notice = error.message
+            }
+        }
+    }
+
+    private func save(_ link: String) {
+        newLink = ""
+        guard let url = WallabyCore.AddressesKt.sharedLink(text: link) else { notice = "That isn’t a web address."; return }
+        Task {
+            do {
+                _ = try await graph.api.save(url: url, tags: [])
+                model?.refresh()
+                notice = "Saved"
+            } catch {
+                notice = error.message
+            }
+        }
+    }
+}
+
+struct ArticleRow: View {
+    let entry: Entry
+    let baseUrl: String
+    let offline: Bool
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    SiteMark(site: entry.site)
+                    Text(entry.site).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    if let label = entry.readingLabel { Text("· \(label)").font(.caption).foregroundStyle(.secondary) }
+                    if entry.starred { Image(systemName: "star.fill").font(.caption).foregroundStyle(.yellow).accessibilityLabel("Starred") }
+                    if offline { Image(systemName: "arrow.down.circle.fill").font(.caption).foregroundStyle(.secondary).accessibilityLabel("Saved for offline") }
+                }
+                Text(entry.displayTitle).font(.system(.headline, design: .serif)).lineLimit(3)
+                if let summary = entry.summary, !summary.isEmpty {
+                    Text(summary).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                }
+                if entry.readingProgress > 0.02 && entry.readingProgress < 0.98 {
+                    ProgressView(value: entry.readingProgress)
+                        .accessibilityLabel("Read \(Int(entry.readingProgress * 100)) percent")
+                }
+            }
+            Spacer(minLength: 0)
+            if let url = ImageAddress.url(base: baseUrl, image: entry.previewImage) {
+                AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { Color(.secondarySystemBackground) }
+                    .frame(width: 72, height: 72)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+struct BriefingCard: View {
+    let briefing: Briefing
+    let onPlay: () -> Void
+
+    var body: some View {
+        Button(action: onPlay) {
+            HStack(spacing: 16) {
+                Image(systemName: "play.circle.fill").font(.system(size: 44)).foregroundStyle(Color.accentColor)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("TODAY’S BRIEFING").font(.caption.bold()).foregroundStyle(.secondary)
+                    Text("\(briefing.minutes) min on \(briefing.entries.count) recent saves").font(.headline)
+                }
+                Spacer()
+            }
+            .padding()
+            .background(RoundedRectangle(cornerRadius: 20).fill(Color.accentColor.opacity(0.12)))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Play today’s briefing, \(briefing.minutes) minutes")
+    }
+}

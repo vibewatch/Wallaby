@@ -1,0 +1,118 @@
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
+
+package com.vibewatch.wallaby.core.app
+
+import com.vibewatch.wallaby.core.api.Connection
+import com.vibewatch.wallaby.core.api.Preferences
+import com.vibewatch.wallaby.core.api.WallabyApi
+import com.vibewatch.wallaby.core.library.LibraryModel
+import com.vibewatch.wallaby.core.library.LibraryState
+import com.vibewatch.wallaby.core.listen.LibraryListenBackend
+import com.vibewatch.wallaby.core.listen.ListenSession
+import com.vibewatch.wallaby.core.listen.ListenState
+import com.vibewatch.wallaby.core.offline.Library
+import com.vibewatch.wallaby.core.offline.OfflineStore
+import com.vibewatch.wallaby.core.offline.Sealer
+import com.vibewatch.wallaby.core.speech.AudioEnginePlayer
+import com.vibewatch.wallaby.core.speech.NarrationVoice
+import com.vibewatch.wallaby.core.speech.Narrator
+import com.vibewatch.wallaby.core.speech.PlanSource
+import com.vibewatch.wallaby.core.speech.SpeechModel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import okio.FileSystem
+import okio.Path.Companion.toPath
+import platform.Foundation.NSDate
+import platform.Foundation.NSProcessInfo
+import platform.Foundation.timeIntervalSince1970
+
+/** Stops watching a flow; Swift keeps it for as long as a screen shows the values. */
+class Watching internal constructor(private val job: Job) {
+    fun cancel() = job.cancel()
+}
+
+/**
+ * Everything that belongs to one connection on iOS, for the whole app: the API, the offline
+ * library under [storeDirectory], and the listening session that Now Playing and the screens
+ * share. The Swift app makes one per connection and closes it on disconnecting; it mirrors the
+ * Android app's AppGraph.
+ */
+class WallabyGraph(
+    val connection: Connection,
+    storeDirectory: String,
+    limitBytes: Long,
+    /** Loads the voice model, once, off the main thread. */
+    private val loadModel: () -> SpeechModel,
+    voice: String?,
+    speed: Float,
+    /** Called on the main thread when the instance rejects the token. */
+    onRejected: () -> Unit,
+) {
+    val scope: CoroutineScope = MainScope()
+    val api = WallabyApi(connection).apply { this.onRejected = { scope.launch { onRejected() } } }
+    val store = OfflineStore(FileSystem.SYSTEM, storeDirectory.toPath(), Sealer.None, limitBytes) { (NSDate().timeIntervalSince1970 * 1000).toLong() }
+    val library = Library(api, store)
+
+    private val mutablePreferences = MutableStateFlow<Preferences?>(null)
+    val preferences: StateFlow<Preferences?> get() = mutablePreferences
+
+    private val modelLock = Mutex()
+    private var model: SpeechModel? = null
+
+    val narrator = Narrator(
+        scope,
+        PlanSource { _, _ -> error("Nothing is open") },
+        model = { modelLock.withLock { model ?: withContext(Dispatchers.Default) { loadModel() }.also { model = it } } },
+        player = AudioEnginePlayer(),
+        voice = NarrationVoice.of(voice),
+        speed = speed,
+    )
+    val backend = LibraryListenBackend(library, scope) { mutablePreferences.value ?: loadPreferences() }
+    val listen = ListenSession(scope, narrator, backend) { (NSProcessInfo.processInfo.systemUptime * 1000).toLong() }
+
+    /** A library list for one screen, cleared with the graph. */
+    fun libraryModel(): LibraryModel = LibraryModel(scope) { view, query, page -> library.entries(view, query, page) }
+
+    @Throws(Exception::class)
+    suspend fun loadPreferences(): Preferences? = runCatching { api.preferences() }.getOrNull()?.also { mutablePreferences.value = it }
+
+    fun preferencesChanged(preferences: Preferences) {
+        mutablePreferences.value = preferences
+    }
+
+    fun watchListen(onEach: (ListenState) -> Unit): Watching = watch(listen.states, onEach)
+    fun watchLibrary(model: LibraryModel, onEach: (LibraryState) -> Unit): Watching = watch(model.state, onEach)
+    fun watchPreferences(onEach: (Preferences?) -> Unit): Watching = watch(preferences, onEach)
+
+    /** Delivers each value of [flow] on the main thread until the returned [Watching] is cancelled. */
+    fun <T> watch(flow: Flow<T>, onEach: (T) -> Unit): Watching = Watching(scope.launch { flow.collect { onEach(it) } })
+
+    /** Saves the reading position from the graph's scope, so leaving the article does not cancel it. */
+    fun saveProgress(entryId: String, fraction: Double) {
+        scope.launch { runCatching { library.progress(entryId, fraction) } }
+    }
+
+    /** Keeps articles for offline in the background; [done] gets the report, or null when it failed. */
+    fun prefetch(voice: String, unread: Int, withVoice: Boolean, done: (com.vibewatch.wallaby.core.offline.PrefetchReport?) -> Unit) {
+        scope.launch {
+            val report = runCatching { library.sync(); library.prefetch(voice, unread, withVoice) }.getOrNull()
+            done(report)
+        }
+    }
+
+    fun close() {
+        backend.flush()
+        listen.release()
+        scope.cancel()
+    }
+}

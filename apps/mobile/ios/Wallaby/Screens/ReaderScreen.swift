@@ -1,0 +1,338 @@
+import SwiftUI
+import WallabyCore
+
+/// One saved article, in the web reader or as plain paragraphs (for highlights and translations).
+/// Listening goes through the app-wide session, so it carries on after leaving the article; while
+/// this article is read aloud, the spoken sentence is found and followed on the page.
+struct ReaderScreen: View {
+    let graph: WallabyGraph
+    let entryId: String
+    let startParagraph: Int?
+    @Binding var path: [Route]
+    @Environment(AppModel.self) private var app
+    @Environment(\.colorScheme) private var colorScheme
+
+    @State private var entry: Entry?
+    @State private var error: String?
+    @State private var style = AppModel.shared.settings.readerStyle
+    @State private var progress = 0.0
+    @State private var textMode = false
+    @State private var paragraphs: [String]?
+    @State private var annotations: [Annotation] = []
+    @State private var translation: Translation?
+    @State private var translating = false
+    @State private var following = true
+    @State private var scrollTarget: Int?
+    @State private var typography = false
+    @State private var studio = false
+    @State private var highlightsOpen = false
+    @State private var confirmDelete = false
+    @State private var notice: String?
+    @State private var started = false
+
+    private var listen: ListenState? { app.listen }
+    private var listeningHere: Bool {
+        guard let listen, listen.active, let article = listen.track as? Track.Article else { return false }
+        return article.entryId == entryId
+    }
+
+    var body: some View {
+        content
+            .navigationTitle(entry?.site ?? "")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { toolbar }
+            .safeAreaInset(edge: .bottom) { bottomBar }
+            .overlay(alignment: .top) { progressBar }
+            .overlay(alignment: .bottom) { noticeView }
+            .sheet(isPresented: $typography) { TypographySheet(style: $style) }
+            .sheet(isPresented: $studio) {
+                StudioSheet(graph: graph, entryId: entryId, title: entry?.displayTitle ?? "") { source in
+                    studio = false
+                    if source.entryId == entryId {
+                        textMode = true
+                        scrollTarget = source.paragraph.map { Int(truncating: $0) }
+                    } else {
+                        path.append(.entry(source.entryId, paragraph: source.paragraph.map { Int(truncating: $0) }))
+                    }
+                }
+            }
+            .sheet(isPresented: $highlightsOpen) { highlightsSheet }
+            .confirmationDialog("Delete this article?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button("Delete", role: .destructive) { delete() }
+            } message: {
+                Text("Its saved copy and notes are removed. This cannot be undone.")
+            }
+            .onChange(of: style) { _, now in app.settings.readerStyle = now }
+            .task { await load() }
+            .task(id: textMode) { await loadText() }
+            .task {
+                // Save the reading position every few seconds while reading, and once more on leaving.
+                var saved = -1.0
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(5))
+                    if entry != nil && progress > saved + 0.02 { saved = progress; graph.saveProgress(entryId: entryId, fraction: progress) }
+                }
+            }
+            .onDisappear { if entry != nil { graph.saveProgress(entryId: entryId, fraction: progress) } }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if let entry {
+            if textMode {
+                if let paragraphs {
+                    TextReader(
+                        paragraphs: ArticleText.shared.paragraphs(texts: paragraphs, annotations: annotations, translation: translation?.paragraphs),
+                        style: style,
+                        narration: listeningHere ? listen?.narration : nil,
+                        following: following,
+                        scrollTarget: $scrollTarget,
+                        onHighlight: highlight
+                    )
+                } else {
+                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            } else {
+                ArticleWebView(
+                    html: ReaderDocumentKt.readerDocument(entry: entry, dark: colorScheme == .dark, style: style),
+                    baseURL: URL(string: graph.connection.baseUrl + "/"),
+                    initialProgress: entry.readingProgress,
+                    follow: listeningHere && following ? listen.flatMap { ArticleText.shared.findableSentence(text: $0.narration.text, sentence: $0.narration.sentence) } : nil,
+                    onProgress: { progress = $0 },
+                    onManualScroll: { if listeningHere { following = false } }
+                )
+                .ignoresSafeArea(edges: .bottom)
+            }
+        } else if let error {
+            EmptyStateView(icon: "exclamationmark.triangle", title: "This article didn’t open", message: error, action: "Back to the library") { path.removeLast() }
+        } else {
+            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var toolbar: some ToolbarContent {
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            if let entry {
+                if !listeningHere {
+                    if let resume = entry.listenParagraph?.intValue, resume > 0 {
+                        Menu {
+                            Button("Continue from paragraph \(resume + 1)") { listen(from: resume) }
+                            Button("Start from the beginning") { listen(from: 0) }
+                        } label: { Label("Listen", systemImage: "headphones") }
+                    } else {
+                        Button { listen(from: 0) } label: { Label("Listen", systemImage: "headphones") }
+                    }
+                }
+                Button { studio = true } label: { Label("Studio: summary and questions", systemImage: "sparkles") }
+                Button { textMode.toggle() } label: {
+                    Label(textMode ? "Show the page" : "Show as text, to highlight", systemImage: textMode ? "doc.richtext" : "text.alignleft")
+                }
+                Menu {
+                    Button { typography = true } label: { Label("Text settings", systemImage: "textformat.size") }
+                    Button { openHighlights() } label: { Label("Highlights", systemImage: "highlighter") }
+                    Button { translation == nil ? translate() : (translation = nil) } label: {
+                        Label(translating ? "Translating…" : translation != nil ? "Hide translation" : "Translate (from \(StudioCredits.shared.translation(characters: entry.readingTime * 1200)) credits)", systemImage: "character.book.closed")
+                    }
+                    .disabled(translating)
+                    Button { enqueue(entry) } label: { Label("Add to listen queue", systemImage: "text.badge.plus") }
+                    if let url = URL(string: entry.url) { ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") } }
+                    Button { openInBrowser(entry.url) } label: { Label("Open original", systemImage: "safari") }
+                    Button(role: .destructive) { confirmDelete = true } label: { Label("Delete", systemImage: "trash") }
+                } label: { Label("More", systemImage: "ellipsis.circle") }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var bottomBar: some View {
+        if let listen, listeningHere {
+            ListenPanel(state: listen, session: graph.listen, onFollow: following ? nil : { following = true })
+        } else if let entry {
+            HStack(spacing: 28) {
+                Button { change(entry, starred: !entry.starred) } label: {
+                    Image(systemName: entry.starred ? "star.fill" : "star").frame(width: 44, height: 44)
+                }
+                .accessibilityLabel(entry.starred ? "Remove from favorites" : "Add to favorites")
+                Button { change(entry, archived: !entry.archived) } label: {
+                    Label(entry.archived ? "Unarchive" : progress > 0.92 ? "Done, archive" : "Archive", systemImage: "archivebox")
+                        .frame(minHeight: 44)
+                }
+                Button { openInBrowser(entry.url) } label: { Image(systemName: "safari").frame(width: 44, height: 44) }
+                    .accessibilityLabel("Open original")
+            }
+            .padding(.horizontal, 20)
+            .background(Capsule().fill(.regularMaterial))
+            .padding(.bottom, 8)
+        }
+    }
+
+    private var progressBar: some View {
+        ProgressView(value: entry == nil ? 0 : progress)
+            .progressViewStyle(.linear)
+            .accessibilityLabel("Read \(Int(progress * 100)) percent")
+            .opacity(textMode ? 0 : 1)
+    }
+
+    @ViewBuilder
+    private var noticeView: some View {
+        if let notice {
+            Text(notice)
+                .padding(12)
+                .background(Capsule().fill(.regularMaterial))
+                .padding(.bottom, 120)
+                .task(id: notice) { try? await Task.sleep(for: .seconds(3)); self.notice = nil }
+        }
+    }
+
+    private var highlightsSheet: some View {
+        NavigationStack {
+            List {
+                if annotations.isEmpty {
+                    Text("Switch to the text view and select words to highlight them. Highlights show on the web too.")
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(annotations, id: \.id) { annotation in
+                    Button {
+                        highlightsOpen = false
+                        textMode = true
+                        scrollTarget = annotation.anchors.first.map { Int($0.paragraph) }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("“\(annotation.quote)”").font(.system(.body, design: .serif)).lineLimit(3)
+                            if let note = annotation.text { Text(note).font(.callout).foregroundStyle(.secondary) }
+                        }
+                    }
+                    .swipeActions {
+                        Button(role: .destructive) { removeHighlight(annotation) } label: { Label("Remove highlight", systemImage: "trash") }
+                    }
+                }
+            }
+            .navigationTitle("Highlights")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    // Actions
+
+    private func load() async {
+        guard !started else { return }
+        started = true
+        if startParagraph != nil { textMode = true; scrollTarget = startParagraph }
+        do {
+            let loaded = try await graph.library.entry(id: entryId)
+            entry = loaded
+            progress = loaded.readingProgress
+            graph.backend.usage(event: UsageEvent(kind: "opened", entryId: entryId, value: nil))
+        } catch {
+            self.error = error.message
+        }
+    }
+
+    private func loadText() async {
+        guard textMode, paragraphs == nil else { return }
+        do {
+            paragraphs = try await graph.api.paragraphs(id: entryId)
+        } catch {
+            notice = error.message
+            textMode = false
+            return
+        }
+        annotations = (try? await graph.api.annotations(entryId: entryId)) ?? []
+    }
+
+    private func listen(from paragraph: Int) {
+        guard let entry else { return }
+        following = true
+        app.play(Track.Article(entryId: entry.id, title: entry.displayTitle, site: entry.site, imageUrl: entry.previewImage, resumeParagraph: entry.listenParagraph, queueItemId: nil), from: paragraph)
+    }
+
+    private func change(_ current: Entry, archived: Bool? = nil, starred: Bool? = nil) {
+        Task {
+            do {
+                entry = try await graph.library.update(entry: current, archived: archived.map { KotlinBoolean(bool: $0) }, starred: starred.map { KotlinBoolean(bool: $0) }, tags: nil)
+                notice = archived == true ? "Archived. Nicely done." : archived == false ? "Moved back to Unread" : starred == true ? "Added to favorites" : "Removed from favorites"
+            } catch {
+                notice = error.message
+            }
+        }
+    }
+
+    private func enqueue(_ entry: Entry) {
+        Task {
+            do {
+                graph.listen.setQueue(items: try await graph.library.enqueue(entry: entry, next: false))
+                notice = "Added to the listen queue"
+            } catch {
+                notice = error.message
+            }
+        }
+    }
+
+    private func delete() {
+        Task {
+            do {
+                try await graph.library.delete(id: entryId)
+                path.removeLast()
+            } catch {
+                notice = error.message
+            }
+        }
+    }
+
+    private func translate() {
+        translating = true
+        Task {
+            defer { translating = false }
+            do {
+                let language: String?
+                if let known = graph.preferences.value as? Preferences { language = known.translationLanguage } else { language = try await graph.loadPreferences()?.translationLanguage }
+                var artifact = try await graph.api.requestArtifact(kind: "translation", entryId: entryId, notebookId: nil, language: language, regenerate: false)
+                while artifact.pending {
+                    try await Task.sleep(for: .seconds(2))
+                    artifact = try await graph.api.artifact(id: artifact.id)
+                }
+                guard let made = Translation.Companion.shared.of(artifact: artifact) else {
+                    notice = artifact.error ?? "The translation could not be made."
+                    return
+                }
+                translation = made
+                textMode = true
+            } catch {
+                notice = error.wallaby?.code == "plan_required" ? "Translations come with Wallaby Plus. See Plans on the web." : error.message
+            }
+        }
+    }
+
+    private func highlight(_ paragraph: Int, _ range: NSRange) {
+        guard let paragraphs, range.length > 0,
+              let selection = ArticleText.shared.selection(texts: paragraphs, index: Int32(paragraph), range: KotlinIntRange(start: Int32(range.location), endInclusive: Int32(range.location + range.length - 1)))
+        else { return }
+        Task {
+            do {
+                let annotation = try await graph.api.highlight(entryId: entryId, quote: selection.quote, prefix: selection.prefix, suffix: selection.suffix, note: nil)
+                annotations.append(annotation)
+                notice = "Highlighted"
+            } catch {
+                notice = error.message
+            }
+        }
+    }
+
+    private func openHighlights() {
+        highlightsOpen = true
+        Task { if let fresh = try? await graph.api.annotations(entryId: entryId) { annotations = fresh } }
+    }
+
+    private func removeHighlight(_ annotation: Annotation) {
+        Task {
+            do {
+                try await graph.api.deleteAnnotation(id: annotation.id)
+                annotations.removeAll { $0.id == annotation.id }
+            } catch {
+                notice = error.message
+            }
+        }
+    }
+}

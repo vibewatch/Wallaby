@@ -85,11 +85,15 @@ data class ListenState(
 
 /** Where the session reads plans and the queue from, and reports listening to: the instance, or the offline copy. */
 interface ListenBackend {
+    @Throws(Exception::class)
     suspend fun plans(track: Track): PlanSource
+    @Throws(Exception::class)
     suspend fun queue(): List<QueueItem>
     /** The reader is at [paragraph] of [paragraphCount]; reported at most every few seconds. */
+    @Throws(Exception::class)
     suspend fun reached(track: Track.Article, paragraph: Int, paragraphCount: Int)
     /** The track was heard to the end: take it off the queue, and archive the article if the reader asked for that. */
+    @Throws(Exception::class)
     suspend fun finished(track: Track)
     fun usage(event: UsageEvent)
 }
@@ -142,6 +146,7 @@ class ListenSession(
     }
 
     /** Reloads the shared queue, after it changed here or on another device. */
+    @Throws(Exception::class)
     suspend fun refreshQueue() {
         val items = try { backend.queue() } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { return }
         flow.update { it.copy(queue = items) }

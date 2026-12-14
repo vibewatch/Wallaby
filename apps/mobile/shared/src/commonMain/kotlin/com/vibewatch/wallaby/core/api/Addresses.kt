@@ -14,6 +14,7 @@ private val pathPattern = Regex("""^[A-Za-z0-9\-._~%!$&'()*+,;=:@/]*$""")
  * Normalizes the address of a Wallaby instance. HTTPS is required; plain HTTP is accepted only for
  * local development. The result has no trailing slash.
  */
+@Throws(AddressException::class)
 fun instanceAddress(input: String): String {
     val text = input.trim().let { if ("://" in it) it else "https://$it" }
     val invalid = AddressException("Enter the full address of your Wallaby instance.")
@@ -45,6 +46,7 @@ fun sharedLink(text: String?): String? =
 data class ConnectionLink(val address: String, val token: String)
 
 /** Reads a connection link from Wallaby's settings: `wallaby://connect?url=…&token=…`. */
+@Throws(AddressException::class)
 fun connectionLink(link: String): ConnectionLink? {
     val prefix = "wallaby://connect?"
     if (!link.startsWith(prefix)) return null
