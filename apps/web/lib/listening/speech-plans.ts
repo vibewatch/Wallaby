@@ -30,7 +30,7 @@ export interface SpeechPlanner {
   voice(id: string | null | undefined): SpeechPlanVoice;
   plan(index: number, text: string, voice: SpeechPlanVoice): Promise<PlannedParagraph>;
   /** The files a device fetches before it can speak (null when the app ships the model). */
-  download(voice: SpeechPlanVoice): { model: SpeechModelDownload; voice: SpeechModelDownload } | null;
+  download(voice: SpeechPlanVoice): { model: SpeechModelDownload; voice: SpeechModelDownload; browserModel?: SpeechModelDownload } | null;
 }
 
 /** The planner for a language: Paradee-8M for English, Kokoro v1.1-zh for Chinese. */

@@ -62,6 +62,15 @@ export const SPEECH_MODEL_FILES: Readonly<Record<string, Readonly<Record<string,
       sha256: "58b9b997faeaf42b427bac24c8a6246b236b0561311f6b118318cd9d2f47acb1",
       bytes: 127_356_504,
     },
+    {
+      // The browser runs ONNX Runtime's WASM build on one thread, where int8's dynamically quantized
+      // matrix products are about seven times slower than float32 (measured: 36 s against 4.9 s for
+      // 2 s of speech), so browsers fetch the float32 graph instead.
+      name: "model-fp32.onnx",
+      source: huggingFace("onnx/model.onnx"),
+      sha256: "94b973941b1852754f979be5d5e20be666d5c81d9bb886b88ae1dc85c9b895ca",
+      bytes: 339_369_442,
+    },
     ...KOKORO_ZH_VOICES.map((voice) => ({
       name: `voices/${voice.id}.bin`,
       source: huggingFace(`voices/${voice.id}.bin`),
@@ -83,10 +92,14 @@ export function speechModelDownload(model: string, name: string): SpeechModelDow
   return file ? { url: `/api/speech-models/${model}/${file.name}`, sha256: file.sha256, bytes: file.bytes } : null;
 }
 
-/** The model file and one voice's style table, for a plan response. */
-export function kokoroZhDownload(voiceId: string): { model: SpeechModelDownload; voice: SpeechModelDownload } {
+/**
+ * The model file and one voice's style table, for a plan response; `browserModel` is the same
+ * network in float32 for browsers (same inputs, outputs, and tokens).
+ */
+export function kokoroZhDownload(voiceId: string): { model: SpeechModelDownload; voice: SpeechModelDownload; browserModel: SpeechModelDownload } {
   return {
     model: speechModelDownload(KOKORO_ZH_MODEL, "model.onnx")!,
     voice: speechModelDownload(KOKORO_ZH_MODEL, `voices/${voiceId}.bin`)!,
+    browserModel: speechModelDownload(KOKORO_ZH_MODEL, "model-fp32.onnx")!,
   };
 }

@@ -29,7 +29,7 @@ afterEach(async () => {
 describe("speech model store", () => {
   it("pins every file of the Chinese model to a revision and a SHA-256", () => {
     const kokoro = SPEECH_MODEL_FILES["kokoro-82m-v1.1-zh-int8"]!;
-    expect(Object.keys(kokoro)).toEqual(["model.onnx", "voices/zf_001.bin", "voices/zf_002.bin", "voices/zf_003.bin", "voices/zm_009.bin", "voices/zm_010.bin", "voices/zm_011.bin"]);
+    expect(Object.keys(kokoro)).toEqual(["model.onnx", "model-fp32.onnx", "voices/zf_001.bin", "voices/zf_002.bin", "voices/zf_003.bin", "voices/zm_009.bin", "voices/zm_010.bin", "voices/zm_011.bin"]);
     for (const file of Object.values(kokoro)) {
       expect(file.source).toMatch(/^https:\/\/huggingface\.co\/onnx-community\/Kokoro-82M-v1\.1-zh-ONNX\/resolve\/[0-9a-f]{40}\//);
       expect(file.sha256).toMatch(/^[0-9a-f]{64}$/);
