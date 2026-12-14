@@ -369,7 +369,12 @@ instance.
    makes a summary, an answer, a translation and an audio overview, which costs a
    few cents.
 3. Run `scripts/docs/screenshots.ts [name …]` to take the web shots.
-4. Take the Android shots on an emulator connected through the
+4. Run `npm run extension:build`, then `scripts/docs/extension-screenshots.ts`
+   to take the companion shots.
+5. Run the `ios-screenshots` workflow (`gh workflow run ios-screenshots.yml`).
+   It seeds the same instance on a macOS runner, drives an iPhone simulator
+   with the `DocsScreenshots` UI test, and uploads the PNGs as an artifact.
+6. Take the Android shots on an emulator connected through the
    `wallaby://connect` link, with demo mode on for a clean status bar.
-5. Quantize the images, for example with ImageMagick:
+7. Quantize the images, for example with ImageMagick:
    `convert in.png -strip -colors 256 PNG8:out.png`.

@@ -1,0 +1,107 @@
+name: ios-screenshots
+
+# Takes the iOS screenshots for docs/USER_GUIDE.md on a simulator and uploads them as the
+# `ios-screenshots` artifact; commit them to docs/images/ios/ after a look. Run it by hand:
+#   gh workflow run ios-screenshots.yml --ref main
+# The instance it seeds makes a summary, a translation, and an audio overview with the production
+# environment's AI provider (a few cents), so the job uses that environment's settings.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-screenshots
+  cancel-in-progress: true
+
+jobs:
+  screenshots:
+    runs-on: macos-26
+    timeout-minutes: 90
+    environment: production
+    env:
+      DATABASE_URL: file:${{ github.workspace }}/apps/web/.tmp/docs/wallaby.db
+      AUTH_SECRET: wallaby-docs-screenshots-auth-secret-with-32-characters
+      AUTH_TRUST_HOST: "true"
+      AUTH_URL: http://127.0.0.1:3400
+      WALLABY_MEDIA_DIR: ${{ github.workspace }}/apps/web/.tmp/docs/media
+      WALLABY_ARCHIVE_FALLBACK: "false"
+      WALLABY_DOCS_URL: http://127.0.0.1:3400
+      WALLABY_AI_PROVIDER: ${{ vars.WALLABY_AI_PROVIDER }}
+      AZURE_OPENAI_ENDPOINT: ${{ vars.WALLABY_AI_ENDPOINT }}
+      AZURE_OPENAI_DEPLOYMENT: ${{ vars.WALLABY_AI_DEPLOYMENT }}
+      AZURE_TENANT_ID: ${{ vars.WALLABY_AI_TENANT_ID }}
+      AZURE_CLIENT_ID: ${{ vars.WALLABY_AI_CLIENT_ID }}
+      AZURE_CLIENT_SECRET: ${{ secrets.WALLABY_AI_CLIENT_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Select the newest Xcode
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | grep -v -i beta | sort -V | tail -1)"
+          xcodebuild -version
+      - run: brew install xcodegen
+      - run: apps/mobile/ios/scripts/fetch-onnxruntime.sh
+      - name: Build the instance
+        run: |
+          npm ci
+          echo "WALLABY_DOCS_TOKEN=wb_docs_$(openssl rand -hex 20)" >> "$GITHUB_ENV"
+          echo "WALLABY_DOCS_PASSWORD=$(openssl rand -hex 16)" >> "$GITHUB_ENV"
+          echo "SITE_CREDENTIALS_KEY=$(openssl rand -base64 32)" >> "$GITHUB_ENV"
+          echo "TWO_FACTOR_KEY=$(openssl rand -base64 32)" >> "$GITHUB_ENV"
+          mkdir -p apps/web/.tmp/docs
+          npm run db:generate -w @wallaby/web
+          npm run build -w @wallaby/web
+      - name: Seed and serve
+        working-directory: apps/web
+        run: |
+          npm run db:migrate
+          npx tsx scripts/docs/seed.ts reader
+          nohup npm run start -- --hostname 127.0.0.1 --port 3400 > .tmp/docs/server.log 2>&1 &
+          nohup npx tsx scripts/import-worker.ts > .tmp/docs/worker.log 2>&1 &
+          for attempt in $(seq 1 60); do curl -sf http://127.0.0.1:3400/api/health/live > /dev/null && break; sleep 2; done
+          npx tsx scripts/docs/seed.ts content
+      - run: xcodegen generate
+        working-directory: apps/mobile/ios
+      - name: Take the screenshots on an iPhone simulator
+        working-directory: apps/mobile/ios
+        run: |
+          device=$(xcrun simctl list devices available --json | python3 -c 'import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          runtimes = sorted((k for k in devices if ".iOS-" in k), key=lambda k: [int(p) for p in k.rsplit(".iOS-", 1)[1].split("-")], reverse=True)
+          print(next(d["udid"] for k in runtimes for d in devices[k] if d["name"].startswith("iPhone") and "Pro" not in d["name"] and "Plus" not in d["name"]))')
+          echo "Simulator $device"
+          xcrun simctl boot "$device" || true
+          xcrun simctl bootstatus "$device" -b
+          xcrun simctl status_bar "$device" override --time 9:41 --batteryState charged --batteryLevel 100 \
+            --wifiBars 3 --cellularMode notSupported --operatorName ""
+          TEST_RUNNER_WALLABY_DOCS_URL="$WALLABY_DOCS_URL" TEST_RUNNER_WALLABY_DOCS_TOKEN="$WALLABY_DOCS_TOKEN" \
+          TEST_RUNNER_WALLABY_DOCS_SCREENSHOTS="$GITHUB_WORKSPACE/docs/images/ios" \
+          xcodebuild test -project Wallaby.xcodeproj -scheme Wallaby -destination "id=$device" \
+            -only-testing:WallabyUITests/DocsScreenshots \
+            -derivedDataPath build/DerivedData -resultBundlePath build/Screenshots.xcresult \
+            CODE_SIGN_IDENTITY=- 2>&1 | grep -E "error:|Test Case|Executed|skipped|\*\*" ; exit ${PIPESTATUS[0]}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-screenshots
+          path: docs/images/ios/
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ios-screenshots-reports
+          path: |
+            apps/mobile/ios/build/Screenshots.xcresult
+            apps/web/.tmp/docs/server.log
+            apps/web/.tmp/docs/worker.log

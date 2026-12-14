@@ -270,9 +270,27 @@ building it.
 
 ## The browser companion
 
-The Chrome and Firefox companion saves the current page or any link from the
-toolbar button or the right-click menu, with tags.
-- On pages the server can't fetch (for example, behind a login), it sends the
-  readable part of the page from your browser instead.
-- Connect it once with your instance's address and an API token.
-- [The companion's README](../apps/extension/README.md) covers installing it.
+The Chrome and Firefox companion saves the current page or any link to your
+library, from the toolbar button, the right-click menu, or
+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd>.
+
+![The companion's settings, connected to an instance](images/extension/options.png)
+
+**Connect it once.** Open the companion's settings and enter your instance's
+address and an API token from **Settings → API access**. Allow access to your
+instance when the browser asks. The token stays in this browser's local
+extension storage and is not synced.
+
+| Before saving | After saving |
+| --- | --- |
+| ![The popup on an article, with tags](images/extension/popup.png) | ![The popup once the article is saved](images/extension/popup-saved.png) |
+
+**Saving.**
+- The popup shows the page you are on.
+- Add tags, mark it as a favorite or already read, and choose **Save article**.
+- Once it is saved, you can update its tags, open it in the reader, or remove it.
+- **Save content from this page** sends the readable part of the page from your
+  browser instead of having the server fetch it. Use it for articles you are
+  signed in to read. Your cookies are never sent.
+
+[The companion's README](../apps/extension/README.md) covers installing it.
