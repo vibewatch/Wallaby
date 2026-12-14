@@ -1,0 +1,119 @@
+# Using the Android and iOS apps
+
+The apps connect to your own Wallaby instance. They read and listen to your
+library offline, save links and PDFs from any app, and bring Studio to your
+phone. Android needs version 8.0 or newer, and iOS needs version 17 or newer.
+Both apps have the same screens; [where they differ](#where-android-and-ios-differ)
+is listed at the end.
+
+## Connect
+
+| Android | iOS |
+| --- | --- |
+| ![Confirming the instance to connect to on Android](../images/android/connect.png) | ![The connect screen on iOS](../images/ios/connect.png) |
+
+1. In Wallaby on the web, open **Settings → API access** and create a token
+   for this phone.
+2. Scan the QR code shown next to it with your phone's camera. The app opens
+   and asks you to confirm the instance before it connects.
+
+Or type your instance's address (such as `https://read.example.com`) and paste
+the token on the connect screen.
+
+The token is encrypted with a key kept in the phone's secure hardware. To
+disconnect, choose **⋮ → Disconnect** (Android) or **⋯ → Disconnect** (iOS);
+revoking the token on the web also disconnects the app.
+
+## The library
+
+| Android | iOS |
+| --- | --- |
+| ![The library on Android](../images/android/library.png) | ![The library on iOS](../images/ios/library.png) |
+
+- **Unread**, **Starred**, **Archive**, and **All**, with search and pull to
+  refresh. **Continue reading** opens the article you left.
+- Swipe an article to act on it: on Android, right to star and left to
+  archive, with **Undo**; on iOS, left to archive and right to queue, and a
+  long press shows every action.
+- **Save a link** saves an address, with tags.
+- From any app, **Share → Wallaby** saves the first link in what you share,
+  or a PDF, and offers to read it now.
+- When the instance can't be reached, the library shows the articles kept on
+  the phone, and changes you make are sent once it is back.
+
+## Reading
+
+| Android | iOS | A Chinese article on iOS |
+| --- | --- | --- |
+| ![The reader on Android](../images/android/reader.png) | ![The reader on iOS](../images/ios/reader.png) | ![A Chinese article on iOS](../images/ios/reader-chinese.png) |
+
+The reader shows the saved copy in your theme and resumes where you left off,
+on any device. **Aa** (or **Text settings**) changes the size, typeface, and
+line spacing. The menu stars, archives, shares, opens the original, adds the
+article to the listen queue, shows your highlights, and deletes.
+
+## Listening
+
+| Android | iOS |
+| --- | --- |
+| ![Listening on Android](../images/android/listen.png) | ![Listening on iOS](../images/ios/listen.png) |
+
+Tap the headphones to listen. The phone speaks with Wallaby's natural voice:
+the sentence being read appears under the article, with the spoken word
+highlighted.
+- The bar holds the voice, previous and next paragraph, the next article in
+  the queue, the speed (0.8× to 2×), and a sleep timer.
+- English has four voices and Chinese six. The first Chinese article
+  downloads the Chinese voice once, on Wi-Fi, and shows its progress.
+- Listening continues in the background, on the lock screen, and from
+  headphones; it pauses for calls.
+
+| Android | iOS |
+| --- | --- |
+| ![The listen queue on Android](../images/android/queue.png) | ![The listen queue on iOS](../images/ios/queue.png) |
+
+The **Listen queue** is shared with the web: play it all, reorder it, or
+remove articles.
+
+## Studio
+
+| Summary | Audio overview | Parallel translation |
+| --- | --- | --- |
+| ![A Studio summary on Android](../images/android/studio.png) | ![An audio overview on iOS](../images/ios/audio-overview.png) | ![A parallel translation on iOS](../images/ios/translation.png) |
+
+The sparkle button opens **Studio**:
+- **Summary**, with questions to ask next;
+- **Ask**, with citations;
+- **Audio overview**: make one, play it, or add it to the queue.
+
+**Translate**, in the reader's menu, shows a translation under each paragraph.
+Credits are shared with the web; see [Using Wallaby Studio](studio.md).
+
+## Settings
+
+| Android | iOS |
+| --- | --- |
+| ![Settings on Android](../images/android/settings.png) | ![Settings on iOS](../images/ios/settings.png) |
+
+- **Archive articles when finished** listening.
+- **Daily briefing**: an audio overview of your recent saves each morning
+  (Pro).
+- **Keep articles for offline**: on Wi-Fi, the app keeps your listen queue,
+  then the newest unread and starred articles, with their voice, within the
+  storage limit you choose. **Save now** fills it at once, and **Clear**
+  empties it.
+- **Translate into**: the language for parallel translations.
+- **Share usage counts with my instance**: minutes listened and features used,
+  never what you read.
+
+These settings are saved on your instance, so they follow you to other phones
+and the web.
+
+## Where Android and iOS differ
+
+| | Android | iOS |
+| --- | --- | --- |
+| Playback controls | Notification, lock screen, Bluetooth, Android Auto | Lock screen, Control Center, CarPlay |
+| Saving from other apps | **Share → Save to Wallaby** | **Share → Wallaby** (the share extension) |
+| Keeping articles offline | Background work on Wi-Fi with enough battery | Background app refresh on networks that are not metered |
+| Where the token is kept | Android Keystore | iOS Keychain, on this device only |

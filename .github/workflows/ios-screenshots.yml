@@ -1,6 +1,6 @@
 name: ios-screenshots
 
-# Takes the iOS screenshots for docs/USER_GUIDE.md on a simulator and uploads them as the
+# Takes the iOS screenshots for docs/user-guide/mobile-apps.md on a simulator and uploads them as the
 # `ios-screenshots` artifact; commit them to docs/images/ios/ after a look. Run it by hand:
 #   gh workflow run ios-screenshots.yml --ref main
 # The instance it seeds makes a summary, a translation, and an audio overview with the production

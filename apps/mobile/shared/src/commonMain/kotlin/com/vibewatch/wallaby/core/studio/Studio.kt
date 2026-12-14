@@ -23,7 +23,7 @@ data class Translation(val language: String = "", val paragraphs: List<String> =
     }
 }
 
-/** What Studio features cost, in credits, as the instance's plans set them (docs/AI_STUDIO.md). */
+/** What Studio features cost, in credits, as the instance's plans set them (docs/user-guide/studio.md). */
 object StudioCredits {
     const val SUMMARY = 3
     const val ASK = 2

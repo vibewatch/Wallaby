@@ -70,7 +70,7 @@ class WallabyException(message: String, val status: Int = 0, val code: String? =
 
 internal val json = Json { ignoreUnknownKeys = true; explicitNulls = false; coerceInputValues = true; encodeDefaults = false }
 
-/** The Wallaby JSON API (docs/API.md), authenticated with a personal API token. */
+/** The Wallaby JSON API (docs/reference/api.md), authenticated with a personal API token. */
 class WallabyApi(private val connection: Connection, private val transport: HttpTransport = KtorTransport()) {
     val baseUrl: String get() = connection.baseUrl
 

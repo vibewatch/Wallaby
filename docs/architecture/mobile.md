@@ -1,0 +1,106 @@
+# Mobile apps
+
+The Android and iOS apps share their non-UI code as a Kotlin Multiplatform
+core, `apps/mobile/shared`. Each app draws its own native interface on top of
+it. They talk only to the reader's own instance, through the
+[JSON API](../reference/api.md), with a personal API token. How to build them is
+in [the mobile README](../../apps/mobile/README.md).
+
+```mermaid
+flowchart TB
+  subgraph shared["apps/mobile/shared (Kotlin Multiplatform)"]
+    API[api/<br/>WallabyApi, models]
+    LIB[library/ + offline/<br/>Library, OfflineStore, pending changes]
+    RD[reader/<br/>ReaderDocument, ArticleText]
+    LST[listen/<br/>ListenSession, queue, overviews]
+    SPK[speech/<br/>Paradee, Kokoro, SpeechPlan, timing]
+    STU[studio/]
+  end
+  subgraph android["android (Compose)"]
+    AUI[ui/] --> PB[playback/<br/>Media3 PlaybackService]
+    KS[data/<br/>Keystore sealer, connection]
+    WM[work/<br/>WorkManager background sync]
+  end
+  subgraph ios["ios (SwiftUI)"]
+    IUI[Screens/] --> IA[App/<br/>Now Playing, background refresh,<br/>NetworkCost]
+    IE[Speech/<br/>ONNX Runtime C API, AVAudioEngine]
+    SH[Share extension<br/>URLSession only]
+  end
+  AUI & IUI --> LIB & RD & LST & STU
+  LST --> SPK
+  LIB --> API
+```
+
+## The shared core
+
+| Package | What it does |
+| --- | --- |
+| `core.api` | `WallabyApi`, the HTTP client with typed models. Responses that may not have changed are fetched with an `ETag` |
+| `core.library`, `core.offline` | `Library` merges the instance with `OfflineStore`. Changes made offline are kept in order and replayed once the instance can be reached |
+| `core.reader` | `ReaderDocument` and `ArticleText`: the saved HTML as paragraphs, matching the server's `articleParagraphs` |
+| `core.listen` | `ListenSession`: paragraph-by-paragraph playback, the queue, audio overviews, the sleep timer, and progress reports |
+| `core.speech` | The Paradee and Kokoro engines, speech plans, and word timing from the models' durations ([Listening](listening.md)) |
+| `core.studio` | Summaries, questions, translations, and audio overviews over `/api/ai/*` |
+
+Android uses the core's JVM build. iOS links it as the static framework
+`WallabyCore`, which Xcode builds with Gradle in its first build phase.
+
+## Offline
+
+- `OfflineStore` keeps entries, reader content, speech plans, the queue, and
+  the pending changes on disk.
+- Stars, archive state, progress, and queue edits apply locally first. When the
+  same article was changed on two devices, the last write wins.
+- Stored data is sealed. Android encrypts it with an AES-GCM key held in the
+  Keystore. iOS uses file protection until first unlock and excludes the files
+  from backups.
+- Background work keeps the queue, then the newest unread and starred
+  articles, offline with their speech plans, within the reader's storage
+  limit. Android uses WorkManager, on an unmetered network with enough battery.
+  iOS uses background app refresh, and `NetworkCost` skips voice downloads on
+  costly networks.
+
+## Playback
+
+| | Android | iOS |
+| --- | --- | --- |
+| Session | Media3 `PlaybackService`, a foreground service with a media notification | `MPNowPlayingInfoCenter` and remote commands |
+| Controls | Lock screen, Bluetooth, Android Auto | Lock screen, Control Center, CarPlay |
+| Audio output | `AudioTrack` | `AVAudioEngine` with a time-pitch unit for speed |
+| Interruptions | Audio focus | Pauses for calls and when headphones are unplugged |
+
+## Connection and security
+
+- The instance address and token are stored encrypted:
+  - **Android:** with a Keystore key. The app's data is excluded from backups
+    and device transfer.
+  - **iOS:** in the Keychain, after first unlock and on this device only. The
+    Keychain access group `com.vibewatch.wallaby.shared` is shared with the
+    share extension.
+- A `wallaby://connect?url=…&token=…` link (the QR code in **Settings → API
+  access**) fills in both. Since any web page can open such a link, the app
+  shows the instance and connects only after the reader confirms.
+- Instances must use HTTPS. Plain HTTP is allowed only for `localhost`,
+  `127.0.0.1`, and the emulator's `10.0.2.2`.
+- Requests don't follow redirects, so the token reaches only the address the
+  reader connected.
+- Thumbnails are fetched without the token or any cookies.
+- The reader is a WebView (Android) or `WKWebView` (iOS) with JavaScript off,
+  under a content security policy that loads only images and media. Links open
+  in the browser.
+- ONNX Runtime's telemetry is removed on both platforms.
+
+## The iOS share extension
+
+The share extension saves links and PDFs up to 25 MB with plain `URLSession`,
+so it doesn't load the Kotlin runtime. It reads the connection from the shared
+Keychain group.
+
+## Platform specifics
+
+- **Android** supports API 26 and newer, and is built for 64-bit Arm phones and
+  x86_64 emulators. ONNX Runtime's native library is 36–45 MB per CPU type, so
+  32-bit builds are left out.
+- **iOS** supports iOS 17 and newer. The project is generated from
+  `ios/project.yml` with XcodeGen. ONNX Runtime comes from Microsoft's NuGet
+  package, pinned by SHA-256 (`ios/scripts/fetch-onnxruntime.sh`).

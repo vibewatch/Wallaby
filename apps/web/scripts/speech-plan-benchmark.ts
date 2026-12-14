@@ -1,7 +1,7 @@
 /**
  * Times the first speech plan for a long article (240 paragraphs of about 60 words), the case the
  * plan cache exists for, and reads it back from the gzipped form the cache stores. Results are
- * recorded in docs/API.md.
+ * recorded in docs/architecture/listening.md.
  *
  *   npx tsx scripts/speech-plan-benchmark.ts [paragraphs]
  */

@@ -1,6 +1,6 @@
-# Wallaby API
+# API reference
 
-A small JSON API for your own scripts and the browser companion. It uses the same filters, search, and rules as the app, so a query here selects exactly what the library shows.
+The JSON API that the Android and iOS apps, the browser companion, and your own scripts use. It uses the same filters, search, and rules as the app, so a query here selects exactly what the library shows.
 
 ## Authentication
 
@@ -143,7 +143,7 @@ Articles and audio overviews to listen to one after another, shared by every dev
 { "id": "…", "position": 0, "addedAt": "2026-01-03T09:00:00.000Z", "entry": { "id": "…", "title": "…" }, "artifact": null }
 ```
 
-Exactly one of `entry` (the entry JSON above) and `artifact` (an [artifact](AI_STUDIO.md#api), always an `audio_overview`) is set. `position` is the item's 0-based place in the queue.
+Exactly one of `entry` (the entry JSON above) and `artifact` (an [artifact](#post-apiaiartifacts), always an `audio_overview`) is set. `position` is the item's 0-based place in the queue.
 
 - `GET /api/listen-queue` returns `{ "items": [item] }` in order.
 - `POST /api/listen-queue` adds `{ "entryId": "…" }` or `{ "artifactId": "…" }`, with `"at": "end"` (the default) or `"next"` (the front). Returns `201` with the item, or `200` with the existing item when it is already queued; asking for it `next` moves it to the front.
@@ -155,16 +155,23 @@ Deleting an entry or an audio overview removes its queue items. When a queued ar
 
 ## Preferences
 
-`GET /api/preferences` returns the preferences the apps share; `PATCH /api/preferences` changes any of them (a partial `briefing` is merged into the current one) and returns them all.
+`GET /api/preferences` returns the preferences the apps share. `PATCH /api/preferences` changes any of them (a partial `briefing` is merged into the current one) and returns them all.
 
 ```json
 {
   "autoArchiveListened": false,
+  "usageMetrics": true,
+  "translationLanguage": "zh-CN",
   "briefing": { "enabled": true, "time": "06:30", "timezone": "Asia/Shanghai", "source": { "kind": "recent", "limit": 10 }, "length": 10 }
 }
 ```
 
-`autoArchiveListened` archives an article once it has been listened to the end. `briefing` is the [daily briefing](#daily-briefing): `time` is `HH:MM` (24-hour) in the IANA `timezone`; `source.kind` is `recent` (saved in the last day), `unread` (newest unread), or `tag` (with `tag`); `source.limit` is 1–10; `length` is 5, 10, or 15 minutes.
+| Field | Meaning |
+|---|---|
+| `autoArchiveListened` | Archive an article once it has been listened to the end. |
+| `usageMetrics` | `true` (the default) lets Wallaby record the reader's usage events for the instance's administrator. Setting it to `false` stops recording and deletes the events already recorded. See [Product metrics](../operations/metrics.md). |
+| `translationLanguage` | The language for parallel translations, a BCP 47 tag (`400` otherwise). Until the reader sets it, it follows their interface language, or `zh-CN` when that is English. |
+| `briefing` | The [daily briefing](#daily-briefing): `time` is `HH:MM` (24-hour) in the IANA `timezone`; `source.kind` is `recent` (saved in the last day), `unread` (newest unread), or `tag` (with `tag`); `source.limit` is 1–10; `length` is 5, 10, or 15 minutes. |
 
 ## Daily briefing
 
@@ -212,18 +219,9 @@ An annotation is:
 
 Both exports use the reader's template from **Settings → Highlights export**: plain text with placeholders (`{{title}}`, `{{url}}`, `{{author}}`, `{{tags}}`, `{{saved}}`, `{{published}}`, `{{domain}}`, `{{wallaby_url}}`, `{{highlight_count}}`, and inside one `{{#highlights}}…{{/highlights}}` section `{{quote}}`, `{{note}}`, `{{color}}`, `{{created}}`, `{{link}}`). Substitution never runs code. Values are escaped for where they land: JSON-style quoted strings in the front matter, backslash-escaped Markdown (including Obsidian's `==`, `%%`, `#`, and `$`) in the body, and percent-encoded spaces and brackets in links. A multi-line note repeats its line's `>` and indentation, and a line whose placeholders are all empty is left out.
 
-## Preferences
-
-- `GET /api/preferences` returns the reader's app-facing preferences.
-- `PATCH /api/preferences` with any subset of them returns the same full object.
-
-| Field | Meaning |
-|---|---|
-| `usageMetrics` | `true` (the default) lets Wallaby record the reader's usage events for the instance's administrator. Setting it to `false` stops recording and deletes the events already recorded. See [Product metrics](METRICS.md). |
-
 ## Usage events
 
-`POST /api/usage` `{ "events": [{ "kind": "listen_seconds", "entryId": "…", "value": 42 }] }` records up to 50 product events and returns `204`. Kinds: `listen_seconds` (`value` = seconds listened since the last report, at most 3,600; needs `entryId`), `listen_completed` (listening reached the end of the last paragraph; needs `entryId`), `opened` (an article was opened; needs `entryId`; repeats within 30 minutes count once), `saved` (counted once per article; the server already records saves made through the API), `studio_feature_used` (`feature` = a plan feature key; the server records the features it runs itself), and `briefing_opened`. Events about entries that are not the reader's are dropped, and nothing is recorded when the reader has turned `usageMetrics` off. Never send article content; the API accepts none. See [Product metrics](METRICS.md) for what is kept and for how long.
+`POST /api/usage` `{ "events": [{ "kind": "listen_seconds", "entryId": "…", "value": 42 }] }` records up to 50 product events and returns `204`. Kinds: `listen_seconds` (`value` = seconds listened since the last report, at most 3,600; needs `entryId`), `listen_completed` (listening reached the end of the last paragraph; needs `entryId`), `opened` (an article was opened; needs `entryId`; repeats within 30 minutes count once), `saved` (counted once per article; the server already records saves made through the API), `studio_feature_used` (`feature` = a plan feature key; the server records the features it runs itself), and `briefing_opened`. Events about entries that are not the reader's are dropped, and nothing is recorded when the reader has turned `usageMetrics` off. Never send article content; the API accepts none. See [Product metrics](../operations/metrics.md) for what is kept and for how long.
 
 ## Tags
 
@@ -268,7 +266,15 @@ A feed:
 
 ## Studio
 
-Summaries, questions, Studio documents, audio overview scripts, illustrations, and translations are under `/api/ai/*` and `/api/entries/:id/summary`, with the reader's plan and credits applied. A feature outside the reader's plan answers `402` with `plan_required`, spent credits `402` with `credits_exhausted`, and a provider that is not set up `503`. Clients voice articles and audio overview scripts on the device. See [Wallaby Studio](AI_STUDIO.md#api).
+Summaries, questions, Studio documents, audio overview scripts, illustrations, and translations are under `/api/ai/*` and `/api/entries/:id/summary`, with the reader's plan and credits applied. A feature outside the reader's plan answers `402` with `plan_required`, spent credits `402` with `credits_exhausted`, and a provider that is not set up `503`. Clients voice articles and audio overview scripts on the device ([Listening](../architecture/listening.md)).
+
+### `POST /api/entries/:id/summary`
+
+Returns the article's summary as an artifact whose `content` is `{ "tldr", "keyPoints": [], "questions": [] }`: `200` when it is ready, or `202` while it is being made (poll `GET /api/ai/artifacts/:id`). It is made once; later requests return it free.
+
+### `POST /api/ai/artifacts`
+
+`{ "kind", "entryId" | "notebookId", "language"? }` queues a Studio document (`briefing`, `study_guide`, `faq`, `timeline`, `mind_map`), an `audio_overview` script, an `illustration`, or, for one entry, a `translation` (below). It returns `202` with the queued artifact. `GET /api/ai/artifacts/:id` reports its `status` and, when ready, its `content` (an audio overview's `content.segments` are the turns to voice). `GET /api/ai/artifacts/:id/media` serves an illustration to its owner.
 
 ### `POST /api/ai/ask`
 
@@ -317,12 +323,6 @@ whose paragraphs could not be kept aligned fails with an `error` and is not char
 `{ "plan", "status", "credits": { "monthly", "used", "left", "renewsAt" }, "features": { "<key>": { "included", "available", "credits", "perCharacters"? } } }`
 for every feature key: `summary`, `ask`, `library_ask`, `studio`, `translation` (with
 `perCharacters: 5000`), `narration`, `audio_overview`, `briefing`, `illustration`.
-
-### `GET /api/preferences`, `PATCH /api/preferences`
-
-`GET` returns the reader's app preferences, `{ "translationLanguage": "zh-CN" }`; `PATCH` takes
-any subset and returns the full object. `translationLanguage` is a BCP 47 tag (`400` otherwise);
-until the reader sets it, it follows their interface language, or `zh-CN` when that is English.
 
 ### `GET /api/entries/:id/speech`
 
@@ -399,13 +399,8 @@ text, voice, model, and range; send it back as `If-None-Match` and an unchanged 
 with no body. A whole-article plan over 2 MB of JSON answers `413` with `plan_too_large`; page
 through it with `from` and `count` instead.
 
-Planning English is slow the first time, which is why plans are cached and the worker makes them for
-queued articles ahead of time. Measured with `npx tsx scripts/speech-plan-benchmark.ts` on the development VM (Node 26): an article of 240 paragraphs (63,852 characters) took 73.5 s to plan for the
-first time (about 306 ms a paragraph: eSpeak-NG in WebAssembly synthesizes each sentence to read its
-phonemes) and made 568 KB of plan JSON, 27 KB gzipped. Reading it back from the database's gzipped
-copy took 9 ms, and a request answered from memory takes well under 50 ms. Chinese planning
-(jieba, pinyin-pro, and tone sandhi, no synthesis) is fast: 100 news paragraphs of 78 characters
-took 186 ms, 1.9 ms a paragraph, and made 215 KB of plan JSON.
+Planning English is slow the first time, which is why plans are cached and made ahead of time; see
+[Listening → Speech plans](../architecture/listening.md#speech-plans) for measured times.
 
 ### `GET /api/ai/artifacts/:id/speech`
 
@@ -424,4 +419,4 @@ the web. Same entitlement and `ETag`/`304` as the entry plan; `400` for another 
 
 ## Health
 
-`GET /api/health/live` and `GET /api/health/ready` need no token; see [Production operations](PRODUCTION.md#health-and-monitoring).
+`GET /api/health/live` and `GET /api/health/ready` need no token; see [Production operations](../operations/production.md#health-and-monitoring).

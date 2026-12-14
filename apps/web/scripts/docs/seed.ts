@@ -1,6 +1,6 @@
 /**
  * Builds the throwaway instance the documentation's screenshots are taken from (see
- * scripts/docs/screenshots.ts and docs/USER_GUIDE.md). Never point it at a real instance.
+ * scripts/docs/screenshots.ts and docs/user-guide/). Never point it at a real instance.
  *
  *   DATABASE_URL=file:/tmp/wallaby-docs/wallaby.db WALLABY_DOCS_PASSWORD=… WALLABY_DOCS_TOKEN=wb_… \
  *     npx tsx scripts/docs/seed.ts reader        # the reader, on Pro, with an API token

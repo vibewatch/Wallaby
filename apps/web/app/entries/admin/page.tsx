@@ -44,7 +44,7 @@ export default async function AdminPage() {
         </form>
       </section>
       <section className="portability-card">
-        <div className="portability-title"><Sparkles size={20} /><div><h2>Wallaby Studio providers</h2><p>Set on the server with environment variables (see docs/AI_STUDIO.md); the readers’ apps use whichever is configured.</p></div></div>
+        <div className="portability-title"><Sparkles size={20} /><div><h2>Wallaby Studio providers</h2><p>Set on the server with environment variables (see docs/operations/ai-and-billing.md); the readers’ apps use whichever is configured.</p></div></div>
         <dl className="admin-providers">
           <dt>Text</dt><dd>{textProvider ? `${providerNames[textProvider.id]} · ${textProvider.model}` : "Not set up"}</dd>
           <dt>Images</dt><dd>{images ? `${images.endpoint.hostname} · ${images.model}` : "Not set up"}</dd>

@@ -71,7 +71,7 @@ class ModelFile(val url: String, val sha256: String, val bytes: Long)
 @Serializable
 class ModelDownload(val model: ModelFile, val voice: ModelFile)
 
-/** A page of an article's speech plan, from `GET /api/entries/{id}/speech` (docs/API.md). */
+/** A page of an article's speech plan, from `GET /api/entries/{id}/speech` (docs/reference/api.md). */
 @Serializable
 class SpeechPlanPage(
     val model: String = "",

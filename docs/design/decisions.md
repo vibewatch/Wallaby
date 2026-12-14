@@ -1,7 +1,7 @@
 # Design decisions
 
 This page records the decisions that shape Wallaby: what we chose, why, and what
-it costs. [Architecture](ARCHITECTURE.md) shows how the parts fit together.
+it costs. [Architecture](../architecture/overview.md) shows how the parts fit together.
 Each entry follows the same short form: **Decision**, **Why**, and
 **Trade-offs**. When a decision changes, update its entry in place instead of
 adding a new one. Wallaby is still in testing, so it keeps no compatibility
@@ -29,13 +29,13 @@ shows, and creates every other account.
 control, with no open sign-up form to attack, is the simplest privacy guarantee
 we can make.
 
-**Trade-offs.** You have to run a server. [VM deployment](VM_DEPLOYMENT.md) and
-[Production operations](PRODUCTION.md) document a path that works.
+**Trade-offs.** You have to run a server. [VM deployment](../operations/vm-deployment.md) and
+[Production operations](../operations/production.md) document a path that works.
 
 ## One set of domain functions behind both pages and API
 
 **Decision.** Server-rendered pages change data through server actions. Every
-other client uses a [JSON API](API.md). Both call the same functions in
+other client uses a [JSON API](../reference/api.md). Both call the same functions in
 `apps/web/lib/`.
 
 **Why.** Rules such as "saving a known URL merges its tags", credit checks and
@@ -69,7 +69,7 @@ the engine lets us make fetching safe and handle PDFs and multi-page articles.
 
 **Trade-offs.** The corpus needs upkeep. Scripts mirror upstream, retire configs
 for sites that no longer exist, and check live pages
-([extraction map](EXTRACTOR.md)).
+([Extraction](../architecture/extraction.md#site-rules)).
 
 ## Outbound fetches only reach the public internet
 
@@ -137,6 +137,18 @@ everywhere (set a mirror with `WALLABY_SPEECH_MODEL_MIRROR`).
 
 **Trade-offs.** The first Chinese article on a device waits for a large
 download. The apps show its progress.
+
+**Alternatives considered.**
+- **VITS AISHELL-3:** 29 MB and fast, but a plainer voice, and its export
+  doesn't return durations.
+- **MeloTTS:** its training data isn't named, and its export doesn't return
+  durations.
+- **Matcha-TTS Baker:** its data is for non-commercial use only.
+- **CosyVoice and F5-TTS:** far too large for a phone; F5-TTS's weights are
+  also non-commercial.
+
+Kokoro was the only candidate with permissive code, weights, and data, and with
+per-token durations.
 
 ## A shared Kotlin core with native interfaces on each phone
 
@@ -212,7 +224,7 @@ not embeddings.
 
 **Trade-offs.** Lexical retrieval misses some matches where the question uses
 different words from the article. The [retrieval
-evaluation](AI_STUDIO.md#retrieval-evaluation) measures how often.
+evaluation](../architecture/studio.md#library-retrieval) measures how often.
 
 ## Credits, charged only on success
 
@@ -225,12 +237,32 @@ without metering the core reading experience.
 
 **Trade-offs.** Prices per feature are fixed estimates, not exact token counts.
 
+## A lean runtime image
+
+**Decision.** One image runs both the web server and the worker:
+- an Alpine base with Node, npm, and only the dependencies that the Next.js
+  standalone output and the compiled operator scripts actually trace to;
+- migrations run at start-up;
+- operator commands keep their npm names but run compiled JavaScript, not tsx;
+- `INSTALL_CHROMIUM=true` switches the whole build to Debian, for
+  browser-rendered extraction.
+
+**Why.** Shipping the full production dependency tree made the image about
+895 MB. Tracing the dependency closure brought each database profile to about
+625 MB (−30%), with every operator command still available. The release gate
+holds the image to a size budget.
+
+**Trade-offs.** Native modules (sharp, canvas, Prisma's engines) must be built
+for the same C library as the runtime, which the build checks right after
+installing. A separate tools image for migrations would save more, but would
+add a second artifact to deploy.
+
 ## Product metrics stay on the instance
 
 **Decision.** Usage events (minutes listened, features used) are stored on the
 instance and rolled up into daily totals. The raw events are dropped after 90
 days. No article content is recorded, and readers can opt out.
-See [Product metrics](METRICS.md).
+See [Product metrics](../operations/metrics.md).
 
 **Why.** The instance's administrator needs to know whether listening and Studio
 are used. Nobody else needs to.

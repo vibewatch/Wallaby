@@ -31,40 +31,16 @@ listed or unlisted signing. The ZIP is not a signed XPI. Chrome Web Store
 publication also requires a publisher account and store review. Neither package
 is published or signed by the build.
 
-## Connect once
+## Use
 
-1. In your Wallaby instance, open **Settings → API access** and create a dedicated
-   API token for this browser. Copy it when shown; it is displayed only once.
-2. Open the extension's settings. Enter the instance's HTTPS root address
-   (for example, `https://read.example.com`) and the token. Grant access to that
-   instance when prompted and connect.
-3. Pin the Wallaby toolbar icon. Open an article and click it, or press
-   **Alt+Shift+W** (browser shortcut settings can remap it).
+Connecting the companion, saving pages, and what it sends are covered in the
+[user guide](../../docs/user-guide/browser-extension.md). Its permissions and
+security boundaries are in
+[Architecture → Security](../../docs/architecture/security.md#the-browser-companion).
 
-HTTP is accepted only for `localhost`, `127.0.0.1`, and `::1` development servers.
-Use a valid HTTPS certificate in production. Requests reject redirects: enter
-the final canonical instance address, not an address that redirects to it.
-
-## What it does
-
-- Checks whether the current article is already saved when you open the popup.
-- Saves articles and edits their title, tags, favorite state, and read state.
-- Shows the page with its host and an editable title, and tags as chips with
-  suggestions from your existing tags (Enter or a comma adds one).
-- Opens the article in Wallaby's reader or removes it from the library.
-- Saves a page or link from its context menu without overwriting an existing
-  article's metadata. The toolbar badge and next popup show the last result.
-- Optionally captures a readable article from the current page, using Mozilla
-  Readability, when saving a new article. This is useful for content you are
-  signed in to read; it does not send your cookies or bypass access controls.
-  Only save content you have permission to retain.
-
-The regular save path lets the server extract the article. If the publisher
-cannot be fetched or parsed, Wallaby may retain the URL with an incomplete
-extraction flag; the extension reports that explicitly rather than claiming
-full-text capture succeeded. Use the reader to inspect and retry extraction.
-If a request times out, reopen the popup to check whether it completed before
-retrying. There is no offline queue or automatic save on navigation.
+- HTTP is accepted only for `localhost`, `127.0.0.1`, and `::1` development
+  servers; use a valid HTTPS certificate in production.
+- Requests reject redirects, so enter the instance's final address.
 
 ## Layout
 
@@ -74,21 +50,11 @@ retrying. There is no offline queue or automatic save on navigation.
 - `scripts/build.ts` — bundles both browser targets into `dist/`
 - `tests/` — unit tests (Vitest) and browser acceptance suites (Playwright)
 
-## Privacy and permissions
+## Privacy
 
-See `privacy.html`, also bundled with the extension. API tokens stay in local
-extension storage, not browser sync, and are never returned to the popup or
-injected into websites. Authenticated requests originate only in the background
-worker/event page, omit browser cookies, and target the configured instance.
-No content script runs automatically. No analytics or remote code is loaded.
-
-Opening the popup sends the current URL to the configured instance for duplicate
-detection. Explicit page capture can include private article content: review
-the page before choosing it. Optional host access is requested only for your
-chosen instance's hostname; browser host grants include all ports, although
-requests use only the exact configured origin. Disconnect removes local
-credentials and the instance permission. Also revoke the token in Wallaby
-Settings to invalidate it server-side.
+`static/privacy.html`, bundled with the extension, is the privacy statement
+shown to users. Keep it in step with
+[Architecture → Security](../../docs/architecture/security.md#the-browser-companion).
 
 ## Development and verification
 

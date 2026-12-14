@@ -2,7 +2,7 @@
 
 Wallaby's production deployment uses one Next.js web process, one durable import worker, PostgreSQL, persistent local media, and a TLS-terminating reverse proxy. SQLite remains supported for local development and single-instance deployments. Both processes must use the same database and media directory; PostgreSQL support does not by itself provide shared media or justify adding web replicas.
 
-For the EduLoop-style Azure VM and GitHub Actions setup, see [Webstack deployment](VM_DEPLOYMENT.md), including its off-VM backup requirements.
+For the EduLoop-style Azure VM and GitHub Actions setup, see [VM deployment](vm-deployment.md), including its off-VM backup requirements.
 
 ## Release gate
 
@@ -51,8 +51,8 @@ so native dependencies match the browser-supported glibc runtime. It installs
 only Chromium's headless shell, which matches the extractor's current launch
 mode. Do not copy Debian-built native modules into the Alpine profile.
 
-See [image research](research/image-size.md) for primary sources and measurement
-definitions. To prove a particular locally built image without rebuilding it:
+Why the image is built this way is in
+[Design decisions](../design/decisions.md#a-lean-runtime-image). To prove a particular locally built image without rebuilding it:
 
 ```bash
 docker build --build-arg DATABASE_PROVIDER=postgresql -t wallaby:proof-postgresql .

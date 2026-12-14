@@ -46,7 +46,7 @@ retained for diagnosis rather than deleted.
 These local archives are not disaster recovery: VM/disk loss can destroy both
 the live data and local archives. Before relying on the service for irreplaceable
 data, schedule consistent media/key backups alongside the PostgreSQL backup and test
-restoration. Follow [the production backup procedure](PRODUCTION.md#storage-and-backups).
+restoration. Follow [the production backup procedure](production.md#storage-and-backups).
 Old local archives are not automatically deleted.
 
 ## Database credentials
@@ -88,6 +88,8 @@ Set these **production environment variables**:
 | `AZURE_SUBSCRIPTION_ID` | Webstack subscription |
 | `AZURE_RESOURCE_GROUP` | Webstack resource group |
 | `AZURE_VM_NAME` | Webstack VM |
+
+### Studio's AI provider
 
 Studio's AI text provider is optional and set in the same environment. The Azure OpenAI
 resource is in another tenant than the VM, so the VM's managed identity cannot use it: a

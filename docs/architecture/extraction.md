@@ -1,8 +1,29 @@
-# Extraction engine map
+# Extraction
 
-`packages/extractor` (`@wallaby/extractor`) is Wallaby's own TypeScript article-extraction engine. Its public behavior was validated against the extraction contracts exercised by wallabag's `ContentProxy`; the reference implementations consulted during development were `j0k3r/graby` at `3f89075` (MIT) and wallabag's integration at `f9d890d53`. It is an independent implementation, not a port of that code.
+`packages/extractor` (`@wallaby/extractor`) is Wallaby's own TypeScript engine
+for turning a web page or PDF into a clean, readable article. The server calls
+it from `lib/entries.ts` ([Server](server.md#saving-an-article)); it also works
+on its own.
 
-The engine exposes these entry points:
+## Using it
+
+```ts
+import { Extractor } from "@wallaby/extractor";
+
+const extractor = new Extractor({
+  siteConfigs: {
+    "example.com.txt": `
+      title: //h1
+      body: //article
+      strip: //aside
+    `,
+  },
+});
+
+const article = await extractor.fetchContent("https://example.com/story");
+```
+
+Entry points:
 
 - `Extractor.fetchContent(url)`
 - `Extractor.cleanupHtml(html, url)`
@@ -10,6 +31,46 @@ The engine exposes these entry points:
 - `Extractor.toggleImgNoReferrer(value)`
 - `Extractor.reloadConfigFiles(sources)`
 - `ContentExtractor`, `ConfigBuilder`, and `SiteConfig`
+
+## How it works
+
+1. **Fetch** the page. Only public addresses can be reached, and each is
+   checked again on the connection ([security boundaries](#security-boundaries)).
+2. **Site rules.** If one of the site configs matches, apply its XPath rules
+   for the title, body, author, date, and content to strip, and follow
+   multipage links.
+3. **Fallback.** Otherwise, fall back to Readability.
+4. **Sanitize** the result and extract metadata: language, images, and
+   publication date.
+5. **PDFs.** Rebuild headings and paragraphs from the text, drop running
+   headers and page numbers, read two-column papers column by column, and keep
+   each block's page ([PDF structure](#pdf-structure)).
+6. **Unreachable pages.** When a site refuses the server, has removed the page,
+   or no longer answers, read the Internet Archive's latest capture and say so
+   in the reader. Set `WALLABY_ARCHIVE_FALLBACK=false` to never contact the
+   archive.
+
+## Site rules
+
+The engine ships the CC0 site configs from
+[graby-site-config](https://github.com/j0k3r/graby-site-config): 2,037 of its
+2,059 (configs for sites that no longer exist are deleted), in
+`packages/extractor-site-config`. Every directive those configs use is either
+implemented or documented below as not applicable.
+
+| Command | What it does |
+| --- | --- |
+| `npm run test:site-configs` | Reconciles the corpus with the engine |
+| `npm run site-configs:refresh` | Mirrors a newer upstream commit and reports what changed |
+| `npm run site-configs:retire` | Finds configs whose sites are gone and deletes them |
+| `npm run site-configs:live` | Checks each config's upstream test phrases against the live pages |
+
+## Provenance
+
+The engine's public behavior was validated against the extraction contracts
+exercised by wallabag's `ContentProxy`. The references consulted were
+`j0k3r/graby` at `3f89075` (MIT) and wallabag's integration at `f9d890d53`.
+It is an independent implementation, not a port of that code.
 
 ## Contract matrix
 
@@ -119,7 +180,7 @@ Cookie state is scoped to one extraction and follows domain, path, expiry, and S
 
 Site credentials are stored only as versioned AES-256-GCM payloads with a fresh nonce per value. The deployment key is validated as a base64-encoded 32-byte value and never stored in Prisma. Rotating it requires re-entering saved credentials; corrupted or incorrectly keyed ciphertext fails authentication rather than returning partial plaintext.
 
-## Verification currently present
+## Tests
 
 The test suite covers:
 

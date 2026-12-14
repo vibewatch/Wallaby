@@ -1,7 +1,7 @@
 /**
  * Measures how well "Ask my library" retrieval finds the paragraphs that answer the 20
  * evaluation questions in lib/ai/library-evaluation.ts, in a throwaway SQLite library of 100
- * articles. No AI provider is called. Results are recorded in docs/AI_STUDIO.md.
+ * articles. No AI provider is called. Results are recorded in docs/architecture/studio.md.
  *
  *   npm run eval:library -w @wallaby/web
  */

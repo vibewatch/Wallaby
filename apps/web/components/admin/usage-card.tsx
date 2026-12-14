@@ -38,7 +38,7 @@ export function UsageCard({ report }: { report: UsageReport }) {
           {report.upgradeFeatures.map(({ feature, upgrades }) => <li key={feature ?? "none"}><span>{feature ? featureLabels[feature as AiFeature] ?? feature : "None used"}</span><strong>{upgrades}</strong></li>)}
         </ul>
       ) : <p className="muted">No upgrades in these weeks.</p>}
-      <p className="rule-help">“Listened to the end” counts articles heard to the last paragraph, of articles listened to each day. Saves count from the week they were saved, so the latest week fills in over the following seven days. Briefings opened is readers who opened their daily briefing, of readers who received one. See docs/METRICS.md for what is recorded.</p>
+      <p className="rule-help">“Listened to the end” counts articles heard to the last paragraph, of articles listened to each day. Saves count from the week they were saved, so the latest week fills in over the following seven days. Briefings opened is readers who opened their daily briefing, of readers who received one. See docs/operations/metrics.md for what is recorded.</p>
     </section>
   );
 }

@@ -1,6 +1,6 @@
 import Foundation
 
-/// The two calls the share sheet makes (docs/API.md): save a link, upload a PDF. Kept to plain
+/// The two calls the share sheet makes (docs/reference/api.md): save a link, upload a PDF. Kept to plain
 /// URLSession so the extension stays small; the app itself uses the shared Kotlin client.
 struct ShareClient {
     static let maxPdfBytes = 25 * 1024 * 1024
