@@ -1,4 +1,4 @@
-import { PrismaClient } from "@prisma/client";
+import { Prisma, PrismaClient } from "@prisma/client";
 import { expect, type Page } from "@playwright/test";
 
 export async function signIn(page: Page, username = "test-reader", password = "wallaby-test-password") {
@@ -17,7 +17,7 @@ export async function preservingPreferences<T>(body: () => Promise<T>, username 
   finally {
     if (user.preference) {
       const { id, userId, ...values } = user.preference;
-      await prisma.userPreference.update({ where: { id, userId }, data: values });
+      await prisma.userPreference.update({ where: { id, userId }, data: { ...values, briefingSource: values.briefingSource ?? Prisma.DbNull } });
     }
     await prisma.$disconnect();
   }
