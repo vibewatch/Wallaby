@@ -3,7 +3,9 @@ import { JSDOM } from "jsdom";
 import { db } from "@/lib/db";
 import { blockText, readableBlocks } from "@/lib/ai/blocks";
 
-export type Source = { n: number; entryId: string; title: string; url: string; domain: string | null; paragraphs: string[] };
+/** A numbered source: a whole article, or (when asking the library) one `paragraph` of it. */
+export type Source = { n: number; entryId: string; title: string; url: string; domain: string | null; paragraphs: string[]; paragraph?: number };
+export type CitedSource = { n: number; entryId: string; title: string; paragraph: number | null };
 
 /** About 150,000 tokens: room for the answer, and a bound on what one question can cost. */
 export const maximumSourceCharacters = 600_000;
@@ -42,8 +44,8 @@ export function toSources(entries: SourceEntry[]): Source[] {
 const sourceSelect = { id: true, title: true, url: true, domainName: true, content: true } as const;
 
 export class SourceNotFoundError extends Error {
-  constructor(what: "entry" | "notebook") {
-    super(what === "entry" ? "That entry is no longer in your library" : "That notebook no longer exists");
+  constructor(what: "entry" | "notebook" | "thread") {
+    super(what === "entry" ? "That entry is no longer in your library" : what === "notebook" ? "That notebook no longer exists" : "That conversation no longer exists");
     this.name = "SourceNotFoundError";
   }
 }
@@ -82,11 +84,11 @@ export function formatSources(sources: Source[]): string {
   ].join("\n")).join("\n\n");
 }
 
-/** The `[n]` markers an answer cites, mapped to the sources they name. */
-export function citedSources(text: string, sources: Source[]): { n: number; entryId: string; title: string }[] {
+/** The `[n]` markers an answer cites, mapped to the sources they name (and their paragraph, when a source is one). */
+export function citedSources(text: string, sources: Source[]): CitedSource[] {
   const cited = new Set<number>();
   for (const match of text.matchAll(/\[(\d{1,3}(?:\s*,\s*\d{1,3})*)\]/g)) {
     for (const value of match[1].split(",")) cited.add(Number(value.trim()));
   }
-  return sources.filter((source) => cited.has(source.n)).map((source) => ({ n: source.n, entryId: source.entryId, title: source.title }));
+  return sources.filter((source) => cited.has(source.n)).map((source) => ({ n: source.n, entryId: source.entryId, title: source.title, paragraph: source.paragraph ?? null }));
 }

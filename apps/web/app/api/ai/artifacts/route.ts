@@ -13,9 +13,11 @@ const body = z.object({
   entryId: z.string().min(1).max(100).optional(),
   notebookId: z.string().min(1).max(100).optional(),
   regenerate: z.boolean().optional(),
+  /** For translations: the target language (a BCP 47 tag); the reader's preference when omitted. */
+  language: z.string().min(2).max(35).optional(),
 }).strict();
 
-/** Queues a summary, Studio document, audio overview script, or illustration, and starts it now. */
+/** Queues a summary, Studio document, audio overview script, illustration, or translation, and starts it now. */
 export async function POST(request: Request) {
   const userId = await authenticateApiRequest(request);
   if (!userId) return unauthorized();
@@ -24,7 +26,7 @@ export async function POST(request: Request) {
   const parsed = body.safeParse(json.value);
   if (!parsed.success) return invalidRequest(parsed.error);
   try {
-    const artifact = await requestArtifact(userId, parsed.data.kind, parsed.data, { regenerate: parsed.data.regenerate });
+    const artifact = await requestArtifact(userId, parsed.data.kind, parsed.data, { regenerate: parsed.data.regenerate, language: parsed.data.language });
     if (artifact.status === "queued") after(() => processArtifact(artifact.id));
     return Response.json(serializeArtifact(artifact), { status: artifact.status === "ready" ? 200 : 202 });
   } catch (error) {

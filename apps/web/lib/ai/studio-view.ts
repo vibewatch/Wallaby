@@ -1,6 +1,6 @@
 import { availableFeatures } from "@/lib/ai/availability";
 import { artifactLabels, type ArtifactKind } from "@/lib/ai/artifacts";
-import { loadThread, type AskTarget, type CitedSource } from "@/lib/ai/ask";
+import type { AskTarget } from "@/lib/ai/ask";
 import { studioDocuments, studioKinds } from "@/lib/ai/prompts";
 import { serializeArtifact } from "@/lib/ai/serialize";
 import { planState, type PlanState } from "@/lib/billing/entitlements";
@@ -50,14 +50,4 @@ export async function studioArtifacts(userId: string, target: AskTarget, kinds?:
     take: 50,
   });
   return artifacts.map(serializeArtifact);
-}
-
-export async function threadMessages(userId: string, target: AskTarget) {
-  const thread = await loadThread(userId, target);
-  return (thread?.messages ?? []).map((message) => ({
-    id: message.id,
-    role: message.role === "user" ? "user" as const : "assistant" as const,
-    content: message.content,
-    sources: Array.isArray(message.sources) ? message.sources as CitedSource[] : [],
-  }));
 }

@@ -10,11 +10,13 @@ import {
   SummarySchema, summaryInstruction, type StudioKind,
 } from "@/lib/ai/prompts";
 import { formatSources, loadSources, SourceNotFoundError, SourcesTooLongError } from "@/lib/ai/sources";
+import { translateParagraphs, TranslationMismatchError } from "@/lib/ai/translation";
 import { AiAccessError, assertEntitled, chargeCredits } from "@/lib/billing/entitlements";
-import { featureCredits, featureLabels, type AiFeature } from "@/lib/billing/plans";
+import { featureCredits, featureLabels, translationCredits, type AiFeature } from "@/lib/billing/plans";
+import { languageName, normalizeLanguage, translationLanguage } from "@/lib/translation-language";
 
 /** Narration is not here: the reader's browser speaks the article with the on-device voice. */
-export const artifactKinds = ["summary", ...studioKinds, "audio_overview", "illustration"] as const;
+export const artifactKinds = ["summary", ...studioKinds, "audio_overview", "illustration", "translation"] as const;
 export type ArtifactKind = (typeof artifactKinds)[number];
 
 export function isArtifactKind(value: unknown): value is ArtifactKind {
@@ -22,7 +24,7 @@ export function isArtifactKind(value: unknown): value is ArtifactKind {
 }
 
 export function featureOf(kind: ArtifactKind): AiFeature {
-  if (kind === "summary" || kind === "audio_overview" || kind === "illustration") return kind;
+  if (kind === "summary" || kind === "audio_overview" || kind === "illustration" || kind === "translation") return kind;
   return "studio";
 }
 
@@ -35,10 +37,11 @@ export const artifactLabels: Record<ArtifactKind, string> = {
   mind_map: studioDocuments.mind_map.label,
   audio_overview: "Audio overview",
   illustration: "Illustration",
+  translation: "Translation",
 };
 
 /** Kinds that describe one article only, and are kept once made rather than made again. */
-const entryOnlyKinds = new Set<ArtifactKind>(["summary"]);
+const entryOnlyKinds = new Set<ArtifactKind>(["summary", "translation"]);
 
 export class ArtifactRequestError extends Error {
   constructor(message: string) {
@@ -49,12 +52,23 @@ export class ArtifactRequestError extends Error {
 
 type Target = { entryId?: string | null; notebookId?: string | null };
 
+/** The target language of a translation request: the one asked for, else the reader's preference. */
+async function requestedLanguage(userId: string, language: string | undefined): Promise<string> {
+  if (language !== undefined) {
+    const normalized = normalizeLanguage(language);
+    if (!normalized) throw new ArtifactRequestError("Choose a language such as zh-CN, es, or ja");
+    return normalized;
+  }
+  return translationLanguage(await db.userPreference.findUnique({ where: { userId }, select: { language: true, translationLanguage: true } }));
+}
+
 /**
  * Queues something to generate, after checking the reader's plan and credits. A request that is
- * already queued or running is returned instead of repeated, and a summary that exists is reused
- * unless the reader asks for a new one.
+ * already queued or running is returned instead of repeated, and a summary or translation that
+ * exists is reused unless the reader asks for a new one. A translation is one per article and
+ * language, and costs by the article's length.
  */
-export async function requestArtifact(userId: string, kind: ArtifactKind, target: Target, options: { regenerate?: boolean } = {}): Promise<AiArtifact> {
+export async function requestArtifact(userId: string, kind: ArtifactKind, target: Target, options: { regenerate?: boolean; language?: string } = {}): Promise<AiArtifact> {
   const entryId = target.entryId || null;
   const notebookId = target.notebookId || null;
   if (Boolean(entryId) === Boolean(notebookId)) throw new ArtifactRequestError("Choose an article or a notebook");
@@ -62,7 +76,8 @@ export async function requestArtifact(userId: string, kind: ArtifactKind, target
   const feature = featureOf(kind);
   if (!availableFeatures()[feature]) throw new AiAccessError("unavailable", `${featureLabels[feature]} are not set up on this instance.`, feature);
 
-  const where = { userId, entryId, notebookId, kind };
+  const language = kind === "translation" ? await requestedLanguage(userId, options.language) : null;
+  const where = { userId, entryId, notebookId, kind, language };
   const pending = await db.aiArtifact.findFirst({ where: { ...where, status: { in: ["queued", "running"] } }, orderBy: { createdAt: "desc" } });
   if (pending) return pending;
   if (entryOnlyKinds.has(kind) && !options.regenerate) {
@@ -72,7 +87,7 @@ export async function requestArtifact(userId: string, kind: ArtifactKind, target
 
   const { sources } = await loadSources(userId, { entryId, notebookId });
   if (!sources.some((source) => source.paragraphs.length)) throw new ArtifactRequestError("There is no readable text to work from yet");
-  const credits = featureCredits[feature];
+  const credits = kind === "translation" ? translationCredits(sources[0].paragraphs.reduce((total, paragraph) => total + paragraph.length, 0)) : featureCredits[feature];
   await assertEntitled(userId, feature, credits);
   return db.aiArtifact.create({ data: { ...where, credits } });
 }
@@ -82,6 +97,11 @@ type Generated = { title?: string; content?: Prisma.InputJsonValue; media?: { da
 async function generate(artifact: AiArtifact): Promise<Generated> {
   const kind = artifact.kind as ArtifactKind;
   const { title, sources } = await loadSources(artifact.userId, { entryId: artifact.entryId, notebookId: artifact.notebookId });
+  if (kind === "translation") {
+    const language = artifact.language ?? translationLanguage(null);
+    const { content, usage } = await translateParagraphs(title, sources[0]?.paragraphs ?? [], language);
+    return { title: `${languageName(language)} translation of ${title}`, content, usage };
+  }
   const formatted = formatSources(sources);
 
   if (kind === "summary") {
@@ -112,7 +132,8 @@ async function generate(artifact: AiArtifact): Promise<Generated> {
 /** Errors the reader can act on keep their message; anything else is reported generically. */
 function failureMessage(error: unknown): string {
   if (error instanceof AiRefusalError || error instanceof AiProviderError || error instanceof ImageError
-    || error instanceof SourcesTooLongError || error instanceof SourceNotFoundError || error instanceof ArtifactRequestError) return error.message;
+    || error instanceof SourcesTooLongError || error instanceof SourceNotFoundError || error instanceof ArtifactRequestError
+    || error instanceof TranslationMismatchError) return error.message;
   return "Something went wrong while generating this. Nothing was charged; try again.";
 }
 

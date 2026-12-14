@@ -116,7 +116,34 @@ export async function rankedEntryIds(userId: string, term: string, where: Prisma
   const tokens = tokenizeSearch(term);
   const match = postgresql() ? postgresMatchExpression(tokens) : ftsMatchExpression(tokens);
   if (!match || (await searchEngine()) !== "index") return null;
+  const ranked = await indexedEntryIds(userId, match, where, limit);
+  if (!ranked) return null;
 
+  // Tag labels are relational, so they are unioned in behind the ranked hits.
+  // Searching for a tag the way you search for prose already worked before the
+  // index existed, and losing it here would be a regression.
+  const tagged = await db.entry.findMany({
+    where: { AND: [where, { userId, tags: { some: { label: containsText(term) } } }] },
+    select: { id: true },
+    take: limit,
+  });
+  return [...new Set([...ranked, ...tagged.map(({ id }) => id)])].slice(0, limit);
+}
+
+/**
+ * Entries that contain any of the words, best first: recall for questions rather than a search
+ * box, where requiring every word of a sentence would find nothing. `null` means there is no
+ * index and the caller should scan instead.
+ */
+export async function rankedEntryIdsForAnyTerm(userId: string, terms: string[], where: Prisma.EntryWhereInput = {}, limit = SEARCH_CANDIDATE_LIMIT): Promise<string[] | null> {
+  const words = [...new Set(terms.flatMap(splitWords))].slice(0, MAX_TOKENS * 2);
+  if (!words.length || (await searchEngine()) !== "index") return null;
+  const match = postgresql() ? words.map((word) => `'${word}':*`).join(" | ") : words.map((word) => `"${word}"*`).join(" OR ");
+  return indexedEntryIds(userId, match, where, limit);
+}
+
+/** Runs a prepared index expression in batches, keeping entries `where` allows, in rank order. */
+async function indexedEntryIds(userId: string, match: string, where: Prisma.EntryWhereInput, limit: number): Promise<string[] | null> {
   const ranked: string[] = [];
   try {
     for (let offset = 0; ranked.length < limit; offset += SEARCH_CANDIDATE_LIMIT) {
@@ -144,16 +171,7 @@ export async function rankedEntryIds(userId: string, term: string, where: Prisma
     if (!missingSearchIndex(error)) throw error;
     return null;
   }
-
-  // Tag labels are relational, so they are unioned in behind the ranked hits.
-  // Searching for a tag the way you search for prose already worked before the
-  // index existed, and losing it here would be a regression.
-  const tagged = await db.entry.findMany({
-    where: { AND: [where, { userId, tags: { some: { label: containsText(term) } } }] },
-    select: { id: true },
-    take: limit,
-  });
-  return [...new Set([...ranked, ...tagged.map(({ id }) => id)])].slice(0, limit);
+  return ranked;
 }
 
 type EntryQueryOptions = {
@@ -270,7 +288,7 @@ export function searchSnippet(content: string, tokens: SearchTokens, width = 180
 
 // Combining marks (\p{M}) belong to their word: vowel signs and viramas in Devanagari, Bengali, Tamil, and
 // other scripts, and decomposed accents in Latin ones.
-function splitWords(value: string): string[] {
+export function splitWords(value: string): string[] {
   return (value.toLowerCase().match(/[\p{L}\p{M}\p{N}_]+/gu) ?? []).map((word) => word.slice(0, MAX_TOKEN_LENGTH));
 }
 

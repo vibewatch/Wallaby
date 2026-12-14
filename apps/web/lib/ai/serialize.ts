@@ -9,6 +9,7 @@ export function serializeArtifact(artifact: AiArtifact) {
     title: artifact.title,
     entryId: artifact.entryId,
     notebookId: artifact.notebookId,
+    language: artifact.language,
     content: artifact.status === "ready" ? artifact.content : null,
     mediaUrl: artifact.status === "ready" && artifact.mediaPath ? `/api/ai/artifacts/${artifact.id}/media` : null,
     mediaType: artifact.mediaType,

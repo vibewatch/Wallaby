@@ -26,7 +26,8 @@ import {
 } from "@/lib/actions";
 import { requireUser } from "@/lib/auth-user";
 import { serializeArtifact } from "@/lib/ai/serialize";
-import { studioArtifacts, studioContext, studioOptions, threadMessages } from "@/lib/ai/studio-view";
+import { threadMessages } from "@/lib/ai/ask";
+import { studioArtifacts, studioContext, studioOptions } from "@/lib/ai/studio-view";
 import { featureCredits } from "@/lib/billing/plans";
 import { db } from "@/lib/db";
 import { tagSuggestions } from "@/lib/entries";
@@ -63,7 +64,7 @@ export default async function EntryPage({ params, searchParams }: PageProps) {
   const [neighbours, studio, messages, artifacts, latest, notebooks] = await Promise.all([
     list ? findListNeighbours(user.id, list, entry, preference?.readingSpeed ?? 200) : null,
     studioContext(user.id),
-    threadMessages(user.id, target),
+    threadMessages(user.id, target).then((thread) => thread.messages),
     studioArtifacts(user.id, target, ["briefing", "study_guide", "faq", "timeline", "mind_map", "audio_overview", "illustration"]),
     db.aiArtifact.findMany({ where: { userId: user.id, entryId: entry.id, notebookId: null, kind: "summary", status: { not: "failed" } }, orderBy: { createdAt: "desc" } }),
     db.notebook.findMany({ where: { userId: user.id }, orderBy: { updatedAt: "desc" }, select: { id: true, title: true }, take: 50 }),
