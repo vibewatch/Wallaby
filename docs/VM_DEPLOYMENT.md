@@ -89,6 +89,23 @@ Set these **production environment variables**:
 | `AZURE_RESOURCE_GROUP` | Webstack resource group |
 | `AZURE_VM_NAME` | Webstack VM |
 
+Studio's AI text provider is optional and set in the same environment. The Azure OpenAI
+resource is in another tenant than the VM, so the VM's managed identity cannot use it: a
+service principal in the resource's tenant, with only **Cognitive Services OpenAI User** on that
+resource, signs in with a client secret. The deploy passes these to the containers as
+`WALLABY_AI_PROVIDER`, `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_DEPLOYMENT`, `AZURE_TENANT_ID`,
+`AZURE_CLIENT_ID`, and `AZURE_CLIENT_SECRET`; once set, a value stays in `app.env` until
+replaced.
+
+| Variable or secret | Purpose |
+| --- | --- |
+| `WALLABY_AI_PROVIDER` | `azure-openai` |
+| `WALLABY_AI_ENDPOINT` | The resource's endpoint, such as `https://<resource>.services.ai.azure.com` |
+| `WALLABY_AI_DEPLOYMENT` | The model deployment, such as `gpt-6-luna` |
+| `WALLABY_AI_TENANT_ID` | The resource's tenant |
+| `WALLABY_AI_CLIENT_ID` | The service principal's application ID |
+| `WALLABY_AI_CLIENT_SECRET` (secret) | Its client secret; it expires, so rotate it before the date Entra ID shows |
+
 Set repository variable `VM_DEPLOY_ENABLED=true` to enable automatic deployment.
 Keep the identity and federation in Webstack's infrastructure inventory; when
 adopting an identity initially created through Azure CLI into Terraform, import
