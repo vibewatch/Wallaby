@@ -1,12 +1,14 @@
-import { Braces, Download, KeyRound, LockKeyhole, Play, Route, Rss, Save, SlidersHorizontal, Sparkles, Tags, Trash2, Upload } from "lucide-react";
+import { Braces, ChartNoAxesColumn, Download, Highlighter, KeyRound, LockKeyhole, Play, Route, Rss, Save, SlidersHorizontal, Sparkles, Tags, Trash2, Upload } from "lucide-react";
 import type { Metadata } from "next";
 
 import Link from "next/link";
 
 import { AccountSettings } from "@/components/account-settings";
+import { ActionForm } from "@/components/action-form";
 import { CreateTokenForm } from "@/components/create-token-form";
 import { TwoFactorSettings } from "@/components/two-factor-settings";
-import { deleteIgnoreOriginRule, deleteSiteCredential, deleteTag, deleteTaggingRule, importTaggingRules, renameTag, resetTaggingRules, revokeApiToken, revokeFeedToken, rotateFeedToken, runTaggingRules, saveIgnoreOriginRule, saveSiteCredential, saveTaggingRule, updateFeedLimit, updateIgnoreOriginRule, updatePreferences, updateTaggingRule } from "@/lib/actions";
+import { defaultAnnotationTemplate, templatePlaceholders } from "@/lib/annotation-markdown";
+import { deleteIgnoreOriginRule, deleteSiteCredential, deleteTag, deleteTaggingRule, importTaggingRules, renameTag, resetTaggingRules, revokeApiToken, revokeFeedToken, rotateFeedToken, runTaggingRules, saveAnnotationTemplate, saveUsageMetrics, saveIgnoreOriginRule, saveSiteCredential, saveTaggingRule, updateFeedLimit, updateIgnoreOriginRule, updatePreferences, updateTaggingRule } from "@/lib/actions";
 import { requireUser } from "@/lib/auth-user";
 import { planState } from "@/lib/billing/entitlements";
 import { db } from "@/lib/db";
@@ -51,9 +53,11 @@ export default async function SettingsPage() {
           <label><span>Reading speed (words/min)</span><input type="number" name="readingSpeed" min="50" max="1000" defaultValue={preference.readingSpeed} /></label>
           <label><span>Language</span><input name="language" defaultValue={preference.language} /></label>
           <label><span>Colour theme</span><select name="theme" defaultValue={preference.theme}><option value="auto">Match system</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
-          <label><span>Reader typeface</span><select name="font" defaultValue={preference.font}><option value="serif">Serif</option><option value="sans">Sans serif</option></select></label>
+          <label><span>Reader typeface</span><select name="font" defaultValue={preference.font}><option value="serif">Serif</option><option value="sans">Sans serif</option><option value="hyperlegible">Atkinson Hyperlegible</option><option value="dyslexic">OpenDyslexic</option></select></label>
           <label><span>Text size</span><input type="number" name="fontSize" min="0.75" max="2" step="0.05" defaultValue={preference.fontSize} /></label>
           <label><span>Line height</span><input type="number" name="lineHeight" min="1.2" max="2.5" step="0.05" defaultValue={preference.lineHeight} /></label>
+          <label><span>Letter spacing (em)</span><input type="number" name="letterSpacing" min="0" max="0.3" step="0.01" defaultValue={preference.letterSpacing} /></label>
+          <label><span>Background tint</span><select name="readerTint" defaultValue={preference.readerTint}><option value="none">None</option><option value="cream">Cream</option><option value="blue">Blue</option><option value="green">Green</option><option value="grey">Grey</option></select></label>
           <label><span>Reader width (px)</span><input type="number" name="maxWidth" min="480" max="1400" defaultValue={preference.maxWidth} /></label>
           <label><span>After archiving an entry</span><select name="afterArchive" defaultValue={preference.afterArchive}><option value="stay">Stay on it</option><option value="next">Open the next entry in the list</option><option value="list">Return to the list</option></select></label>
           <label><span>Library layout</span><select name="libraryLayout" defaultValue={preference.libraryLayout}><option value="list">List</option><option value="grid">Grid</option></select></label>
@@ -63,6 +67,30 @@ export default async function SettingsPage() {
           <label className="custom-css-field"><span>Custom article CSS declarations</span><textarea name="customCss" rows={4} defaultValue={preference.customCss ?? ""} placeholder="letter-spacing: .01em; text-align: justify;" /></label>
           <button className="primary-button">Save preferences</button>
         </form>
+      </section>
+      <section className="settings-section" id="privacy">
+        <div className="settings-label"><ChartNoAxesColumn size={18} /><div><h2>Usage metrics</h2><p>Help whoever runs this Wallaby see which features get used.</p></div></div>
+        <div className="settings-content">
+          <ActionForm action={saveUsageMetrics} className="settings-form usage-metrics-form">
+            <label className="settings-toggle"><input type="checkbox" name="usageMetrics" value="1" defaultChecked={preference.usageMetrics} /><span>Record my usage for this instance&apos;s administrator</span></label>
+            <p className="rule-help">Wallaby records what you do, never what you read: that you saved, opened, or listened to an article (by its id, with seconds listened), and which Studio features you used. No titles, addresses, text, or highlights; nothing leaves this server. The administrator sees weekly totals across all readers. Details are kept 90 days. Turning this off deletes your recorded events.</p>
+            <button className="secondary-button">Save</button>
+          </ActionForm>
+        </div>
+      </section>
+      <section className="settings-section" id="highlights">
+        <div className="settings-label"><Highlighter size={18} /><div><h2>Highlights export</h2><p>Markdown files for Obsidian and other note-taking apps.</p></div></div>
+        <div className="settings-content">
+          <p><a className="secondary-button" href="/api/annotations/export.zip" download><Download size={13} /> Export all highlights (ZIP)</a></p>
+          <ActionForm action={saveAnnotationTemplate} className="template-form">
+            <label htmlFor="annotation-template"><span>Markdown template</span></label>
+            <textarea key={preference.annotationTemplate ?? "default"} id="annotation-template" name="template" rows={14} spellCheck={false} defaultValue={preference.annotationTemplate ?? defaultAnnotationTemplate} aria-describedby="annotation-template-help" />
+            <p className="rule-help" id="annotation-template-help">
+              Placeholders are replaced with text, never run. Article: {templatePlaceholders.entry.map((name) => `{{${name}}}`).join(", ")}. Repeat a part for each highlight between {"{{#highlights}}"} and {"{{/highlights}}"}, where you can also use {templatePlaceholders.highlight.map((name) => `{{${name}}}`).join(", ")}. Values are escaped for YAML in the front matter and for Markdown elsewhere; a line whose placeholders are all empty is left out. Scripts can fetch new and changed highlights from <code>/api/annotations?since=</code>.
+            </p>
+            <div className="inline-actions"><button className="primary-button" name="intent" value="save">Save template</button><button className="secondary-button" name="intent" value="reset">Reset to default</button></div>
+          </ActionForm>
+        </div>
       </section>
       <section className="settings-section">
         <div className="settings-label"><Route size={18} /><div><h2>Redirect origins</h2><p>Choose redirect sources that should not be retained as article origins.</p></div></div>

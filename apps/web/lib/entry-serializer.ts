@@ -1,5 +1,7 @@
 import type { Annotation, Entry, Tag } from "@prisma/client";
 
+import { parseAnchors } from "@/lib/annotation-anchors";
+
 type SerializableEntry = Pick<Entry,
   | "id" | "url" | "originUrl" | "title" | "summary" | "domainName" | "language" | "readingTime"
   | "previewPicture" | "publishedAt" | "publishedBy" | "archived" | "archivedAt" | "starred" | "starredAt"
@@ -40,7 +42,9 @@ export function serializeAnnotation(annotation: Annotation) {
     entryId: annotation.entryId,
     text: annotation.text,
     quote: annotation.quote,
+    color: annotation.color,
     ranges: annotation.ranges,
+    anchors: parseAnchors(annotation.anchors),
     createdAt: annotation.createdAt.toISOString(),
     updatedAt: annotation.updatedAt.toISOString(),
   };
@@ -50,7 +54,7 @@ export function serializeAnnotation(annotation: Annotation) {
 export function serializeExportEntry(entry: SerializableEntry & { content: string; annotations: Annotation[] }) {
   return {
     ...serializeEntry(entry, { content: true }),
-    annotations: entry.annotations.map(({ text, quote, ranges, createdAt }) => ({ text, quote, ranges, createdAt: createdAt.toISOString() })),
+    annotations: entry.annotations.map(({ text, quote, color, ranges, anchors, createdAt }) => ({ text, quote, color, ranges, anchors: parseAnchors(anchors), createdAt: createdAt.toISOString() })),
   };
 }
 

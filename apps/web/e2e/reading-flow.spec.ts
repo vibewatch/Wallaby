@@ -44,7 +44,7 @@ test("reader can save extracted content, organize it, annotate it, and share it"
 
   await page.goto("/entries?view=all");
   await expect(page.getByRole("heading", { name: title })).toBeVisible();
-  await page.getByRole("link", { name: `Read ${title}` }).click();
+  await page.getByRole("link", { name: title, exact: true }).click();
   await expect(page.getByRole("heading", { name: title, level: 1 })).toBeVisible();
   await expect(page.locator(".article-content")).toContainText("keeping knowledge available");
 
@@ -1447,6 +1447,57 @@ test("selected article text becomes a persisted, rendered highlight", async ({ p
     const annotation = page.locator(".annotation-list article", { hasText: note });
     await annotation.getByRole("button", { name: "Delete" }).click();
     await expect(page.locator("mark.annotation-highlight")).toHaveCount(0);
+  } finally {
+    await page.request.delete(`/api/entries/${entry.id}`);
+  }
+});
+
+test("a highlight sent as a quote shows on the web and exports as Markdown", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop-chrome", "Server-side highlight resolution needs one browser profile");
+  await signIn(page);
+  const unique = Date.now();
+  const title = `Quote highlight ${unique}`;
+  const response = await page.request.post("/api/entries", { data: {
+    url: `https://quotes-${unique}.example/article`,
+    title,
+    content: `<article><p>The tide comes in. The tide goes out.</p><p>Then the <em>tide comes</em> in again.</p></article>`,
+  } });
+  const entry = await response.json() as { id: string };
+  try {
+    // An app without DOM ranges picks the second "tide comes in" by its context.
+    const posted = await page.request.post(`/api/entries/${entry.id}/annotations`, { data: { quote: "tide comes in", prefix: "Then the ", suffix: " again.", text: "Second wave", color: "blue" } });
+    expect(posted.status()).toBe(201);
+    const highlight = await posted.json() as { id: string; anchors: unknown };
+    expect(highlight.anchors).toEqual([{ paragraph: 1, start: 9, end: 22 }]);
+    expect((await page.request.post(`/api/entries/${entry.id}/annotations`, { data: { quote: "no such words" } })).status()).toBe(422);
+
+    await page.goto(`/entries/${entry.id}`);
+    await expect(page.locator(".article-content")).toHaveAttribute("data-annotator-ready", "true");
+    const marks = page.locator(`mark.annotation-highlight[data-annotation-id="${highlight.id}"]`);
+    await expect(marks).toHaveText(["tide comes in"]);
+    await expect(marks.first()).toHaveAttribute("data-color", "blue");
+    await expect(page.locator(".article-content p").first().locator("mark")).toHaveCount(0);
+
+    const markdown = await (await page.request.get(`/api/entries/${entry.id}/annotations/export.md`)).text();
+    expect(markdown).toContain(`title: "${title}"`);
+    expect(markdown).toContain(`> tide comes in\n\nSecond wave\n\n[Open in Wallaby](`);
+    expect(markdown).toContain(`/entries/${entry.id}#annotation-${highlight.id})`);
+
+    await page.goto("/entries/settings#highlights");
+    // Typing before hydration would be merged with the server-rendered text.
+    await page.waitForLoadState("networkidle");
+    const template = page.getByLabel("Markdown template");
+    await template.fill("{{#highlights}}* {{quote}} — {{title}}\n{{/highlights}}");
+    await expect(template).toHaveValue("{{#highlights}}* {{quote}} — {{title}}\n{{/highlights}}");
+    await page.getByRole("button", { name: "Save template" }).click();
+    await expect(page.getByText("Export template saved")).toBeVisible();
+    // The form keeps showing the saved template after React resets it.
+    await expect(template).toHaveValue("{{#highlights}}* {{quote}} — {{title}}\n{{/highlights}}");
+    expect(await (await page.request.get(`/api/entries/${entry.id}/annotations/export.md`)).text()).toBe(`* tide comes in — ${title}\n`);
+    await page.getByRole("button", { name: "Reset to default" }).click();
+    await expect(page.getByText("Export template reset to the default")).toBeVisible();
+    const zip = await page.request.get("/api/annotations/export.zip");
+    expect(zip.headers()["content-type"]).toBe("application/zip");
   } finally {
     await page.request.delete(`/api/entries/${entry.id}`);
   }

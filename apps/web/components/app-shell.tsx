@@ -45,7 +45,8 @@ export function AppShell({ children, user, theme, counts, tags, tagCount }: AppS
               <nav className="sidebar-nav" aria-label="Library">
                 <p className="nav-heading">Library</p>
                 {navigation.map(({ key, label, icon: Icon }) => (
-                  <NavLink href={`/entries?view=${key}`} key={key} label={label}>
+                  // Named by its text and count (the text is only visually hidden when the sidebar is narrow).
+                  <NavLink href={`/entries?view=${key}`} key={key}>
                     <Icon size={17} /><span>{label}</span><small>{counts[key as keyof typeof counts]}</small>
                   </NavLink>
                 ))}
@@ -61,11 +62,11 @@ export function AppShell({ children, user, theme, counts, tags, tagCount }: AppS
                 <p className="nav-heading"><span>Tags</span><Tags size={14} /></p>
                 {tags.map((tag) => (
                   // The count covers every entry with the tag, so the link must too.
-                  <NavLink href={`/entries?view=all&tag=${encodeURIComponent(tag.slug)}`} key={tag.id} label={tag.label}>
+                  <NavLink href={`/entries?view=all&tag=${encodeURIComponent(tag.slug)}`} key={tag.id}>
                     <span className="tag-dot" /> <span>{tag.label}</span><small>{tag._count.entries}</small>
                   </NavLink>
                 ))}
-                {tagCount ? <NavLink href="/entries/tags" className="all-tags-link" label="All tags"><Tags size={15} /><span>All tags</span><small>{tagCount}</small></NavLink> : null}
+                {tagCount ? <NavLink href="/entries/tags" className="all-tags-link"><Tags size={15} /><span>All tags</span><small>{tagCount}</small></NavLink> : null}
                 {!tags.length ? <p className="sidebar-empty">Tags appear here as you organize entries.</p> : null}
               </nav>
             </Suspense>

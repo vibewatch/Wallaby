@@ -45,6 +45,19 @@ export function ReaderAssistant({ entryId, notes, noteCount, summary: initialSum
     window.localStorage.setItem(tabKey, next);
   }
 
+  /** Arrow keys, Home, and End move between the tabs, as in the WAI-ARIA tabs pattern. */
+  function onTabKey(event: React.KeyboardEvent<HTMLDivElement>) {
+    const order: Tab[] = ["notes", "assistant"];
+    const index = order.indexOf(tab);
+    const next = event.key === "ArrowRight" ? order[(index + 1) % order.length]
+      : event.key === "ArrowLeft" ? order[(index + order.length - 1) % order.length]
+        : event.key === "Home" ? order[0] : event.key === "End" ? order[order.length - 1] : null;
+    if (!next) return;
+    event.preventDefault();
+    choose(next);
+    document.getElementById(`reader-tab-${next}`)?.focus();
+  }
+
   async function summarize(regenerate = false) {
     setSummarizing(true);
     setError(null);
@@ -75,12 +88,12 @@ export function ReaderAssistant({ entryId, notes, noteCount, summary: initialSum
 
   return (
     <aside className={`annotations-panel reader-panel ${tab === "assistant" ? "assistant-active" : ""}`}>
-      <div className="reader-panel-tabs" role="tablist" aria-label="Reader panel">
-        <button type="button" role="tab" aria-selected={tab === "notes"} className={tab === "notes" ? "active" : ""} onClick={() => choose("notes")}><Highlighter size={15} /> Notes <small>{noteCount}</small></button>
-        <button type="button" role="tab" aria-selected={tab === "assistant"} className={tab === "assistant" ? "active" : ""} onClick={() => choose("assistant")}><Sparkles size={15} /> Assistant</button>
+      <div className="reader-panel-tabs" role="tablist" aria-label="Reader panel" onKeyDown={onTabKey}>
+        <button type="button" role="tab" id="reader-tab-notes" aria-controls="reader-panel-notes" aria-selected={tab === "notes"} tabIndex={tab === "notes" ? 0 : -1} className={tab === "notes" ? "active" : ""} onClick={() => choose("notes")}><Highlighter size={15} aria-hidden /> Notes <small>{noteCount}</small></button>
+        <button type="button" role="tab" id="reader-tab-assistant" aria-controls="reader-panel-assistant" aria-selected={tab === "assistant"} tabIndex={tab === "assistant" ? 0 : -1} className={tab === "assistant" ? "active" : ""} onClick={() => choose("assistant")}><Sparkles size={15} aria-hidden /> Assistant</button>
       </div>
-      <div role="tabpanel" hidden={tab !== "notes"}>{notes}</div>
-      <div role="tabpanel" hidden={tab !== "assistant"} className="assistant-panel">
+      <div role="tabpanel" id="reader-panel-notes" aria-labelledby="reader-tab-notes" hidden={tab !== "notes"}>{notes}</div>
+      <div role="tabpanel" id="reader-panel-assistant" aria-labelledby="reader-tab-assistant" hidden={tab !== "assistant"} className="assistant-panel">
         <section className="assistant-section">
           <h2>Summary</h2>
           {summary?.status === "ready" ? (

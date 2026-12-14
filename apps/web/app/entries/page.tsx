@@ -96,10 +96,11 @@ export default async function EntriesPage({ searchParams }: { searchParams: Sear
         <div><p className="eyebrow">Your personal reading space</p><h1>{label.title}<span className="heading-count" aria-hidden="true">{total}</span></h1><p>{label.subtitle}</p></div>
         <AddEntry tagSuggestions={tagLabels} />
       </header>
-      {resumeEntry ? <Link className="continue-reading" href={entryHref(resumeEntry.id, list)} aria-label={`Continue reading ${resumeEntry.title}`}>
-        <span className="continue-icon"><BookOpenText size={25} strokeWidth={1.5} /></span>
-        <div><p className="eyebrow">Pick up where you left off</p><h2>{resumeEntry.title}</h2><p>{resumeEntry.domainName ?? "Saved article"} <span>· {progressPercent(resumeEntry.readingProgress)}% read</span></p></div>
-        <span className="continue-action">Continue <ArrowRight size={18} /></span>
+      {resumeEntry ? <Link className="continue-reading" href={entryHref(resumeEntry.id, list)}>
+        {/* Named by its text: "Continue reading <title> <site> · N% read". */}
+        <span className="continue-icon" aria-hidden="true"><BookOpenText size={25} strokeWidth={1.5} /></span>
+        <div><p className="eyebrow">Continue reading</p><h2>{resumeEntry.title}</h2><p>{resumeEntry.domainName ?? "Saved article"} <span>· {progressPercent(resumeEntry.readingProgress)}% read</span></p></div>
+        <span className="continue-action" aria-hidden="true">Continue <ArrowRight size={18} /></span>
       </Link> : null}
       <form className="search-bar">
         <Search size={18} />

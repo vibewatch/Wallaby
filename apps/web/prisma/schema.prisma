@@ -49,6 +49,7 @@ model User {
   passwordResetTokens PasswordResetToken[]
   subscription        Subscription?
   aiUsage             AiUsage[]
+  usageEvents         UsageEvent[]
   notebooks           Notebook[]
   aiThreads           AiThread[]
   aiArtifacts         AiArtifact[]
@@ -163,37 +164,48 @@ model Annotation {
   text      String
   quote     String
   ranges    Json
+  /// Where the quote sits in the article's readable paragraphs: `[{ paragraph, start, end }]`, UTF-16 offsets.
+  anchors   Json     @default("[]")
+  color     String   @default("yellow")
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   entry     Entry    @relation(fields: [entryId], references: [id], onDelete: Cascade)
 
   @@index([entryId])
-  @@index([userId])
+  @@index([userId, updatedAt])
 }
 
 model UserPreference {
-  id                String  @id @default(cuid())
-  userId            String  @unique
-  itemsPerPage      Int     @default(20)
-  language          String  @default("en")
-  feedToken         String? @unique
-  feedLimit         Int     @default(50)
-  readingSpeed      Float   @default(200)
-  actionMarkAsRead  Boolean @default(false)
+  id                 String  @id @default(cuid())
+  userId             String  @unique
+  itemsPerPage       Int     @default(20)
+  language           String  @default("en")
+  feedToken          String? @unique
+  feedLimit          Int     @default(50)
+  readingSpeed       Float   @default(200)
+  actionMarkAsRead   Boolean @default(false)
   /// Where the reader goes after archiving: "stay", "next" entry in the list, or back to the "list".
-  afterArchive      String  @default("stay")
-  listMode          Boolean @default(false)
+  afterArchive       String  @default("stay")
+  listMode           Boolean @default(false)
   /// How the library arranges entry cards: a single-column "list" or a multi-column "grid".
-  libraryLayout     String  @default("list")
-  displayThumbnails Boolean @default(true)
-  theme             String  @default("auto")
-  font              String  @default("sans")
-  fontSize          Float   @default(1)
-  lineHeight        Float   @default(1.75)
-  maxWidth          Int     @default(760)
-  customCss         String?
-  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  libraryLayout      String  @default("list")
+  displayThumbnails  Boolean @default(true)
+  theme              String  @default("auto")
+  font               String  @default("sans")
+  fontSize           Float   @default(1)
+  lineHeight         Float   @default(1.75)
+  maxWidth           Int     @default(760)
+  customCss          String?
+  /// Extra space between letters in the reader, in em.
+  letterSpacing      Float   @default(0)
+  /// A background tint behind the article: "none", "cream", "blue", "green", or "grey".
+  readerTint         String  @default("none")
+  /// The user's Markdown template for highlight exports; null uses the built-in one.
+  annotationTemplate String?
+  /// Whether Wallaby records this user's anonymous usage events for the administrator's metrics.
+  usageMetrics       Boolean @default(true)
+  user               User    @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model SiteCredential {
@@ -536,4 +548,38 @@ model AiArtifact {
   @@index([userId, entryId, kind])
   @@index([userId, notebookId, kind])
   @@index([status, createdAt])
+}
+
+/// One product event, without article content. Raw events are kept 90 days; `UsageDay` keeps the totals.
+model UsageEvent {
+  id        String   @id @default(cuid())
+  userId    String
+  /// saved, opened, listen_seconds, listen_completed, studio_feature_used, briefing_ready, briefing_opened, upgraded.
+  kind      String
+  entryId   String?
+  /// The plan feature key for studio_feature_used and upgraded; never free text.
+  feature   String?
+  value     Float    @default(1)
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([createdAt])
+  @@index([userId, kind, createdAt])
+}
+
+/// Usage totals for one UTC day and event kind, across all users.
+model UsageDay {
+  day     String
+  kind    String
+  feature String @default("")
+  /// How many events.
+  events  Int
+  /// How many different users sent them.
+  users   Int
+  /// How many different user–entry pairs they were about.
+  entries Int
+  /// The sum of the events' values (seconds for listen_seconds).
+  value   Float
+
+  @@id([day, kind, feature])
 }

@@ -672,8 +672,10 @@ function cleanupHtml(html: string, base: URL, options: ContentExtractorOptions, 
     allowedTags: sanitizeHtml.defaults.allowedTags.concat(["img", "figure", "figcaption", "video", "audio", "source", "iframe", "mark"]),
     allowedAttributes: {
       ...sanitizeHtml.defaults.allowedAttributes,
-      "*": ["class", "id", "title", "lang", "dir"],
+      "*": ["class", "id", "title", "lang", "dir", "data-paragraph"],
       a: ["href", "name", "target", "rel"],
+      // Wallaby's own highlight marks, as the API serves them to app readers.
+      mark: ["data-annotation-id", "data-color"],
       img: ["src", "srcset", "sizes", "alt", "width", "height", "loading", "referrerpolicy"],
       source: ["src", "srcset", "type", "media"],
       video: ["src", "poster", "controls", "width", "height"],

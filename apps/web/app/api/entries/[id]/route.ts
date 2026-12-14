@@ -8,6 +8,7 @@ import { invalidRequest, notFound, readJson } from "@/lib/api";
 import { db } from "@/lib/db";
 import { connectTags, parseTags } from "@/lib/entries";
 import { entryApiSelect, serializeEntry } from "@/lib/entry-serializer";
+import { highlightedContent } from "@/lib/highlighted-content";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -15,11 +16,21 @@ export async function GET(request: Request, context: RouteContext) {
   const userId = await authenticateApiRequest(request);
   if (!userId) return unauthorized();
   const { id } = await context.params;
-  const content = new URL(request.url).searchParams.get("include") === "content";
-  const entry = content
-    ? await db.entry.findFirst({ where: { id, userId }, select: { ...entryApiSelect, content: true } })
-    : await db.entry.findFirst({ where: { id, userId }, select: entryApiSelect });
-  return entry ? Response.json(serializeEntry(entry, { content })) : notFound("Entry");
+  const query = new URL(request.url).searchParams;
+  const content = query.get("include") === "content";
+  if (!content) {
+    const entry = await db.entry.findFirst({ where: { id, userId }, select: entryApiSelect });
+    return entry ? Response.json(serializeEntry(entry)) : notFound("Entry");
+  }
+  // `highlights=1` marks the reader's highlights and numbers the paragraphs, for app readers without JavaScript.
+  const highlights = query.get("highlights") === "1";
+  const entry = await db.entry.findFirst({
+    where: { id, userId },
+    select: { ...entryApiSelect, content: true, ...(highlights ? { annotations: { select: { id: true, color: true, anchors: true, ranges: true }, orderBy: { createdAt: "asc" } } } : {}) },
+  });
+  if (!entry) return notFound("Entry");
+  const html = highlights && "annotations" in entry ? highlightedContent(entry.content, entry.annotations) : entry.content;
+  return Response.json(serializeEntry({ ...entry, content: html }, { content }));
 }
 
 const entryChanges = z.object({

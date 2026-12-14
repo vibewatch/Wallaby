@@ -33,7 +33,7 @@ test("a real empty account can start a library, resume reading, and navigate cle
     await signIn(page, username, password);
     await expect(page.getByRole("heading", { name: "Room for your next idea." })).toBeVisible();
     await expect(page.locator(".entry-card")).toHaveCount(0);
-    await expect(page.locator('.sidebar-nav a[aria-current="page"]')).toHaveAttribute("aria-label", "Unread");
+    await expect(page.locator('.sidebar-nav a[aria-current="page"]')).toHaveAccessibleName(/^Unread/);
     await noOverflow();
     await expect(page.locator(".library-header")).toHaveCSS("margin-bottom", "20px");
     await expect(page.locator(".add-entry > summary")).toHaveCSS("min-height", "44px");
@@ -65,7 +65,7 @@ test("a real empty account can start a library, resume reading, and navigate cle
     await page.screenshot({ path: testInfo.outputPath("library-populated.png"), fullPage: true });
 
     await page.goto("/entries?view=starred");
-    await expect(page.locator('.sidebar-nav a[aria-current="page"]')).toHaveAttribute("aria-label", "Starred");
+    await expect(page.locator('.sidebar-nav a[aria-current="page"]')).toHaveAccessibleName(/^Starred/);
     await expect(page.getByRole("heading", { name: "Keep the standouts close." })).toBeVisible();
     await expect(page.locator(".continue-reading")).toHaveCount(0);
     await page.goto("/entries?q=no-match");

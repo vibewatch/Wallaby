@@ -28,7 +28,7 @@ export function EntryCard({ entry, list = "", selectionFormId, highlight = null,
   return (
     <article className={`entry-card${compact ? " compact" : ""}${displayThumbnail ? "" : " no-thumbnail"}`} data-entry-card={entry.id}>
       {selectionFormId ? <input className="entry-select" type="checkbox" name="ids" value={entry.id} form={selectionFormId} aria-label={`Select ${entry.title}`} /> : null}
-      {displayThumbnail ? <Link href={href} className="entry-cover" aria-label={`Read ${entry.title}`}>
+      {displayThumbnail ? <Link href={href} className="entry-cover" aria-hidden="true" tabIndex={-1}>
         {entry.previewPicture ? <span style={{ backgroundImage: cssUrl(entry.previewPicture) }} /> : <span className="cover-placeholder"><span>{entry.domainName?.slice(0, 1).toUpperCase() ?? "W"}</span><small>{entry.domainName ?? "Saved reading"}</small></span>}
       </Link> : null}
       <div className="entry-card-body">

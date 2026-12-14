@@ -3,9 +3,14 @@
 import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useRef, useState } from "react";
 
-type RangeSelector = { start: string; startOffset: number; end: string; endOffset: number };
-type HighlightAnnotation = { id: string; quote: string; ranges: RangeSelector[] };
-type PendingSelection = { quote: string; range: RangeSelector };
+import { rangeForTextOffsets, readableBlocks } from "@/lib/ai/blocks";
+import type { Anchor, RangeSelector } from "@/lib/annotation-anchors";
+
+type HighlightAnnotation = { id: string; quote: string; color: string; ranges: RangeSelector[]; anchors: Anchor[] };
+type PendingSelection = { quote: string; prefix: string; suffix: string; range: RangeSelector };
+
+/** Context sent with a selection so the server can tell repeated quotes apart. */
+const contextLength = 32;
 
 export function ArticleAnnotator({ entryId, html, annotations }: { entryId: string; html: string; annotations: HighlightAnnotation[] }) {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -19,17 +24,27 @@ export function ArticleAnnotator({ entryId, html, annotations }: { entryId: stri
     const root = rootRef.current;
     if (!root) return;
     root.innerHTML = html;
+    const blocks = readableBlocks(root);
     const highlights = annotations.flatMap((annotation) => {
+      // Anchors are the server's location in the readable paragraphs, shared with the apps; older
+      // highlights fall back to the browser's own selector, then to the first match of the quote.
+      const anchored = annotation.anchors.flatMap(({ paragraph, start, end }) => {
+        const block = blocks[paragraph];
+        const range = block ? rangeForTextOffsets(block, start, end) : null;
+        return range ? [range] : [];
+      });
       const selector = annotation.ranges[0];
-      const range = (selector ? rangeFromSelector(root, selector) : null) ?? quoteRange(root, annotation.quote);
-      return range ? [{ annotation, range }] : [];
+      const ranges = anchored.length ? anchored : [(selector ? rangeFromSelector(root, selector) : null) ?? quoteRange(root, annotation.quote)].filter((range): range is Range => range !== null);
+      return ranges.map((range, index) => ({ annotation, range, first: index === 0 }));
     });
     highlights.sort((left, right) => right.range.compareBoundaryPoints(Range.START_TO_START, left.range));
-    for (const { annotation, range } of highlights) {
+    for (const { annotation, range, first } of highlights) {
       try {
         const mark = document.createElement("mark");
         mark.className = "annotation-highlight";
         mark.dataset.annotationId = annotation.id;
+        mark.dataset.color = annotation.color;
+        if (first) mark.id = `annotation-${annotation.id}`;
         mark.title = annotation.quote;
         mark.append(range.extractContents());
         range.insertNode(mark);
@@ -37,6 +52,9 @@ export function ArticleAnnotator({ entryId, html, annotations }: { entryId: stri
         // A stale selector should never make the article unreadable.
       }
     }
+    // Exported notes link to `#annotation-<id>`; the marks only exist now, so scroll to them here.
+    const target = window.location.hash.startsWith("#annotation-") ? document.getElementById(decodeURIComponent(window.location.hash.slice(1))) : null;
+    target?.scrollIntoView({ block: "center" });
   }, [annotations, html]);
 
   useEffect(() => {
@@ -65,13 +83,13 @@ export function ArticleAnnotator({ entryId, html, annotations }: { entryId: stri
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!selection || !note.trim() || saving) return;
+    if (!selection || saving) return;
     setSaving(true);
     setError(null);
     const response = await fetch(`/api/entries/${entryId}/annotations`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ text: note.trim(), quote: selection.quote, ranges: [selection.range] }),
+      body: JSON.stringify({ text: note.trim(), quote: selection.quote, prefix: selection.prefix, suffix: selection.suffix, ranges: [selection.range] }),
     });
     if (!response.ok) {
       const body = await response.json().catch(() => null) as { error?: { message?: string } } | null;
@@ -93,7 +111,7 @@ export function ArticleAnnotator({ entryId, html, annotations }: { entryId: stri
         <form onSubmit={save}>
           <strong>Annotate selection</strong>
           <blockquote>{selection.quote}</blockquote>
-          <textarea value={note} onChange={(event) => setNote(event.target.value)} placeholder="Why does this matter?" aria-label="Highlight note" rows={3} required autoFocus />
+          <textarea value={note} onChange={(event) => setNote(event.target.value)} placeholder="Why does this matter? (optional)" aria-label="Highlight note" rows={3} autoFocus />
           {error ? <p role="alert">{error}</p> : null}
           <div><button type="button" onClick={() => setSelection(null)}>Cancel</button><button className="primary-button" disabled={saving}>{saving ? "Saving…" : "Save highlight"}</button></div>
         </form>
@@ -108,7 +126,19 @@ function pendingSelection(root: Node): PendingSelection | null {
   const range = browserSelection.getRangeAt(0);
   if (!root.contains(range.startContainer) || !root.contains(range.endContainer)) return null;
   const quote = browserSelection.toString().replace(/\s+/g, " ").trim().slice(0, 10_000);
-  return quote ? { quote, range: selectorFromRange(root, range) } : null;
+  if (!quote) return null;
+  const before = document.createRange();
+  before.selectNodeContents(root);
+  before.setEnd(range.startContainer, range.startOffset);
+  const after = document.createRange();
+  after.selectNodeContents(root);
+  after.setStart(range.endContainer, range.endOffset);
+  return {
+    quote,
+    prefix: before.toString().replace(/\s+/g, " ").slice(-contextLength),
+    suffix: after.toString().replace(/\s+/g, " ").slice(0, contextLength),
+    range: selectorFromRange(root, range),
+  };
 }
 
 function selectorFromRange(root: Node, range: Range): RangeSelector {

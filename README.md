@@ -12,11 +12,31 @@ Coming from wallabag, Pocket, Instapaper, Omnivore, Pinboard, or browser bookmar
 - A responsive reader with typography preferences, reading progress and resume, highlights with notes, previous/next stepping through the list it was opened from, and public share links
 - Tags with autocomplete, a searchable tag index, bulk actions with undo, and automatic tagging rules
 - Light, dark, and system themes applied before first paint; a keyboard layer; an installable app with an offline shell that never caches saved articles
+- Highlight exports for Obsidian and other note-taking apps: Markdown with YAML front matter per article or all at once as a ZIP, from a template you can edit, plus an incremental `GET /api/annotations?since=` for sync scripts
 - Private Atom and RSS feeds, personal API tokens, and a small [JSON API](docs/API.md)
 - Imports run as durable background jobs; exports in JSON, CSV, XML, Markdown, text, EPUB 3, and multilingual PDF follow the current view and filters
 - Optional local copies of article images with byte, pixel, and count quotas
 - Listen to any article with read-along highlighting, using the browser's voices
+- Product metrics that stay on the instance: administrators see weekly listening, reading, and upgrade trends; readers can opt out, and no article content is recorded (see [Product metrics](docs/METRICS.md))
 - **Wallaby Studio** (optional subscription): summaries, questions answered with citations, notebooks across many articles, briefing docs, study guides with quizzes, FAQs, timelines, mind maps, a natural voice that runs on your device with word-by-word read-along, two-host audio overviews, and illustrations; the server works with Anthropic, Azure OpenAI, or any OpenAI-compatible model. See [Wallaby Studio](docs/AI_STUDIO.md) for plans, billing with Stripe, and provider setup
+
+## Accessibility
+
+Wallaby aims to be a primary reading tool for people who use screen readers, magnifiers, the keyboard, or who have dyslexia.
+
+- The library, reader, Studio panel, and settings are checked with [axe](https://github.com/dequelabs/axe-core) in the end-to-end suite (`apps/web/e2e/accessibility.spec.ts`), in light and dark themes, and must have no critical or serious WCAG 2.1 A/AA findings
+- Everything works from the keyboard: a skip link, visible focus outlines, the reader's Notes and Assistant tabs follow the WAI-ARIA tabs pattern (arrow keys, Home, End), and **?** lists the shortcuts
+- Listening announces state changes through a polite live region — started, paused, resumed, finished, stopped, voice switched, and "preparing the natural voice" — but never each word or paragraph, so a screen reader is not talked over
+- Reader options in **Settings → Reading & library**, saved with your account: typeface (serif, sans serif, [Atkinson Hyperlegible](https://www.brailleinstitute.org/freefont/), or [OpenDyslexic](https://opendyslexic.org/)), text size, line height, letter spacing (word spacing grows with it), reader width, and a cream, blue, green, or grey background tint with matching dark-theme versions
+- Both extra typefaces are bundled from Fontsource under the SIL Open Font Licence 1.1 and are only downloaded by browsers when a reader picks them
+
+Known limits:
+
+- axe finds only part of what matters; Wallaby has not yet had a full manual screen-reader audit
+- Article content is the publisher's markup after sanitizing: missing alt text, empty headings, or poor table structure in the original stay as they are
+- Highlights are created by selecting text with a pointer or the browser's caret-browsing mode; there is no dedicated keyboard command for it yet
+- The word-by-word highlight of the natural voice is visual only; screen readers hear the audio itself
+- Studio illustrations are images without generated descriptions
 
 ## Security
 
@@ -86,7 +106,7 @@ npm run images:cleanup -- --dry-run
 npm run maintenance:prune -- --dry-run
 ```
 
-Importer names match the import page: `auto`, `wallaby`, `wallabag`, `pocket`, `instapaper`, `shaarli`, `browser`, `pinboard`, `omnivore`, and `elcurator`. Add `--mark-as-read` to archive everything imported, `--no-fetch` to keep only the content in the file, and `--queue-only` to leave the job for a worker. Exports refuse to overwrite a file unless `--force` is given. Duplicate cleanup keeps the oldest entry and merges status, tags, and annotations into it. Wallaby refuses to save a page that answers with an HTTP error; `entries:remove-error-pages` lists entries saved from such pages before that check (status 400 or above), for one user or everyone, and deletes them with their images when given `--write`. `maintenance:prune` removes expired sign-in, two-factor, reset, and API credentials, stale throttle counters, and the item payloads of imports finished more than 30 days ago; a continuous worker runs it hourly.
+Importer names match the import page: `auto`, `wallaby`, `wallabag`, `pocket`, `instapaper`, `shaarli`, `browser`, `pinboard`, `omnivore`, and `elcurator`. Add `--mark-as-read` to archive everything imported, `--no-fetch` to keep only the content in the file, and `--queue-only` to leave the job for a worker. Exports refuse to overwrite a file unless `--force` is given. Duplicate cleanup keeps the oldest entry and merges status, tags, and annotations into it. Wallaby refuses to save a page that answers with an HTTP error; `entries:remove-error-pages` lists entries saved from such pages before that check (status 400 or above), for one user or everyone, and deletes them with their images when given `--write`. `maintenance:prune` removes expired sign-in, two-factor, reset, and API credentials, stale throttle counters, the item payloads of imports finished more than 30 days ago, and usage events older than 90 days after adding them to the daily totals ([Product metrics](docs/METRICS.md)); a continuous worker runs it hourly.
 
 Local image copies are enabled under **Administration**. Point `WALLABY_MEDIA_DIR` at a persistent writable volume first. Images are re-encoded, held to instance quotas, and served from `/media/:id`; EPUB exports include them.
 
