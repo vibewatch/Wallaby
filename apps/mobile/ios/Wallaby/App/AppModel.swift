@@ -62,8 +62,10 @@ final class AppModel {
 
     /// Disconnecting forgets the token and everything kept offline.
     func disconnect() {
-        graph?.library.clear()
+        // Closed first, so nothing it runs writes into the store while it is deleted.
+        let library = graph?.library
         close()
+        library?.clear()
         ConnectionStore.clear()
         BackgroundRefresh.cancel()
         publishWidget(ListenWidgets.shared.disconnected.toJson())

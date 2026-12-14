@@ -34,7 +34,8 @@ class WallabyApplication : Application() {
 
     /** Disconnecting forgets the token and everything kept offline. */
     fun disconnect() {
-        mutableGraph.value?.let { it.library.clear(); it.close() }
+        // Closed first, so nothing it runs writes into the store while it is deleted.
+        mutableGraph.value?.let { it.close(); it.library.clear() }
         mutableGraph.value = null
         connections.clear()
         KeystoreSealer.forget()

@@ -57,6 +57,7 @@ import com.vibewatch.wallaby.core.studio.StudioCredits
 import com.vibewatch.wallaby.core.studio.Translation
 import com.vibewatch.wallaby.data.ReaderSettings
 import com.vibewatch.wallaby.playback.PlaybackConnection
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -130,9 +131,13 @@ fun ReaderScreen(
     }
     DisposableEffect(entryId) { onDispose { if (entry != null) persist(graph, entryId, progress) } }
 
+    // Saves run in the graph's scope, so leaving the article straight away doesn't cancel them;
+    // the screen only hears how they went.
+    suspend fun <T> kept(work: suspend () -> T): T = graph.scope.async { work() }.await()
+
     fun change(update: suspend () -> Entry, message: String) {
         scope.launch {
-            runCatching { update() }
+            runCatching { kept { update() } }
                 .onSuccess { updated -> entry = updated.copy(content = entry?.content); onChanged(updated); snackbar.showSnackbar(message) }
                 .onFailure { snackbar.showSnackbar(it.message ?: "The change could not be saved.") }
         }
@@ -171,7 +176,7 @@ fun ReaderScreen(
         val texts = paragraphs ?: return
         val selection = ArticleText.selection(texts, paragraph, range) ?: return
         scope.launch {
-            runCatching { library.highlight(entryId, selection) }
+            runCatching { kept { library.highlight(entryId, selection) } }
                 .onSuccess { annotations = annotations + it; snackbar.showSnackbar(if (it.id.startsWith("local-")) "Highlighted. It’s saved to Wallaby when you’re back online." else "Highlighted") }
                 .onFailure { snackbar.showSnackbar(it.message ?: "The highlight could not be saved.") }
         }
@@ -213,7 +218,7 @@ fun ReaderScreen(
                                 )
                                 DropdownMenuItem(text = { Text("Add to listen queue") }, leadingIcon = { Icon(Icons.Rounded.QueueMusic, null) }, onClick = {
                                     menu = false
-                                    scope.launch { runCatching { library.enqueue(current) }.onSuccess { graph.listen.setQueue(it); snackbar.showSnackbar("Added to the listen queue") }.onFailure { snackbar.showSnackbar(it.message ?: "The queue could not be changed.") } }
+                                    scope.launch { runCatching { kept { library.enqueue(current) } }.onSuccess { graph.listen.setQueue(it); snackbar.showSnackbar("Added to the listen queue") }.onFailure { snackbar.showSnackbar(it.message ?: "The queue could not be changed.") } }
                                 })
                                 DropdownMenuItem(text = { Text("Share") }, leadingIcon = { Icon(Icons.Rounded.Share, null) }, onClick = { menu = false; share(context, current) })
                                 DropdownMenuItem(text = { Text("Open original") }, leadingIcon = { Icon(Icons.Rounded.OpenInBrowser, null) }, onClick = { menu = false; openInBrowser(context, current.url) })
@@ -317,7 +322,7 @@ fun ReaderScreen(
             onEdit = { annotation -> editing = annotation },
             onDelete = { annotation ->
                 scope.launch {
-                    runCatching { library.deleteAnnotation(annotation) }.onSuccess { annotations = annotations - annotation }.onFailure { snackbar.showSnackbar(it.message ?: "The highlight could not be removed.") }
+                    runCatching { kept { library.deleteAnnotation(annotation) } }.onSuccess { annotations = annotations - annotation }.onFailure { snackbar.showSnackbar(it.message ?: "The highlight could not be removed.") }
                 }
             },
         )
@@ -346,7 +351,7 @@ fun ReaderScreen(
                 TextButton(onClick = {
                     editing = null
                     scope.launch {
-                        runCatching { library.editNote(annotation, note) }
+                        runCatching { kept { library.editNote(annotation, note) } }
                             .onSuccess { edited -> annotations = annotations.map { if (it.id == annotation.id) edited else it } }
                             .onFailure { snackbar.showSnackbar(it.message ?: "The note could not be saved.") }
                     }
@@ -366,7 +371,7 @@ fun ReaderScreen(
                 TextButton(onClick = {
                     confirmDelete = false
                     scope.launch {
-                        runCatching { library.delete(entryId) }
+                        runCatching { kept { library.delete(entryId) } }
                             .onSuccess { entry = null; onDeleted(entryId) }
                             .onFailure { snackbar.showSnackbar(it.message ?: "The article could not be deleted.") }
                     }

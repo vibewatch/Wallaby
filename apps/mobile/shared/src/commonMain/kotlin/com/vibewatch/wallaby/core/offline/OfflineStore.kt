@@ -268,7 +268,15 @@ class OfflineStore(
 
     /** Forgets everything: on disconnect, or from Settings. */
     fun clear() {
-        files.deleteRecursively(root)
+        // Background work may still be writing a file: what it adds is deleted on the next try.
+        for (attempt in 1..3) {
+            try {
+                files.deleteRecursively(root)
+                break
+            } catch (error: okio.IOException) {
+                if (attempt == 3) throw error
+            }
+        }
         files.createDirectories(root)
         index = StoreIndex()
     }
