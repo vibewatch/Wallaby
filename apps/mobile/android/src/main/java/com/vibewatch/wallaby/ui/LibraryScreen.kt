@@ -10,6 +10,10 @@ import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Podcasts
 import androidx.compose.material.icons.rounded.QueuePlayNext
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.InputChipDefaults
+import androidx.compose.material3.InputChip
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material.icons.rounded.Sell
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -155,6 +159,8 @@ fun LibraryScreen(
     val api = graph.api
     val library = graph.library
     var menuFor by remember { mutableStateOf<Entry?>(null) }
+    var tagging by remember { mutableStateOf<Entry?>(null) }
+    var filtering by remember { mutableStateOf(false) }
     var briefing by remember { mutableStateOf<Briefing?>(null) }
     LaunchedEffect(graph) { briefing = runCatching { api.latestBriefing() }.getOrNull()?.takeIf { it.status == "ready" && it.artifactId != null } }
     val state by model.state.collectAsState()
@@ -219,6 +225,9 @@ fun LibraryScreen(
                         navigationIcon = { Box(Modifier.padding(start = 12.dp, end = 4.dp)) { BrandMark(32.dp) } },
                         actions = {
                             IconButton(onClick = { searching = true }) { Icon(Icons.Rounded.Search, "Search") }
+                            IconButton(onClick = { filtering = true }) {
+                                Icon(Icons.Rounded.Sell, if (state.tag == null) "Filter by tag" else "Filtered by #${state.tag!!.label}", tint = if (state.tag == null) LocalContentColor.current else MaterialTheme.colorScheme.primary)
+                            }
                             IconButton(onClick = onQueue) { Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, "Listen queue") }
                             OverflowMenu(
                                 host = runCatching { URI(api.baseUrl).host }.getOrNull().orEmpty(),
@@ -280,6 +289,7 @@ fun LibraryScreen(
                 }
                 state.items.isEmpty() && state.error != null -> EmptyState(Icons.Rounded.CloudOff, "Can’t reach your library", state.error!!, "Try again", model::refresh)
                 state.items.isEmpty() && state.query.isNotEmpty() -> EmptyState(Icons.Rounded.SearchOff, "Nothing found", "No saved article matches “${state.query}”. Try fewer or different words.")
+                state.items.isEmpty() && !state.hasMore && state.tag != null -> EmptyState(Icons.Rounded.Sell, "Nothing tagged #${state.tag!!.label} here", "Try another view, or show all articles.", "Show all articles", { model.filter(null) })
                 state.items.isEmpty() && !state.hasMore -> EmptyView(state.view) { adding = true }
                 else -> LazyColumn(
                     state = list,
@@ -289,6 +299,17 @@ fun LibraryScreen(
                 ) {
                     if (state.offline) {
                         item(key = "offline") { OfflineBanner() }
+                    }
+                    state.tag?.let { tag ->
+                        item(key = "tag") {
+                            InputChip(
+                                selected = true,
+                                onClick = { model.filter(null) },
+                                label = { Text("#${tag.label}") },
+                                leadingIcon = { Icon(Icons.Rounded.Sell, null, Modifier.size(InputChipDefaults.IconSize)) },
+                                trailingIcon = { Icon(Icons.Rounded.Close, "Show all articles", Modifier.size(InputChipDefaults.IconSize)) },
+                            )
+                        }
                     }
                     val today = briefing
                     if (today != null && state.view == LibraryView.Unread && state.query.isEmpty()) {
@@ -347,7 +368,27 @@ fun LibraryScreen(
             },
             onStar = { menuFor = null; toggle(entry, archive = false) },
             onArchive = { menuFor = null; toggle(entry, archive = true) },
+            onTags = { menuFor = null; tagging = entry },
         )
+    }
+
+    tagging?.let { entry ->
+        TagEditorSheet(entry.displayTitle, entry.tags, library, onDismiss = { tagging = null }) { tags ->
+            tagging = null
+            scope.launch {
+                runCatching { library.setTags(entry, tags) }
+                    .onSuccess { model.replace(it); snackbar.showSnackbar(if (it.tags.isEmpty()) "Tags removed" else "Tagged ${it.tags.joinToString(" ") { tag -> "#$tag" }}") }
+                    .onFailure { snackbar.showSnackbar(it.message ?: "The tags could not be saved.") }
+            }
+        }
+    }
+
+    if (filtering) {
+        TagFilterSheet(state.tag, library, onDismiss = { filtering = false }) { tag ->
+            filtering = false
+            model.filter(tag)
+            scope.launch { list.scrollToItem(0) }
+        }
     }
 
     if (adding) {
@@ -565,7 +606,7 @@ private fun BriefingCard(briefing: Briefing, onPlay: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun EntryActionsSheet(entry: Entry, onDismiss: () -> Unit, onQueue: (next: Boolean) -> Unit, onListen: () -> Unit, onStar: () -> Unit, onArchive: () -> Unit) {
+private fun EntryActionsSheet(entry: Entry, onDismiss: () -> Unit, onQueue: (next: Boolean) -> Unit, onListen: () -> Unit, onStar: () -> Unit, onArchive: () -> Unit, onTags: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.padding(bottom = 24.dp).navigationBarsPadding()) {
             Text(entry.displayTitle, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
@@ -574,6 +615,7 @@ private fun EntryActionsSheet(entry: Entry, onDismiss: () -> Unit, onQueue: (nex
             SheetAction(Icons.Rounded.QueuePlayNext, "Play next") { onQueue(true) }
             SheetAction(if (entry.starred) Icons.Rounded.StarBorder else Icons.Rounded.Star, if (entry.starred) "Remove star" else "Star", onStar)
             SheetAction(if (entry.archived) Icons.Rounded.Unarchive else Icons.Rounded.Archive, if (entry.archived) "Move to Unread" else "Archive", onArchive)
+            SheetAction(Icons.Rounded.Sell, if (entry.tags.isEmpty()) "Add tags" else "Tags", onTags)
         }
     }
 }

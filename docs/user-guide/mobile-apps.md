@@ -36,8 +36,13 @@ revoking the token on the web also disconnects the app.
   archive, with **Undo**; on iOS, left to archive and right to queue, and a
   long press shows every action.
 - **Save a link** saves an address, with tags.
+- **Tags**: long-press an article, or open the reader's menu, and choose
+  **Add tags** (or **Tags**). Pick from your tags, most used first, or type a
+  new one. The tag button at the top shows only articles with one tag; tap
+  the tag's chip to show them all again. Tags work offline too.
 - From any app, **Share → Wallaby** saves the first link in what you share,
-  or a PDF, and offers to read it now.
+  or a PDF, and offers to read it now. Tap a few of your tags on the card, or
+  type one, before it closes.
 - When the instance can't be reached, the library shows the articles kept on
   the phone, and changes you make are sent once it is back.
 

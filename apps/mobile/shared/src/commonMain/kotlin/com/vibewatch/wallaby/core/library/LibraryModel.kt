@@ -3,6 +3,7 @@ package com.vibewatch.wallaby.core.library
 import com.vibewatch.wallaby.core.api.Entry
 import com.vibewatch.wallaby.core.api.LibraryView
 import com.vibewatch.wallaby.core.api.EntryPage
+import com.vibewatch.wallaby.core.api.LibraryTag
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -12,6 +13,8 @@ import kotlinx.coroutines.launch
 data class LibraryState(
     val view: LibraryView = LibraryView.Unread,
     val query: String = "",
+    /** Only articles with this tag, or all of them. */
+    val tag: LibraryTag? = null,
     val items: List<Entry> = emptyList(),
     val page: Int = 0,
     val perPage: Int = 30,
@@ -24,8 +27,8 @@ data class LibraryState(
     val offline: Boolean = false,
 )
 
-/** The library list: a view or a search, paged in as the reader scrolls. Shared by the apps. */
-class LibraryModel(private val scope: CoroutineScope, private val load: suspend (view: LibraryView, query: String, page: Int) -> EntryPage) {
+/** The library list: a view or a search, of one tag or all, paged in as the reader scrolls. Shared by the apps. */
+class LibraryModel(private val scope: CoroutineScope, private val load: suspend (view: LibraryView, query: String, page: Int, tag: LibraryTag?) -> EntryPage) {
     private val mutableState = MutableStateFlow(LibraryState())
     val state: StateFlow<LibraryState> = mutableState
 
@@ -42,6 +45,13 @@ class LibraryModel(private val scope: CoroutineScope, private val load: suspend 
 
     fun search(query: String) {
         mutableState.update { it.copy(query = query) }
+        reload()
+    }
+
+    /** Shows only articles with [tag], or all of them when it is null. */
+    fun filter(tag: LibraryTag?) {
+        if (tag?.label == mutableState.value.tag?.label) return
+        mutableState.update { it.copy(tag = tag) }
         reload()
     }
 
@@ -65,7 +75,8 @@ class LibraryModel(private val scope: CoroutineScope, private val load: suspend 
                 LibraryView.Starred -> entry.starred
                 LibraryView.All -> true
             } || state.query.isNotEmpty()
-            val items = if (stillListed) state.items.map { if (it.id == entry.id) entry.copy(content = null) else it } else state.items.filterNot { it.id == entry.id }
+            val stillTagged = state.tag == null || entry.tags.any { Tags.same(it, state.tag.label) }
+            val items = if (stillListed && stillTagged) state.items.map { if (it.id == entry.id) entry.copy(content = null) else it } else state.items.filterNot { it.id == entry.id }
             state.copy(items = items, total = state.total - (state.items.size - items.size))
         }
     }
@@ -91,9 +102,10 @@ class LibraryModel(private val scope: CoroutineScope, private val load: suspend 
         mutableState.update { it.copy(loading = !refreshing, refreshing = refreshing, error = null) }
         val view = mutableState.value.view
         val query = mutableState.value.query
+        val tag = mutableState.value.tag
         scope.launch {
             try {
-                val result = load(view, query, page)
+                val result = load(view, query, page, tag)
                 if (request != generation) return@launch
                 mutableState.update { state ->
                     val items = if (page == 1) result.items else state.items + result.items.filter { new -> state.items.none { it.id == new.id } }

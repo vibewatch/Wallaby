@@ -91,6 +91,7 @@ fun ReaderScreen(
     var studio by remember { mutableStateOf(false) }
     var highlightsOpen by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Annotation?>(null) }
+    var tagging by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var progress by remember { mutableDoubleStateOf(0.0) }
     var textMode by rememberSaveable { mutableStateOf(startParagraph != null) }
@@ -199,6 +200,7 @@ fun ReaderScreen(
                             IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                 DropdownMenuItem(text = { Text("Text settings") }, leadingIcon = { Icon(Icons.Rounded.TextFields, null) }, onClick = { menu = false; typography = true })
+                                DropdownMenuItem(text = { Text(if (current.tags.isEmpty()) "Add tags" else "Tags") }, leadingIcon = { Icon(Icons.Rounded.Sell, null) }, onClick = { menu = false; tagging = true })
                                 DropdownMenuItem(text = { Text("Highlights") }, leadingIcon = { Icon(Icons.Rounded.BorderColor, null) }, onClick = {
                                     menu = false
                                     highlightsOpen = true
@@ -319,6 +321,14 @@ fun ReaderScreen(
                 }
             },
         )
+    }
+
+    val tagged = entry
+    if (tagging && tagged != null) {
+        TagEditorSheet(tagged.displayTitle, tagged.tags, library, onDismiss = { tagging = false }) { tags ->
+            tagging = false
+            change({ library.setTags(tagged, tags) }, if (tags.isEmpty()) "Tags removed" else "Tagged ${tags.joinToString(" ") { "#$it" }}")
+        }
     }
 
     editing?.let { annotation ->

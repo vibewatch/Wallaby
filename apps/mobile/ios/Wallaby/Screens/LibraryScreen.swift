@@ -15,6 +15,8 @@ struct LibraryScreen: View {
     @State private var newLink = ""
     @State private var confirmDisconnect = false
     @State private var notice: String?
+    @State private var tagging: Entry?
+    @State private var filtering = false
 
     var body: some View {
         List {
@@ -52,6 +54,8 @@ struct LibraryScreen: View {
                 }
                 if let error = state.error, state.items.isEmpty {
                     EmptyStateView(icon: "exclamationmark.triangle", title: "Couldn’t load your library", message: error, action: "Try again") { model?.refresh() }
+                } else if !state.loading && state.items.isEmpty, let tag = state.tag {
+                    EmptyStateView(icon: "tag", title: "Nothing tagged #\(tag.label) here", message: "Try another view, or show all articles.", action: "Show all articles") { model?.filter(tag: nil) }
                 } else if !state.loading && state.items.isEmpty {
                     EmptyStateView(icon: "tray", title: query.isEmpty ? "Nothing here yet" : "No matches", message: query.isEmpty ? "Share a link to Wallaby from any app, or save one here." : "Try other words.")
                 }
@@ -72,10 +76,26 @@ struct LibraryScreen: View {
             .pickerStyle(.segmented)
             .padding(.horizontal)
             .padding(.bottom, 4)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if let tag = state?.tag {
+                    HStack {
+                        Button { model?.filter(tag: nil) } label: {
+                            Label("#\(tag.label)", systemImage: "xmark").labelStyle(.titleAndIcon)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        .accessibilityLabel("Showing #\(tag.label). Show all articles")
+                        Spacer()
+                    }
+                    .padding(.horizontal)
+                    .padding(.bottom, 6)
+                }
+            }
             .background(.bar)
         }
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
+                Button { filtering = true } label: { Label("Filter by tag", systemImage: state?.tag == nil ? "tag" : "tag.fill") }
                 Button { path.append(.queue) } label: { Label("Listen queue", systemImage: "list.bullet.below.rectangle") }
                 Button { adding = true } label: { Label("Save a link", systemImage: "plus") }
                 Menu {
@@ -88,6 +108,14 @@ struct LibraryScreen: View {
             TextField("https://", text: $newLink).keyboardType(.URL).textInputAutocapitalization(.never)
             Button("Save") { save(newLink) }
             Button("Cancel", role: .cancel) { newLink = "" }
+        }
+        .sheet(isPresented: Binding(get: { tagging != nil }, set: { if !$0 { tagging = nil } })) {
+            if let entry = tagging {
+                TagEditorSheet(graph: graph, title: entry.displayTitle, current: entry.tags) { tags in retag(entry, tags) }
+            }
+        }
+        .sheet(isPresented: $filtering) {
+            TagFilterSheet(graph: graph, selected: state?.tag) { tag in model?.filter(tag: tag) }
         }
         .confirmationDialog("Disconnect from \(URL(string: graph.connection.baseUrl)?.host ?? "this instance")?", isPresented: $confirmDisconnect, titleVisibility: .visible) {
             Button("Disconnect", role: .destructive) { app.disconnect() }
@@ -123,7 +151,20 @@ struct LibraryScreen: View {
         Button { enqueue(entry, next: true) } label: { Label("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") }
         Button { change(entry, starred: !entry.starred) } label: { Label(entry.starred ? "Remove star" : "Star", systemImage: entry.starred ? "star.slash" : "star") }
         Button { change(entry, archived: !entry.archived) } label: { Label(entry.archived ? "Move to Unread" : "Archive", systemImage: "archivebox") }
+        Button { tagging = entry } label: { Label(entry.tags.isEmpty ? "Add tags" : "Tags", systemImage: "tag") }
         ShareLink(item: URL(string: entry.url) ?? URL(string: "about:blank")!) { Label("Share", systemImage: "square.and.arrow.up") }
+    }
+
+    private func retag(_ entry: Entry, _ tags: [String]) {
+        Task {
+            do {
+                let updated = try await graph.library.setTags(entry: entry, tags: tags)
+                model?.replace(entry: updated)
+                notice = updated.tags.isEmpty ? "Tags removed" : "Tagged " + updated.tags.map { "#\($0)" }.joined(separator: " ")
+            } catch {
+                notice = error.message
+            }
+        }
     }
 
     private func change(_ entry: Entry, archived: Bool? = nil, starred: Bool? = nil) {

@@ -1,6 +1,6 @@
 import Foundation
 
-/// The two calls the share sheet makes (docs/reference/api.md): save a link, upload a PDF. Kept to plain
+/// The calls the share sheet makes (docs/reference/api.md): save a link or upload a PDF, then tag it. Kept to plain
 /// URLSession so the extension stays small; the app itself uses the shared Kotlin client.
 struct ShareClient {
     static let maxPdfBytes = 25 * 1024 * 1024
@@ -14,12 +14,19 @@ struct ShareClient {
         let id: String
         let title: String
         let created: Bool
+        let tags: [String]
     }
 
     private struct Entry: Decodable {
         let id: String
         let url: String
         let title: String?
+        let tags: [String]?
+    }
+
+    private struct Tag: Decodable {
+        let label: String
+        let entryCount: Int?
     }
 
     private struct ErrorBody: Decodable {
@@ -36,6 +43,22 @@ struct ShareClient {
         return try await send(request)
     }
 
+    /// The reader's tag labels, most used first.
+    func tags() async throws -> [String] {
+        let data = try await check(URLSession.shared.data(for: request("GET", "tags")))
+        return try JSONDecoder().decode([Tag].self, from: data)
+            .sorted { ($0.entryCount ?? 0, $1.label.lowercased()) > ($1.entryCount ?? 0, $0.label.lowercased()) }
+            .map(\.label)
+    }
+
+    /// Replaces the saved article's tags.
+    func setTags(id: String, tags: [String]) async throws {
+        var request = request("PATCH", "entries/\(id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id)")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(["tags": tags])
+        _ = try await check(URLSession.shared.data(for: request))
+    }
+
     func upload(name: String, data: Data) async throws -> Saved {
         let boundary = "wallaby-\(UUID().uuidString)"
         let safeName = name.replacingOccurrences(of: "[\"\\r\\n\\\\]", with: "_", options: .regularExpression)
@@ -48,9 +71,9 @@ struct ShareClient {
         return try await send(request)
     }
 
-    private func request() -> URLRequest {
-        var request = URLRequest(url: URL(string: connection.baseUrl + "/api/entries")!, timeoutInterval: 60)
-        request.httpMethod = "POST"
+    private func request(_ method: String = "POST", _ path: String = "entries") -> URLRequest {
+        var request = URLRequest(url: URL(string: connection.baseUrl + "/api/" + path)!, timeoutInterval: 60)
+        request.httpMethod = method
         request.setValue("Bearer \(connection.token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         return request
@@ -58,13 +81,21 @@ struct ShareClient {
 
     private func send(_ request: URLRequest) async throws -> Saved {
         let (data, response) = try await URLSession.shared.data(for: request)
+        _ = try check((data, response))
+        let entry = try JSONDecoder().decode(Entry.self, from: data)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        return Saved(id: entry.id, title: entry.title?.isEmpty == false ? entry.title! : entry.url, created: status == 201, tags: entry.tags ?? [])
+    }
+
+    /// The body of a successful answer; otherwise the instance's message as an error.
+    private func check(_ answer: (Data, URLResponse)) throws -> Data {
+        let (data, response) = answer
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200...299).contains(status) else {
             if status == 401 { throw Failure(message: "Your API token was rejected. Open Wallaby to connect again.") }
             let message = (try? JSONDecoder().decode(ErrorBody.self, from: data))?.error?.message
             throw Failure(message: message ?? "The instance answered \(status).")
         }
-        let entry = try JSONDecoder().decode(Entry.self, from: data)
-        return Saved(id: entry.id, title: entry.title?.isEmpty == false ? entry.title! : entry.url, created: status == 201)
+        return data
     }
 }

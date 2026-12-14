@@ -24,7 +24,7 @@ class LibraryModelTest {
     }
 
     @Test fun archivingAnEntryDoesNotMakeTheNextPageSkipOne() = runTest(UnconfinedTestDispatcher()) {
-        val model = LibraryModel(backgroundScope) { view, query, page -> api.entries(view, query, page) }
+        val model = LibraryModel(backgroundScope) { view, query, page, tag -> api.entries(view, query, page, tag = tag?.slug) }
         suspend fun settled() = model.state.first { !it.loading && !it.refreshing }
         assertEquals(30, settled().items.size)
 

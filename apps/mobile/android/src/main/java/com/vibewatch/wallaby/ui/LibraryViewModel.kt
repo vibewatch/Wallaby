@@ -7,5 +7,5 @@ import com.vibewatch.wallaby.core.offline.Library
 
 /** Keeps the shared library list alive across configuration changes. */
 class LibraryViewModel(library: Library) : ViewModel() {
-    val library = LibraryModel(viewModelScope) { view, query, page -> library.entries(view, query, page) }
+    val library = LibraryModel(viewModelScope) { view, query, page, tag -> library.entries(view, query, page, tag) }
 }

@@ -65,6 +65,12 @@ import com.vibewatch.wallaby.ui.WallabyTheme
 import com.vibewatch.wallaby.ui.previewAddress
 import com.vibewatch.wallaby.core.api.readingTimeLabel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import androidx.lifecycle.lifecycleScope
+import androidx.compose.ui.focus.onFocusChanged
+import com.vibewatch.wallaby.core.api.LibraryTag
+import com.vibewatch.wallaby.core.library.Tags
+import com.vibewatch.wallaby.ui.TagPicker
 
 /** "Share → Wallaby" from any app: saves the shared link or PDF and gets out of the way. */
 class ShareActivity : ComponentActivity() {
@@ -84,6 +90,20 @@ class ShareActivity : ComponentActivity() {
             WallabyTheme {
                 var outcome by remember { mutableStateOf<Outcome>(Outcome.Saving) }
                 var held by remember { mutableStateOf(false) }
+                var chosen by remember { mutableStateOf<List<String>>(emptyList()) }
+                var allTags by remember { mutableStateOf<List<LibraryTag>>(emptyList()) }
+                var savingTags by remember { mutableStateOf(false) }
+                LaunchedEffect(graph) { if (graph != null) allTags = runCatching { graph.library.tags() }.getOrDefault(emptyList()) }
+                /** Saves the tags picked on the card, added to any the article already has, then closes. */
+                fun finishWithTags(entry: Entry) {
+                    if (chosen.isEmpty() || graph == null) { finish(); return }
+                    savingTags = true
+                    lifecycleScope.launch {
+                        runCatching { graph.library.setTags(entry, entry.tags + chosen) }
+                            .onSuccess { finish() }
+                            .onFailure { outcome = Outcome.Problem("Couldn’t save the tags", it.message ?: "The article is saved; add tags from the app."); savingTags = false }
+                    }
+                }
                 LaunchedEffect(Unit) {
                     outcome = when {
                         graph == null -> Outcome.Problem("Not connected yet", "Connect Wallaby to your instance first, then share again.", connect = true)
@@ -123,11 +143,21 @@ class ShareActivity : ComponentActivity() {
                                     is Outcome.Problem -> Status(if (current.connect) Icons.Rounded.LinkOff else Icons.Rounded.ErrorOutline, current.title, current.message, error = true)
                                 }
                             }
+                            (outcome as? Outcome.Saved)?.let { saved ->
+                                // Touching the tags keeps the card open.
+                                TagPicker(
+                                    chosen,
+                                    allTags.filter { tag -> saved.entry.tags.none { Tags.same(it, tag.label) } },
+                                    onChange = { chosen = it; held = true },
+                                    suggestionLimit = 6,
+                                    modifier = Modifier.onFocusChanged { if (it.hasFocus) held = true },
+                                )
+                            }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 when (val current = outcome) {
                                     Outcome.Saving -> {}
                                     is Outcome.Saved -> {
-                                        OutlinedButton(onClick = { finish() }, modifier = Modifier.weight(1f)) { Text("Done") }
+                                        OutlinedButton(onClick = { finishWithTags(current.entry) }, enabled = !savingTags, modifier = Modifier.weight(1f)) { Text(if (chosen.isEmpty()) "Done" else "Save tags") }
                                         Button(onClick = { open(current.entry.id) }, modifier = Modifier.weight(1f)) { Text("Read now") }
                                     }
                                     is Outcome.Problem -> {

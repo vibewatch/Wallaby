@@ -27,6 +27,7 @@ struct ReaderScreen: View {
     @State private var studio = false
     @State private var highlightsOpen = false
     @State private var editing: Annotation?
+    @State private var tagging = false
     @State private var noteText = ""
     @State private var unsynced: [String] = []
     @State private var confirmDelete = false
@@ -60,12 +61,10 @@ struct ReaderScreen: View {
                 }
             }
             .sheet(isPresented: $highlightsOpen) { highlightsSheet }
-            .alert("Note", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
-                TextField("Your note", text: $noteText, axis: .vertical)
-                Button("Save") { if let editing { saveNote(editing, noteText) } }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text(editing.map { "“\($0.quote)”" } ?? "")
+            .sheet(isPresented: $tagging) {
+                if let entry {
+                    TagEditorSheet(graph: graph, title: entry.displayTitle, current: entry.tags) { tags in retag(entry, tags) }
+                }
             }
             .alert(unsynced.count == 1 ? "A highlight made offline couldn’t be saved" : "\(unsynced.count) highlights made offline couldn’t be saved", isPresented: Binding(get: { !unsynced.isEmpty }, set: { if !$0 { unsynced = [] } })) {
                 Button("Copy the words") { UIPasteboard.general.string = unsynced.map { "“\($0)”" }.joined(separator: "\n\n") }
@@ -146,6 +145,7 @@ struct ReaderScreen: View {
                 }
                 Menu {
                     Button { typography = true } label: { Label("Text settings", systemImage: "textformat.size") }
+                    Button { tagging = true } label: { Label(entry?.tags.isEmpty == false ? "Tags" : "Add tags", systemImage: "tag") }
                     Button { openHighlights() } label: { Label("Highlights", systemImage: "highlighter") }
                     Button { translation == nil ? translate() : (translation = nil) } label: {
                         Label(translating ? "Translating…" : translation != nil ? "Hide translation" : "Translate (from \(StudioCredits.shared.translation(characters: entry.readingTime * 1200)) credits)", systemImage: "character.book.closed")
@@ -209,22 +209,28 @@ struct ReaderScreen: View {
                         .foregroundStyle(.secondary)
                 }
                 ForEach(annotations, id: \.id) { annotation in
-                    Button {
-                        highlightsOpen = false
-                        textMode = true
-                        scrollTarget = annotation.anchors.first.map { Int($0.paragraph) }
-                    } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("“\(annotation.quote)”").font(.system(.body, design: .serif)).lineLimit(3)
-                            if let note = annotation.text { Text(note).font(.callout).foregroundStyle(.secondary) }
+                    HStack(alignment: .top) {
+                        Button {
+                            highlightsOpen = false
+                            textMode = true
+                            scrollTarget = annotation.anchors.first.map { Int($0.paragraph) }
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("“\(annotation.quote)”").font(.system(.body, design: .serif)).lineLimit(3)
+                                if let note = annotation.text { Text(note).font(.callout).foregroundStyle(.secondary) }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         }
+                        // Borderless, so the row's two buttons are tapped separately.
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(.primary)
+                        Button { noteText = annotation.text ?? ""; editing = annotation } label: {
+                            Image(systemName: annotation.text == nil ? "square.and.pencil" : "pencil")
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel(annotation.text == nil ? "Add a note" : "Edit the note")
                     }
                     .swipeActions {
-                        Button(role: .destructive) { removeHighlight(annotation) } label: { Label("Remove highlight", systemImage: "trash") }
-                        Button { noteText = annotation.text ?? ""; editing = annotation } label: { Label(annotation.text == nil ? "Add a note" : "Edit the note", systemImage: "square.and.pencil") }
-                    }
-                    .contextMenu {
-                        Button { noteText = annotation.text ?? ""; editing = annotation } label: { Label(annotation.text == nil ? "Add a note" : "Edit the note", systemImage: "square.and.pencil") }
                         Button(role: .destructive) { removeHighlight(annotation) } label: { Label("Remove highlight", systemImage: "trash") }
                     }
                 }
@@ -232,6 +238,14 @@ struct ReaderScreen: View {
             .navigationTitle("Highlights")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { highlightsOpen = false } } }
+            // On the sheet: an alert from the reader underneath would not show while the sheet is up.
+            .alert("Note", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
+                TextField("Your note", text: $noteText, axis: .vertical)
+                Button("Save") { if let editing { saveNote(editing, noteText) } }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(editing.map { "“\($0.quote)”" } ?? "")
+            }
         }
         .presentationDetents([.medium, .large])
     }
@@ -357,6 +371,17 @@ struct ReaderScreen: View {
             do {
                 try await graph.library.deleteAnnotation(annotation: annotation)
                 annotations.removeAll { $0.id == annotation.id }
+            } catch {
+                notice = error.message
+            }
+        }
+    }
+
+    private func retag(_ current: Entry, _ tags: [String]) {
+        Task {
+            do {
+                entry = try await graph.library.setTags(entry: current, tags: tags)
+                notice = tags.isEmpty ? "Tags removed" : "Tagged " + tags.map { "#\($0)" }.joined(separator: " ")
             } catch {
                 notice = error.message
             }

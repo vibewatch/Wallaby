@@ -32,7 +32,7 @@ final class LiveServerTests: XCTestCase {
         }
     }
 
-    /// Reading, the text view with a highlight and its note, listening with the natural voice, the mini player, the queue,
+    /// Reading, the text view with a highlight and its note, tagging and filtering by tag, listening with the natural voice, the mini player, the queue,
     /// settings saved on the instance, and Studio's notice when the instance has no AI provider.
     func testReadListenQueueSettingsAndStudio() throws {
         // The reader shows the article.
@@ -53,10 +53,9 @@ final class LiveServerTests: XCTestCase {
         app.buttons["More"].tap()
         app.buttons["Highlights"].tap()
         XCTAssertTrue(app.navigationBars["Highlights"].waitForExistence(timeout: 15))
-        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "“")).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 15), "The highlight is listed")
-        row.press(forDuration: 1.2)
-        app.buttons["Add a note"].tap()
+        let addNote = app.buttons["Add a note"].firstMatch
+        XCTAssertTrue(addNote.waitForExistence(timeout: 15), "The highlight is listed, with a button for a note")
+        addNote.tap()
         let note = app.alerts.textFields.firstMatch
         XCTAssertTrue(note.waitForExistence(timeout: 15))
         note.typeText("Remember the tides")
@@ -64,6 +63,17 @@ final class LiveServerTests: XCTestCase {
         XCTAssertTrue(containing("Remember the tides").waitForExistence(timeout: 15), "The note shows under the highlight")
         app.navigationBars["Highlights"].buttons["Done"].tap()
         XCTAssertTrue(app.navigationBars["Highlights"].waitForNonExistence(timeout: 15))
+
+        // A tag typed in the reader's tag sheet is saved on the instance.
+        app.buttons["More"].tap()
+        app.buttons["Add tags"].tap()
+        let tagField = app.textFields["tag-field"]
+        XCTAssertTrue(tagField.waitForExistence(timeout: 15))
+        tagField.tap()
+        tagField.typeText("oceans\n")
+        XCTAssertTrue(app.buttons["Remove oceans"].waitForExistence(timeout: 10), "The typed tag is chosen")
+        app.navigationBars["Tags"].buttons["Save"].tap()
+        XCTAssertTrue(app.navigationBars["Tags"].waitForNonExistence(timeout: 15))
 
         app.buttons["Show the page"].tap()
         XCTAssertTrue(element("article").waitForExistence(timeout: 30))
@@ -90,6 +100,17 @@ final class LiveServerTests: XCTestCase {
         XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 30), "Playing again")
         app.buttons["Stop listening"].tap()
         XCTAssertTrue(mini.waitForNonExistence(timeout: 15), "Stopping hides the mini player")
+
+        // Filtering by the tag shows only the tagged article, until the filter is cleared.
+        app.buttons["Filter by tag"].tap()
+        let oceans = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "#oceans")).firstMatch
+        XCTAssertTrue(oceans.waitForExistence(timeout: 15), "The new tag is offered")
+        oceans.tap()
+        XCTAssertTrue(app.buttons["Showing #oceans. Show all articles"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "How tides work")).firstMatch.waitForExistence(timeout: 30))
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Why bees dance")).firstMatch.exists, "Untagged articles are hidden")
+        app.buttons["Showing #oceans. Show all articles"].tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Why bees dance")).firstMatch.waitForExistence(timeout: 30), "Clearing the filter shows every article")
 
         // Another article goes into the listen queue from the reader, and shows on the queue screen.
         openArticle("Why bees dance")
@@ -128,10 +149,10 @@ final class LiveServerTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["studio-unavailable"].waitForExistence(timeout: 30), "Studio explains that it is not set up")
     }
 
-    /// The library row is one button whose label ends with the title; tapping the title text
+    /// The library row is one button whose label holds the title (and the excerpt); tapping the title text
     /// inside it doesn't always open it.
     private func openArticle(_ title: String) {
-        let row = app.buttons.matching(NSPredicate(format: "label ENDSWITH %@", title)).firstMatch
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 30), "The library lists “\(title)”")
         row.tap()
     }

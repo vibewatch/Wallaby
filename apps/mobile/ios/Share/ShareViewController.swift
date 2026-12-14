@@ -26,12 +26,19 @@ final class ShareViewController: UIViewController {
 final class ShareModel {
     enum Outcome: Equatable {
         case saving(String?)
-        case saved(id: String, title: String, existing: Bool)
+        case saved(id: String, title: String, existing: Bool, tags: [String])
         case problem(String, String)
     }
 
     var outcome = Outcome.saving(nil)
     var close: (() -> Void)?
+    /// Tags picked on the card, the reader's tags to pick from, and whether the card was touched (it then stays open).
+    var chosen: [String] = []
+    var allTags: [String] = []
+    var typed = ""
+    var held = false
+    var savingTags = false
+    private var client: ShareClient?
 
     func save(_ providers: [NSItemProvider]) async {
         guard let stored = ConnectionStore.load() else {
@@ -39,6 +46,8 @@ final class ShareModel {
             return
         }
         let client = ShareClient(connection: stored)
+        self.client = client
+        Task { allTags = (try? await client.tags()) ?? [] }
         do {
             if let pdf = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.pdf.identifier) }) {
                 outcome = .saving("PDF document")
@@ -56,10 +65,44 @@ final class ShareModel {
     }
 
     private func show(_ saved: ShareClient.Saved) {
-        outcome = .saved(id: saved.id, title: saved.title, existing: !saved.created)
+        outcome = .saved(id: saved.id, title: saved.title, existing: !saved.created, tags: saved.tags)
         Task {
-            try? await Task.sleep(for: .seconds(5))
-            if case .saved = outcome { close?() }
+            try? await Task.sleep(for: .seconds(6))
+            if case .saved = outcome, !held { close?() }
+        }
+    }
+
+    /// Up to six of the reader's tags not on the article or picked yet, matching what is typed.
+    var suggestions: [String] {
+        guard case let .saved(_, _, _, existing) = outcome else { return [] }
+        let taken = Set((existing + chosen).map { $0.lowercased() })
+        let needle = typed.trimmingCharacters(in: .whitespaces).lowercased()
+        return Array(allTags.filter { !taken.contains($0.lowercased()) && (needle.isEmpty || $0.lowercased().contains(needle)) }.prefix(6))
+    }
+
+    func add(_ label: String) {
+        held = true
+        let tidy = label.replacingOccurrences(of: ",", with: " ").split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        if !tidy.isEmpty, !chosen.contains(where: { $0.lowercased() == tidy.lowercased() }) { chosen.append(tidy) }
+    }
+
+    func remove(_ label: String) {
+        held = true
+        chosen.removeAll { $0.lowercased() == label.lowercased() }
+    }
+
+    /// Saves the picked tags, added to any the article has, then closes.
+    func finish() {
+        guard case let .saved(id, _, _, existing) = outcome, !chosen.isEmpty, let client else { close?(); return }
+        savingTags = true
+        Task {
+            do {
+                try await client.setTags(id: id, tags: existing + chosen)
+                close?()
+            } catch {
+                savingTags = false
+                outcome = .problem("Couldn’t save the tags", "The article is saved; add tags from the app. \(error.localizedDescription)")
+            }
         }
     }
 
@@ -96,7 +139,7 @@ final class ShareModel {
 }
 
 struct ShareView: View {
-    let model: ShareModel
+    @Bindable var model: ShareModel
 
     var body: some View {
         VStack {
@@ -112,14 +155,17 @@ struct ShareView: View {
                             if let detail { Text(detail).font(.caption).foregroundStyle(.secondary) }
                         }
                     }
-                case let .saved(_, title, existing):
+                case let .saved(_, title, existing, _):
                     Label(existing ? "Already in your library" : "Saved", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
                     Text(title).font(.system(.title3, design: .serif)).lineLimit(3)
+                    TagPickerView(chosen: model.chosen, suggestions: model.suggestions, typed: $model.typed, onAdd: model.add, onRemove: model.remove)
+                        .onChange(of: model.typed) { _, _ in model.held = true }
                 case let .problem(title, message):
                     Label(title, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
                     Text(message).foregroundStyle(.secondary)
                 }
-                Button("Done") { model.close?() }
+                Button(model.chosen.isEmpty ? "Done" : "Save tags") { model.finish() }
+                    .disabled(model.savingTags)
                     .buttonStyle(.borderedProminent)
                     .frame(maxWidth: .infinity)
             }

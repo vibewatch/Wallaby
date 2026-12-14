@@ -2,6 +2,7 @@ package com.vibewatch.wallaby.core.offline
 
 import com.vibewatch.wallaby.core.api.Annotation
 import com.vibewatch.wallaby.core.api.Entry
+import com.vibewatch.wallaby.core.api.LibraryTag
 import com.vibewatch.wallaby.core.api.OverviewSpeech
 import com.vibewatch.wallaby.core.api.QueueItem
 import com.vibewatch.wallaby.core.api.json
@@ -193,6 +194,13 @@ class OfflineStore(
     }
 
     fun putChanges(changes: List<Change>) = write(root / "changes", ListSerializer(Change.serializer()), changes, null)
+
+    // Tags
+
+    /** The reader's tags as last seen, to choose from offline. */
+    fun tags(): List<LibraryTag>? = read(root / "tags", ListSerializer(LibraryTag.serializer()))
+
+    fun putTags(tags: List<LibraryTag>) = write(root / "tags", ListSerializer(LibraryTag.serializer()), tags, null)
 
     // Text and highlights
 

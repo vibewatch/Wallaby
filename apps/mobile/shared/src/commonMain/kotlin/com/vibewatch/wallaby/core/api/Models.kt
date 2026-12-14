@@ -45,6 +45,10 @@ data class EntryPage(
     val hasMore: Boolean get() = page * perPage < total
 }
 
+/** A tag in the reader's library, with how many articles carry it. */
+@Serializable
+data class LibraryTag(val id: String = "", val label: String, val slug: String = "", val entryCount: Int = 0)
+
 /** The library views the API filters by, as named in the app. */
 enum class LibraryView(val apiName: String, val label: String) {
     Unread("unread", "Unread"),

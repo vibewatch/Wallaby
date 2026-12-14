@@ -12,6 +12,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.double
 import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okio.Path.Companion.toPath
@@ -46,10 +47,10 @@ class LibraryTest {
             return """{"id":"${n.id}","entryId":"${n.entryId}","quote":"${n.quote}","text":${n.text?.let { "\"$it\"" }},"anchors":$anchors}"""
         }
 
-        class Article(val id: String, var archived: Boolean = false, var starred: Boolean = false, var progress: Double = 0.0, var paragraph: Int? = null)
+        class Article(val id: String, var archived: Boolean = false, var starred: Boolean = false, var progress: Double = 0.0, var paragraph: Int? = null, var tags: List<String> = emptyList())
 
         fun entryJson(a: Article, content: Boolean) =
-            """{"id":"${a.id}","url":"https://example.com/${a.id}","title":"Title ${a.id}","archived":${a.archived},"starred":${a.starred},"readingProgress":${a.progress},"listenParagraph":${a.paragraph}""" +
+            """{"id":"${a.id}","url":"https://example.com/${a.id}","title":"Title ${a.id}","archived":${a.archived},"starred":${a.starred},"readingProgress":${a.progress},"listenParagraph":${a.paragraph},"tags":[${a.tags.joinToString(",") { "\"$it\"" }}]""" +
                 (if (content) ""","content":"<p>Text of ${a.id}</p>"""" else "") + "}"
 
         fun plan(id: String, from: Int, count: Int, total: Int = 3): String {
@@ -70,7 +71,8 @@ class LibraryTest {
             when {
                 method == "GET" && path == "entries" -> {
                     val list = articles.values.filter {
-                        when (query["view"]) { "unread" -> !it.archived; "starred" -> it.starred; "archive" -> it.archived; else -> true }
+                        when (query["view"]) { "unread" -> !it.archived; "starred" -> it.starred; "archive" -> it.archived; else -> true } &&
+                            (query["tag"] == null || it.tags.any { label -> label.lowercase() == query["tag"] })
                     }.take(query["perPage"]?.toInt() ?: 30)
                     HttpResponse(200, """{"items":[${list.joinToString(",") { entryJson(it, false) }}],"page":1,"perPage":30,"total":${list.size}}""")
                 }
@@ -81,11 +83,16 @@ class LibraryTest {
                         "PATCH" -> {
                             payload["archived"]?.let { article.archived = it.jsonPrimitive.boolean }
                             payload["starred"]?.let { article.starred = it.jsonPrimitive.boolean }
+                            payload["tags"]?.let { tags -> article.tags = tags.jsonArray.map { it.jsonPrimitive.content } }
                             HttpResponse(200, entryJson(article, false))
                         }
                         "DELETE" -> { articles.remove(article.id); HttpResponse(204, "") }
                         else -> HttpResponse(405, "")
                     }
+                }
+                path == "tags" -> {
+                    val counts = articles.values.flatMap { it.tags }.groupingBy { it.lowercase() }.eachCount()
+                    HttpResponse(200, "[" + counts.entries.joinToString(",") { (slug, count) -> """{"id":"t-$slug","label":"$slug","slug":"$slug","entryCount":$count}""" } + "]")
                 }
                 parts.size == 3 && parts[2] == "paragraphs" ->
                     HttpResponse(200, """{"paragraphs":[${paragraphs.getValue(parts[1]).joinToString(",") { "\"$it\"" }}]}""")
@@ -344,5 +351,39 @@ class LibraryTest {
         val again = Library(server.api, store())
         assertEquals(listOf("First"), again.annotations("e4").map { it.quote })
         assertEquals(listOf("First"), server.notes.map { it.quote })
+    }
+
+    @Test fun filtersByTagAndRetagsOffline() = runTest {
+        val server = Server()
+        server.articles.getValue("e1").tags = listOf("science")
+        server.articles.getValue("e2").tags = listOf("science", "news")
+        server.articles.getValue("e3").tags = listOf("news")
+        val library = Library(server.api, store())
+        library.prefetch("af_heart", unread = 5, withVoice = false)
+        val tags = library.tags()
+        assertEquals(listOf("news", "science"), tags.map { it.label }.sorted())
+        val science = tags.first { it.label == "science" }
+        assertEquals(listOf("e1", "e2"), library.entries(LibraryView.Unread, tag = science).items.map { it.id })
+
+        server.online = false
+        // Offline: the tags last seen, and the kept articles filtered by label.
+        assertEquals(tags.map { it.label }.toSet(), library.tags().map { it.label }.toSet())
+        assertEquals(setOf("e1", "e2"), library.entries(LibraryView.Unread, tag = science).items.map { it.id }.toSet())
+        val retagged = library.setTags(library.entry("e3"), listOf("News", "Science", " travel "))
+        assertEquals(listOf("News", "Science", "travel"), retagged.tags)
+        assertEquals(setOf("e1", "e2", "e3"), library.entries(LibraryView.Unread, tag = science).items.map { it.id }.toSet())
+        // A new label can be picked again before the instance has seen it.
+        assertTrue(library.tags().any { it.label == "travel" })
+
+        server.online = true
+        assertTrue(library.sync())
+        assertEquals(listOf("News", "Science", "travel"), server.articles.getValue("e3").tags)
+    }
+
+    @Test fun keepsTheArticleTextWhenAChangeComesBackWithoutIt() = runTest {
+        val server = Server()
+        val library = Library(server.api, store())
+        val starred = library.update(library.entry("e5"), starred = true)
+        assertEquals("<p>Text of e5</p>", starred.content)
     }
 }

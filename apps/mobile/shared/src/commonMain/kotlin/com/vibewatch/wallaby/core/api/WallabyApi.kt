@@ -86,8 +86,8 @@ class WallabyApi(private val connection: Connection, private val transport: Http
     // Library
 
     @Throws(Exception::class)
-    suspend fun entries(view: LibraryView, query: String = "", page: Int = 1, perPage: Int = 30): EntryPage {
-        val search = if (query.isBlank()) "" else "&q=${encode(query.trim())}"
+    suspend fun entries(view: LibraryView, query: String = "", page: Int = 1, perPage: Int = 30, tag: String? = null): EntryPage {
+        val search = (if (query.isBlank()) "" else "&q=${encode(query.trim())}") + (tag?.let { "&tag=${encode(it)}" } ?: "")
         // A search looks through the whole library, as the web app's search box does.
         val scope = if (query.isBlank()) view.apiName else "all"
         return get("entries?view=$scope&page=$page&perPage=$perPage$search")
@@ -275,6 +275,10 @@ class WallabyApi(private val connection: Connection, private val transport: Http
         val body = jsonBody(QuoteAnnotation.serializer(), QuoteAnnotation(quote, prefix?.takeLast(32), suffix?.take(32), note?.takeIf { it.isNotBlank() }))
         return json.decodeFromString(Annotation.serializer(), send("POST", "entries/${encode(entryId)}/annotations", body).body)
     }
+
+    /** The reader's tags, by label. */
+    @Throws(Exception::class)
+    suspend fun tags(): List<LibraryTag> = get("tags")
 
     @Throws(Exception::class)
     suspend fun updateAnnotation(id: String, note: String): Annotation =

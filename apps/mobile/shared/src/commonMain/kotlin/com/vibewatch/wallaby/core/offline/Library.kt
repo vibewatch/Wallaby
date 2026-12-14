@@ -6,10 +6,12 @@ import com.vibewatch.wallaby.core.api.AnnotationAnchor
 import com.vibewatch.wallaby.core.api.Entry
 import com.vibewatch.wallaby.core.api.EntryPage
 import com.vibewatch.wallaby.core.api.Fetched
+import com.vibewatch.wallaby.core.api.LibraryTag
 import com.vibewatch.wallaby.core.api.LibraryView
 import com.vibewatch.wallaby.core.api.QueueItem
 import com.vibewatch.wallaby.core.api.WallabyApi
 import com.vibewatch.wallaby.core.api.WallabyException
+import com.vibewatch.wallaby.core.library.Tags
 import com.vibewatch.wallaby.core.listen.overviewPlans
 import com.vibewatch.wallaby.core.reader.QuoteSelection
 import com.vibewatch.wallaby.core.speech.PlanSource
@@ -30,10 +32,10 @@ data class PrefetchReport(val articles: Int, val plans: Int, val failed: Int)
 class Library(val api: WallabyApi, val store: OfflineStore) {
     private val syncLock = Mutex()
 
-    /** A page of a view or search; offline, the articles kept on the phone that belong in the view. */
+    /** A page of a view or search, of one [tag] or all; offline, the articles kept on the phone that belong in it. */
     @Throws(Exception::class)
-    suspend fun entries(view: LibraryView, query: String = "", page: Int = 1): EntryPage = try {
-        api.entries(view, query, page)
+    suspend fun entries(view: LibraryView, query: String = "", page: Int = 1, tag: LibraryTag? = null): EntryPage = try {
+        api.entries(view, query, page, tag = tag?.let { it.slug.ifEmpty { it.label } })
     } catch (error: WallabyException) {
         if (!error.unreachable) throw error
         val kept = store.entries().filter { entry ->
@@ -43,7 +45,8 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
                 LibraryView.Starred -> entry.starred
                 LibraryView.All -> true
             }
-            inView && (query.isBlank() || entry.title.contains(query.trim(), ignoreCase = true))
+            inView && (query.isBlank() || entry.title.contains(query.trim(), ignoreCase = true)) &&
+                (tag == null || entry.tags.any { Tags.same(it, tag.label) })
         }
         if (page > 1) EntryPage(emptyList(), page, 30, kept.size, offline = true) else EntryPage(kept, 1, kept.size.coerceAtLeast(1), kept.size, offline = true)
     }
@@ -59,14 +62,15 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
 
     fun isOffline(id: String): Boolean = store.hasEntry(id) && store.entry(id)?.content != null
 
-    /** Stars, archives, or retags [entry]; offline, the change shows at once and is sent later. */
+    /** Stars, archives, or retags [entry], keeping its text; offline, the change shows at once and is sent later. */
     @Throws(Exception::class)
     suspend fun update(entry: Entry, archived: Boolean? = null, starred: Boolean? = null, tags: List<String>? = null): Entry {
         val id = entry.id
         val changed = entry.copy(archived = archived ?: entry.archived, starred = starred ?: entry.starred, tags = tags ?: entry.tags)
         store.entry(id)?.let { kept -> store.putEntry(kept.copy(archived = changed.archived, starred = changed.starred, tags = changed.tags)) }
         return offlineOr(Change.Update(id, archived, starred, tags), { changed }) {
-            api.update(id, archived, starred, tags).also { fresh -> if (store.hasEntry(id)) store.putEntry(fresh) }
+            // The instance answers without the article's text; keep the one the reader is showing.
+            api.update(id, archived, starred, tags).also { fresh -> if (store.hasEntry(id)) store.putEntry(fresh) }.let { it.copy(content = it.content ?: entry.content) }
         }
     }
 
@@ -92,6 +96,29 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
             ))
         }
         offlineOr(Change.Progress(id, fraction, paragraph), { }) { api.progress(id, fraction, paragraph) }
+    }
+
+    // Tags
+
+    /** The reader's tags, most used first; offline, the list last seen. */
+    @Throws(Exception::class)
+    suspend fun tags(): List<LibraryTag> = try {
+        api.tags().also(store::putTags)
+    } catch (error: WallabyException) {
+        if (!error.unreachable) throw error
+        store.tags().orEmpty()
+    }.sortedWith(compareByDescending<LibraryTag> { it.entryCount }.thenBy { it.label.lowercase() })
+
+    /** Replaces [entry]'s tags; offline, the change shows at once and is sent later. */
+    @Throws(Exception::class)
+    suspend fun setTags(entry: Entry, tags: List<String>): Entry {
+        val labels = Tags.normalize(tags)
+        val added = labels.filter { label -> entry.tags.none { Tags.same(it, label) } }
+        // New labels join the list to choose from, so they can be picked again offline.
+        val known = store.tags().orEmpty()
+        val fresh = added.filter { label -> known.none { Tags.same(it.label, label) } }.map { LibraryTag(label = it) }
+        if (fresh.isNotEmpty()) store.putTags(known + fresh)
+        return update(entry, tags = labels)
     }
 
     // Text and highlights
