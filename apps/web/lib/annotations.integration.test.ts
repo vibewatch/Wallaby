@@ -27,6 +27,8 @@ let annotationList: typeof import("@/app/api/annotations/route");
 let annotationItem: typeof import("@/app/api/annotations/[id]/route");
 let exportMarkdown: typeof import("@/app/api/entries/[id]/annotations/export.md/route");
 let exportZip: typeof import("@/app/api/annotations/export.zip/route");
+let entryRoute: typeof import("@/app/api/entries/[id]/route");
+let paragraphsRoute: typeof import("@/app/api/entries/[id]/paragraphs/route");
 
 const article = [
   "<h2>On tides</h2>",
@@ -64,6 +66,8 @@ beforeAll(async () => {
   annotationItem = await import("@/app/api/annotations/[id]/route");
   exportMarkdown = await import("@/app/api/entries/[id]/annotations/export.md/route");
   exportZip = await import("@/app/api/annotations/export.zip/route");
+  entryRoute = await import("@/app/api/entries/[id]/route");
+  paragraphsRoute = await import("@/app/api/entries/[id]/paragraphs/route");
 }, 60_000);
 
 afterAll(async () => {
@@ -204,5 +208,39 @@ describe("Markdown export", () => {
     const files = unzipSync(new Uint8Array(await archive.arrayBuffer()));
     expect(Object.keys(files)).toEqual(["Tides.md"]);
     expect(strFromU8(files["Tides.md"]!)).toBe("- Twice a day (Tides)\n");
+  });
+});
+
+describe("app readers without JavaScript", () => {
+  it("lists the readable paragraphs anchors index into", async () => {
+    signedIn.userId = await newUser();
+    const entryId = await newEntry(signedIn.userId);
+    const response = await paragraphsRoute.GET(new Request(`https://read.example/api/entries/${entryId}/paragraphs`), { params: Promise.resolve({ id: entryId }) });
+    expect(await response.json()).toEqual({ paragraphs: ["On tides", "The moon pulls the sea. Twice a day the water rises.", "Sailors say the moon pulls the sea, and they are right.", "A spring tide follows the full moon."] });
+    const missing = await paragraphsRoute.GET(new Request("https://read.example/api/entries/nope/paragraphs"), { params: Promise.resolve({ id: "nope" }) });
+    expect(missing.status).toBe(404);
+  });
+
+  it("serves content with highlights marked and paragraphs numbered, split at element boundaries", async () => {
+    signedIn.userId = await newUser();
+    const entryId = await newEntry(signedIn.userId);
+    const across = await (await post(entryId, { quote: "they are right. A spring tide", color: "blue" })).json();
+    const inside = await (await post(entryId, { quote: "Twice a day" })).json();
+    const get = async (query: string) => (await (await entryRoute.GET(new Request(`https://read.example/api/entries/${entryId}?${query}`), { params: Promise.resolve({ id: entryId }) })).json()).content as string;
+
+    expect(await get("include=content")).toBe(article);
+    const html = await get("include=content&highlights=1");
+    expect(html).toBe([
+      "<h2 data-paragraph=\"0\">On tides</h2>",
+      `<p data-paragraph="1">The moon pulls the sea. <mark class="wallaby-highlight" data-annotation-id="${inside.id}" data-color="yellow">Twice a day</mark> the water rises.</p>`,
+      `<p data-paragraph="2">Sailors say the moon pulls the sea, and <mark class="wallaby-highlight" data-annotation-id="${across.id}" data-color="blue">they are right.</mark></p>`,
+      `<p data-paragraph="3"><mark class="wallaby-highlight" data-annotation-id="${across.id}" data-color="blue">A </mark><em><mark class="wallaby-highlight" data-annotation-id="${across.id}" data-color="blue">spring</mark></em><mark class="wallaby-highlight" data-annotation-id="${across.id}" data-color="blue">   tide</mark>\n follows the full moon.</p>`,
+    ].join(""));
+
+    // The article sanitizer keeps every mark and paragraph number.
+    const { getExtractor } = await import("@/lib/extractor");
+    const cleaned = getExtractor().cleanupHtml(html, "https://example.com/tides");
+    expect(cleaned.match(/<mark class="wallaby-highlight" data-annotation-id="[^"]+" data-color="[a-z]+">/g)).toHaveLength(5);
+    expect(cleaned.match(/data-paragraph="\d"/g)).toHaveLength(4);
   });
 });

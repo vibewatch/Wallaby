@@ -60,7 +60,11 @@ An entry:
 }
 ```
 
-Add `include=content` to any entry request to receive the sanitized article HTML as `content`.
+Add `include=content` to any entry request to receive the sanitized article HTML as `content`. With `include=content&highlights=1` on `GET /api/entries/:id`, the HTML is ready for a reader without JavaScript: each highlight is wrapped in `<mark class="wallaby-highlight" data-annotation-id="…" data-color="yellow">` (one mark per text run where a highlight crosses elements, such as into an `<em>`), and each readable block carries `data-paragraph="<index>"`, its index in `GET /api/entries/:id/paragraphs`. Only these marks and attributes are added; the article sanitizer keeps them.
+
+### `GET /api/entries/:id/paragraphs`
+
+Returns `{ "paragraphs": ["Heading", "First paragraph…"] }`: the article's readable blocks (headings, paragraphs, list items, quotes, captions, table cells) as plain text with whitespace collapsed, in reading order. This is the split the speech plan, highlight `anchors`, and translations index into. No plan is needed.
 
 `snapshot` is set when the site refused Wallaby, had removed the page, or no longer answered, and the article was read from the Internet Archive instead: `{ "url": "https://web.archive.org/web/20240302101500id_/https://example.com/story", "capturedAt": "2024-03-02T10:15:00.000Z" }`. Refetching the entry clears it once the site serves the page again.
 
@@ -103,12 +107,37 @@ Records how far the article has been read, as a fraction. Progress only moves fo
 
 ## Annotations
 
-- `GET /api/entries/:id/annotations` lists an entry's highlights.
-- `POST /api/entries/:id/annotations` adds one: `{ "text": "The note", "quote": "The highlighted words", "ranges": [{ "start": "/p[2]", "startOffset": 0, "end": "/p[2]", "endOffset": 24 }] }`. Returns `201`.
-- `PATCH /api/annotations/:id` edits the note: `{ "text": "…" }`.
+- `GET /api/entries/:id/annotations` lists an entry's highlights, oldest first.
+- `POST /api/entries/:id/annotations` adds one. Send the highlighted words with up to 32 characters of the article text before and after them, and optionally a note and a colour (`yellow`, the default, `green`, `blue`, `pink`, or `purple`):
+
+  ```json
+  { "quote": "The highlighted words", "prefix": "text just before ", "suffix": " and just after", "text": "The note", "color": "green" }
+  ```
+
+  The server finds the quote in the article's paragraphs, ignoring differences in whitespace and line breaks (also between paragraphs) and curly versus straight quotes and dashes; when the quote occurs more than once, the occurrence whose surroundings best match `prefix` and `suffix` wins, otherwise the first. A quote that is not in the article answers `422` with `quote_not_found`. The web reader also sends the DOM `ranges` it selected (`[{ "start": "1/0", "startOffset": 0, "end": "1/0", "endOffset": 24 }]`, child-index paths from the article root); they are kept only when the quote is outside the readable paragraphs. A note without a quote is allowed. Returns `201` and the annotation.
+- `PATCH /api/annotations/:id` edits the note or colour: `{ "text": "…", "color": "blue" }` (either).
 - `DELETE /api/annotations/:id` returns `204`.
 
-An annotation is `{ "id", "entryId", "text", "quote", "ranges", "createdAt", "updatedAt" }`.
+An annotation is:
+
+```json
+{
+  "id": "…", "entryId": "…", "text": "The note", "quote": "Twice a day", "color": "yellow",
+  "ranges": [{ "start": "1/0", "startOffset": 24, "end": "1/0", "endOffset": 35 }],
+  "anchors": [{ "paragraph": 1, "start": 24, "end": 35 }],
+  "createdAt": "…", "updatedAt": "…"
+}
+```
+
+`anchors` locate the quote in the paragraphs of `GET /api/entries/:id/paragraphs`: UTF-16 offsets `start`–`end` in paragraph `paragraph`, one anchor per paragraph when a highlight spans several, so apps can draw marks without DOM ranges. They are empty for a note whose quote is not in the article, and for highlights imported from other services.
+
+### Sync and export
+
+- `GET /api/annotations?since=2026-12-01T00:00:00.000Z` returns highlights created or edited after `since` (all of them without it), oldest change first, each with its `entry` (entry JSON without content): `{ "items": [annotation & { "entry" }], "next": "…" }`. Pass `next` as the following `since`; a page holds at most 500 changes, and a script that repeats the call until `items` is empty has seen everything. Deleted highlights are not reported.
+- `GET /api/entries/:id/annotations/export.md` downloads the article's highlights as Markdown: YAML front matter (title, URL, author, tags, saved date, Wallaby link), then each highlight as a block quote with its note and a link back to it in Wallaby (`/entries/:id#annotation-:annotationId`). The file drops straight into an Obsidian vault.
+- `GET /api/annotations/export.zip` downloads every article with highlights, one Markdown file each.
+
+Both exports use the reader's template from **Settings → Highlights export**: plain text with placeholders (`{{title}}`, `{{url}}`, `{{author}}`, `{{tags}}`, `{{saved}}`, `{{published}}`, `{{domain}}`, `{{wallaby_url}}`, `{{highlight_count}}`, and inside one `{{#highlights}}…{{/highlights}}` section `{{quote}}`, `{{note}}`, `{{color}}`, `{{created}}`, `{{link}}`). Substitution never runs code. Values are escaped for where they land: JSON-style quoted strings in the front matter, backslash-escaped Markdown (including Obsidian's `==`, `%%`, `#`, and `$`) in the body, and percent-encoded spaces and brackets in links. A multi-line note repeats its line's `>` and indentation, and a line whose placeholders are all empty is left out.
 
 ## Tags
 
