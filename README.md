@@ -15,7 +15,7 @@ Coming from wallabag, Pocket, Instapaper, Omnivore, Pinboard, or browser bookmar
 - Private Atom and RSS feeds, personal API tokens, and a small [JSON API](docs/API.md)
 - Imports run as durable background jobs; exports in JSON, CSV, XML, Markdown, text, EPUB 3, and multilingual PDF follow the current view and filters
 - Optional local copies of article images with byte, pixel, and count quotas
-- Listen to any article with read-along highlighting, using the browser's voices
+- Listen to any article with read-along highlighting, using the browser's voices; queue articles to play one after another, pick up where you stopped on any device, and set a sleep timer
 - **Wallaby Studio** (optional subscription): summaries, questions answered with citations, notebooks across many articles, briefing docs, study guides with quizzes, FAQs, timelines, mind maps, a natural voice that runs on your device with word-by-word read-along, two-host audio overviews, and illustrations; the server works with Anthropic, Azure OpenAI, or any OpenAI-compatible model. See [Wallaby Studio](docs/AI_STUDIO.md) for plans, billing with Stripe, and provider setup
 
 ## Security
@@ -70,7 +70,7 @@ Imports are stored before processing begins. Run one worker beside the web app:
 npm run import:worker
 ```
 
-`npm run import:worker:once` claims at most one job, for schedulers. Claims renew every 30 seconds, abandoned claims are recovered after five minutes, and every job and item has a bounded retry budget.
+`npm run import:worker:once` claims at most one job, for schedulers. Claims renew every 30 seconds, abandoned claims are recovered after five minutes, and every job and item has a bounded retry budget. The same worker runs Wallaby Studio's queued work, checks every five minutes for readers whose daily briefing is due, and makes speech plans for queued articles ahead of listening.
 
 Operator commands use the same persistence and extraction code as the app. A user can be named by username, email address, or ID:
 

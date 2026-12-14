@@ -207,6 +207,17 @@ User* role (MAI images) on the resource.
   clicking a paragraph jumps there. With Plus, **Natural voice** reads with the on-device model
   and also marks each word as it is spoken. The first use downloads the voice once (about 25 MB);
   the voice, speed, and mode are remembered in the browser.
+- Listening keeps going while the reader moves around the library: away from the article the bar
+  becomes a mini player, and the browser's lock screen and headphone buttons play, pause, and
+  skip paragraphs (Media Session). The position is saved, so the reader offers **Continue from
+  paragraph N** on any device. A **sleep timer** stops after 15–60 minutes (fading out over
+  the last ten seconds), at the end of the paragraph, or at the end of the article.
+- **Add to queue** on article cards and in the reader builds the **Listen queue** (sidebar):
+  reorder it, remove or clear items, and press Start; each article is followed by the next, and
+  finished ones leave the queue (and are archived, if Settings says so).
+- The **daily briefing** (Settings → Listening, with Pro) makes an audio overview of the day's
+  new articles at a set local time and puts it first in the queue; the library shows
+  **Today's briefing**. Its notebook is removed after a week.
 - The reader's side panel has **Notes** and **Assistant** tabs. The assistant makes the summary
   (its follow-up questions become one-click prompts), answers questions with citations that link
   back to the article, runs the Studio tiles, and adds the article to a notebook.
@@ -254,9 +265,11 @@ Studio is available to every client over the JSON API, with the same plan and cr
   overview's `content.segments` are the turns to voice), and `GET /api/ai/artifacts/:id/media`
   serves an illustration.
 - The voice model files are static: `/tts/paradee-8m-v1.3/config.json` and `…/paradee_int8.onnx`.
-- `GET /api/entries/:id/speech?voice=af_heart&from=0&count=4`: speech plans for apps that run
-  the voice themselves (see [API](API.md#get-apientriesidspeech)). Free with the plans that
-  include the natural voice.
+- `GET /api/entries/:id/speech?voice=af_heart&from=0&count=4` (or `all=1`): speech plans for
+  apps that run the voice themselves, cached and tagged with an ETag (see
+  [API](API.md#get-apientriesidspeech)), and `GET /api/ai/artifacts/:id/speech` for an audio
+  overview's turns. Free with the plans that include the natural voice.
+- The listen queue, shared preferences, and the daily briefing: see [API](API.md#listen-queue).
 
 ## Testing
 
