@@ -24,7 +24,7 @@ export function onDeviceVoiceInstalled(): boolean {
 /**
  * Which features this instance can run. Text features need a text provider and illustrations an
  * image provider too; the natural voice runs in the reader's browser, so it needs only the model
- * files, and audio overviews need both a provider (for the script) and the voice.
+ * files, and audio overviews and daily briefings need both a provider (for the script) and the voice.
  */
 export function availableFeatures(): Record<AiFeature, boolean> {
   const text = textConfigured();
@@ -32,9 +32,12 @@ export function availableFeatures(): Record<AiFeature, boolean> {
   return {
     summary: text,
     ask: text,
+    library_ask: text,
     studio: text,
+    translation: text,
     narration: voice,
     audio_overview: text && voice,
+    briefing: text && voice,
     illustration: text && Boolean(imageSettings()),
   };
 }

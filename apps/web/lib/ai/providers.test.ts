@@ -25,7 +25,9 @@ describe("article sources", () => {
       { id: "a", title: "A", url: "https://a.example", domainName: null, content: "<p>a</p>" },
       { id: "b", title: "B", url: "https://b.example", domainName: null, content: "<p>b</p>" },
     ]);
-    expect(citedSources("As shown [2], and again [1, 2]; not [7].", sources)).toEqual([{ n: 1, entryId: "a", title: "A" }, { n: 2, entryId: "b", title: "B" }]);
+    expect(citedSources("As shown [2], and again [1, 2]; not [7].", sources)).toEqual([{ n: 1, entryId: "a", title: "A", paragraph: null }, { n: 2, entryId: "b", title: "B", paragraph: null }]);
+    // A source that is one paragraph of an article cites that paragraph.
+    expect(citedSources("See [1].", [{ ...sources[0], paragraph: 4 }])).toEqual([{ n: 1, entryId: "a", title: "A", paragraph: 4 }]);
     expect(citedSources("No citations here", sources)).toEqual([]);
   });
 

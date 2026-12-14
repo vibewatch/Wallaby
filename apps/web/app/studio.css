@@ -233,3 +233,19 @@
 
 .citation:has(.citation-page) { display: inline-flex; align-items: center; }
 .citation .citation-page { font-weight: 500; opacity: .8; }
+
+/* Ask my library */
+.search-bar button.search-ask { width: auto; padding: 0 11px; display: inline-flex; gap: 6px; white-space: nowrap; font-size: .74rem; font-weight: 700; }
+.library-ask-page .ask-panel { padding: 16px; background: var(--white); border: 1px solid var(--line); border-radius: 8px; }
+.library-ask-page .ask-messages { max-height: none; }
+.library-ask-scope { margin-bottom: 14px; display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
+.library-ask-scope label { display: grid; gap: 4px; color: var(--muted); font-size: .7rem; font-weight: 650; }
+.ask-sources { margin: 6px 0 0; padding: 8px 10px 8px 2em; display: grid; gap: 3px; background: var(--paper); border-radius: 6px; font-size: .72rem; }
+.ask-sources a { color: var(--forest); }
+.reader-article .is-cited { background: color-mix(in srgb, var(--highlight) 45%, transparent); border-radius: 3px; box-shadow: 0 0 0 6px color-mix(in srgb, var(--highlight) 45%, transparent); transition: background .6s, box-shadow .6s; }
+
+/* Parallel translation: each translated paragraph sits under its original, drawn from a data attribute so the article's text (and its highlights and read-aloud offsets) stay untouched. */
+.article-content.parallel-mode [data-translation]::after { content: attr(data-translation); display: block; margin-top: .4em; padding-left: .8em; color: var(--muted); border-left: 2px solid var(--line-strong); font-size: .94em; font-weight: 400; font-style: normal; letter-spacing: normal; }
+.article-content.parallel-mode .is-reading[data-translation]::after { color: var(--ink); border-left-color: var(--forest); }
+.parallel-translation { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.parallel-translation small { color: var(--quiet); }

@@ -1,13 +1,18 @@
 import Link from "next/link";
 import { Fragment } from "react";
 
-/** `paragraph` and `page` are set when a citation points into the source; `page` only for PDFs. */
+/** `paragraph` is set when the citation is one paragraph of the source; `page` only for PDFs. */
 export type SourceRef = { n: number; entryId: string; title: string; paragraph?: number | null; page?: number | null };
 
+/** The reader page, scrolled to the cited paragraph when there is one. */
+export function sourceHref(source: SourceRef): string {
+  return `/entries/${source.entryId}${typeof source.paragraph === "number" ? `#paragraph-${source.paragraph}` : ""}`;
+}
+
 function citationLink(n: number, source: SourceRef) {
-  const page = source.page ? `, page ${source.page}` : "";
+  const where = source.page ? `, page ${source.page}` : typeof source.paragraph === "number" ? `, paragraph ${source.paragraph + 1}` : "";
   return (
-    <Link key={n} className="citation" href={`/entries/${source.entryId}`} title={`${source.title}${page}`} aria-label={`Source ${n}: ${source.title}${page}`}>
+    <Link key={n} className="citation" href={sourceHref(source)} title={`${source.title}${where}`} aria-label={`Source ${n}: ${source.title}${where}`}>
       {n}{source.page ? <span className="citation-page"> p.&nbsp;{source.page}</span> : null}
     </Link>
   );

@@ -26,4 +26,8 @@ export const e2eEnvironment: Record<string, string> = {
   WALLABY_ARCHIVE_FALLBACK: "false",
   // Never reach a real AI provider, whatever the shell running the suite exports.
   WALLABY_AI_PROVIDER: "none",
+  ANTHROPIC_API_KEY: "",
+  ANTHROPIC_AUTH_TOKEN: "",
+  OPENAI_API_KEY: "",
+  AZURE_OPENAI_ENDPOINT: "",
 };

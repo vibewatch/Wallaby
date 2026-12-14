@@ -1,25 +1,43 @@
 "use client";
 
 import { ArrowUp, MessageCircleQuestion, RotateCcw } from "lucide-react";
-import { useRef, useState, useTransition } from "react";
+import Link from "next/link";
+import { useEffect, useRef, useState, useTransition } from "react";
 
-import { CitedText, type SourceRef } from "@/components/studio/cited-text";
+import { CitedText, sourceHref, type SourceRef } from "@/components/studio/cited-text";
 import { UpgradeNote, type FeatureAccess } from "@/components/studio/upgrade-note";
 import { useToast } from "@/components/toast";
 import { clearConversation } from "@/lib/studio-actions";
 
 export type ChatMessage = { id: string; role: "user" | "assistant"; content: string; sources: SourceRef[] };
 
+/** What the conversation is about; a library question can be limited to a tag (by label) and a save date (YYYY-MM-DD). */
+export type AskTarget = { entryId?: string; notebookId?: string; library?: { tag?: string; since?: string } };
+
 type Props = {
-  target: { entryId?: string; notebookId?: string };
+  target: AskTarget;
   initialMessages: ChatMessage[];
   access: FeatureAccess;
   suggestions?: string[];
   placeholder?: string;
+  /** Asked once as soon as the panel opens, as when the reader arrives from the search box. */
+  initialQuestion?: string;
+  onAsked?: () => void;
 };
 
+/** The articles an answer cites, once each, linking to the first cited paragraph. */
+function CitedArticles({ sources }: { sources: SourceRef[] }) {
+  const articles = [...new Map(sources.map((source) => [source.entryId, source] as const)).values()];
+  if (!articles.length) return null;
+  return (
+    <ol className="ask-sources" aria-label="Sources">
+      {articles.map((source) => <li key={source.entryId}><Link href={sourceHref(source)}>{source.title}</Link></li>)}
+    </ol>
+  );
+}
+
 /** Grounded chat: answers stream in, then arrive with links to the sources they cite. */
-export function AskPanel({ target, initialMessages, access, suggestions = [], placeholder = "Ask about this…" }: Props) {
+export function AskPanel({ target, initialMessages, access, suggestions = [], placeholder = "Ask about this…", initialQuestion, onAsked }: Props) {
   const [messages, setMessages] = useState(initialMessages);
   const [draft, setDraft] = useState("");
   const [streaming, setStreaming] = useState<string | null>(null);
@@ -31,6 +49,16 @@ export function AskPanel({ target, initialMessages, access, suggestions = [], pl
   const blocked = !access.available || !access.included;
 
   const scrollToEnd = () => requestAnimationFrame(() => listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: "smooth" }));
+
+  const asked = useRef(false);
+  useEffect(() => {
+    if (!initialQuestion || asked.current || blocked) return;
+    asked.current = true;
+    onAsked?.();
+    void ask(initialQuestion);
+    // Only the first question that arrives with the page is asked automatically.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function ask(question: string) {
     const text = question.trim();
@@ -83,18 +111,19 @@ export function AskPanel({ target, initialMessages, access, suggestions = [], pl
         {!messages.length && !busy ? (
           <div className="ask-empty">
             <MessageCircleQuestion size={20} />
-            <p>Answers come only from {target.notebookId ? "this notebook's sources" : "this article"}, with numbered links to where they come from.</p>
+            <p>Answers come only from {target.library ? "the articles in your library" : target.notebookId ? "this notebook's sources" : "this article"}, with numbered links to where they come from.</p>
           </div>
         ) : null}
         {messages.map((message) => (
           <div key={message.id} className={`ask-message ${message.role}`}>
             {message.role === "assistant" ? <CitedText text={message.content} sources={message.sources} /> : <p>{message.content}</p>}
+            {message.role === "assistant" && target.library ? <CitedArticles sources={message.sources} /> : null}
           </div>
         ))}
         {busy ? <div className="ask-message assistant streaming">{streaming ? <CitedText text={streaming} /> : <p className="ask-thinking"><span /><span /><span /></p>}</div> : null}
       </div>
       {error ? <p className="studio-error" role="alert">{error}</p> : null}
-      {blocked ? <UpgradeNote access={access} feature="Ask" /> : (
+      {blocked ? <UpgradeNote access={access} feature={target.library ? "Asking your library" : "Ask"} /> : (
         <>
           {!messages.length && suggestions.length ? (
             <div className="ask-suggestions">{suggestions.slice(0, 3).map((suggestion) => <button type="button" key={suggestion} onClick={() => void ask(suggestion)} disabled={busy}>{suggestion}</button>)}</div>

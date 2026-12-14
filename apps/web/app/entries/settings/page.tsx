@@ -18,6 +18,7 @@ import { serializeFeed } from "@/lib/feeds/subscriptions";
 import { serializeInbox } from "@/lib/newsletters/inbox";
 import { isCredentialEncryptionConfigured } from "@/lib/secret-box";
 import { isTwoFactorEmailConfigured, isTwoFactorEncryptionConfigured, isTwoFactorMethod } from "@/lib/two-factor";
+import { languageName, translationLanguage, translationLanguageChoices } from "@/lib/translation-language";
 
 export const metadata: Metadata = { title: "Settings" };
 
@@ -60,6 +61,10 @@ export default async function SettingsPage() {
           <label><span>Entries per page</span><input type="number" name="itemsPerPage" min="5" max="100" defaultValue={preference.itemsPerPage} /></label>
           <label><span>Reading speed (words/min)</span><input type="number" name="readingSpeed" min="50" max="1000" defaultValue={preference.readingSpeed} /></label>
           <label><span>Language</span><input name="language" defaultValue={preference.language} /></label>
+          <label><span>Translate articles into</span><select name="translationLanguage" defaultValue={preference.translationLanguage ?? ""}>
+            <option value="">Follow my language ({languageName(translationLanguage({ language: preference.language }))})</option>
+            {[...new Set([...translationLanguageChoices, ...(preference.translationLanguage ? [preference.translationLanguage] : [])])].map((tag) => <option key={tag} value={tag}>{languageName(tag)}</option>)}
+          </select></label>
           <label><span>Colour theme</span><select name="theme" defaultValue={preference.theme}><option value="auto">Match system</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
           <label><span>Reader typeface</span><select name="font" defaultValue={preference.font}><option value="serif">Serif</option><option value="sans">Sans serif</option><option value="hyperlegible">Atkinson Hyperlegible</option><option value="dyslexic">OpenDyslexic</option></select></label>
           <label><span>Text size</span><input type="number" name="fontSize" min="0.75" max="2" step="0.05" defaultValue={preference.fontSize} /></label>

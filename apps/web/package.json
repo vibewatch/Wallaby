@@ -11,6 +11,7 @@
     "test:e2e": "playwright test",
     "test:container": "tsx scripts/verify-container.ts",
     "test:postgresql": "tsx scripts/verify-postgresql.ts",
+    "eval:library": "tsx scripts/evaluate-library-retrieval.ts",
     "test:production-config": "vitest run lib/production-config.test.ts",
     "config:validate": "tsx scripts/validate-production.ts",
     "users:bootstrap": "tsx scripts/bootstrap-admin.ts",

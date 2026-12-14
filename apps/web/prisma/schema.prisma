@@ -210,6 +210,8 @@ model UserPreference {
   annotationTemplate String?
   /// Whether Wallaby records this user's anonymous usage events for the administrator's metrics.
   usageMetrics       Boolean @default(true)
+  /// Target language of parallel translations (a BCP 47 tag); unset follows `language`, or "zh-CN" for English.
+  translationLanguage String?
   user               User    @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
@@ -490,12 +492,14 @@ model NotebookSource {
   @@index([entryId])
 }
 
-/// A conversation about one entry or one notebook.
+/// A conversation about one entry, one notebook, or (with neither) the reader's whole library.
 model AiThread {
   id         String      @id @default(cuid())
   userId     String
   entryId    String?
   notebookId String?
+  /// For a library conversation limited to one tag: that tag's label.
+  libraryTag String?
   createdAt  DateTime    @default(now())
   updatedAt  DateTime    @updatedAt
   user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -527,8 +531,10 @@ model AiArtifact {
   userId      String
   entryId     String?
   notebookId  String?
-  /// `summary`, `briefing`, `study_guide`, `faq`, `timeline`, `mind_map`, `narration`, `audio_overview`, or `illustration`.
+  /// `summary`, `briefing`, `study_guide`, `faq`, `timeline`, `mind_map`, `audio_overview`, `illustration`, or `translation`.
   kind        String
+  /// For translations: the target language (a BCP 47 tag), part of what makes one cached copy.
+  language    String?
   /// `queued`, `running`, `ready`, or `failed`.
   status      String    @default("queued")
   title       String?

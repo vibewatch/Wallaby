@@ -158,6 +158,25 @@ describe("plans and credits", () => {
     await expect(artifacts.requestArtifact(userId, "illustration", { entryId })).rejects.toMatchObject({ reason: "unavailable" });
   });
 
+  it("prices and places the roadmap features as the plans table says", async () => {
+    const { featureCredits, plans, translationCredits } = await import("@/lib/billing/plans");
+    expect(plans.free.features).toEqual([]);
+    expect(plans.plus.features).toEqual(expect.arrayContaining(["library_ask", "translation", "narration"]));
+    expect(plans.plus.features).not.toContain("briefing");
+    expect(plans.pro.features).toEqual(expect.arrayContaining(["library_ask", "translation", "briefing"]));
+    expect(featureCredits).toMatchObject({ library_ask: featureCredits.ask, briefing: featureCredits.audio_overview, translation: 2, narration: 0 });
+    expect([0, 1, 5_000, 5_001, 12_000].map(translationCredits)).toEqual([2, 2, 2, 4, 6]);
+    expect(availability.availableFeatures()).toMatchObject({ library_ask: true, translation: true, briefing: true });
+
+    const userId = await newUser();
+    await entitlements.grantPlan(userId, "plus");
+    await expect(entitlements.assertEntitled(userId, "briefing", featureCredits.briefing)).rejects.toMatchObject({ reason: "plan", message: expect.stringContaining("Pro") });
+    await expect(entitlements.assertEntitled(userId, "library_ask", featureCredits.library_ask)).resolves.toBeTruthy();
+    await expect(entitlements.assertEntitled(userId, "translation", featureCredits.translation)).resolves.toBeTruthy();
+    await entitlements.grantPlan(userId, "pro");
+    await expect(entitlements.assertEntitled(userId, "briefing", featureCredits.briefing)).resolves.toBeTruthy();
+  });
+
   it("does not let another reader's article be used", async () => {
     const owner = await newUser();
     const other = await newUser();
@@ -176,7 +195,7 @@ describe("ask", () => {
     const pieces: string[] = [];
     const { message } = await ask.askQuestion(userId, { entryId }, "What causes tides?", (text) => pieces.push(text));
     expect(pieces.join("")).toBe("The moon's gravity pulls the sea [1].");
-    expect(message.sources).toEqual([{ n: 1, entryId, title: "Tides" }]);
+    expect(message.sources).toEqual([{ n: 1, entryId, title: "Tides", paragraph: null }]);
     replies.stream.push("Twice a day [1].");
     await ask.askQuestion(userId, { entryId }, "How often?");
     // The follow-up carries the earlier turn.

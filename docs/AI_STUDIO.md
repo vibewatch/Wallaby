@@ -38,28 +38,45 @@ assistant can ground every answer in the reader's own library instead of the ope
 
 | | Free | Plus | Pro |
 |---|---|---|---|
-| Save, read, highlight, tag, import, export, feeds, apps | ✓ | ✓ | ✓ |
-| **Listen** with the browser's voices, with read-along highlighting | ✓ | ✓ | ✓ |
+| Save, read, highlight, tag, import, export, apps | ✓ | ✓ | ✓ |
+| **PDF upload** (with size and count limits), **RSS feeds**, **newsletters** | ✓ | ✓ | ✓ |
+| **Listen** with the browser's or system voices, with read-along highlighting | ✓ | ✓ | ✓ |
+| **Listening habits**: play queue, resume, sleep timer, offline, background playback | ✓ | ✓ | ✓ |
 | **Summary**: TL;DR, key points, and questions for an article | | ✓ | ✓ |
 | **Ask**: chat with an article or a notebook, with citations | | ✓ | ✓ |
+| **Ask my library**: questions across the whole library or a tag, citing article and paragraph | | ✓ | ✓ |
+| **Parallel translation**: an article translated paragraph by paragraph, under the original | | ✓ | ✓ |
 | **Notebooks**: group articles and PDFs into a research space | | ✓ | ✓ |
 | **Studio**: briefing doc, study guide with quiz, FAQ, timeline, mind map | | ✓ | ✓ |
-| **Natural voice**: a neural voice on your device, word-by-word read-along | | ✓ | ✓ |
+| **Natural voice (English)**: a neural voice on your device, word-by-word read-along | | ✓ | ✓ |
 | **Audio overview**: a two-host podcast about a notebook or article | | | ✓ |
+| **Daily briefing**: a short episode about what you saved, every morning | | | ✓ |
 | **Illustrations**: a cover image drawn from the article | | | ✓ |
 | Monthly credits | | 1,000 | 4,000 |
+
+The line follows one principle (issue #24): the free plan keeps the daily habit (saving, reading,
+listening) and has no per-use cost to the instance; the paid plans save time with the provider,
+which costs money per use. The English natural voice also runs on the device and costs nothing
+per use, but stays a Plus perk as a clear reason to upgrade.
 
 Every server-side AI action costs credits, so heavy use is bounded per plan and the instance's
 provider bill stays predictable:
 
 | Action | Credits |
 |---|---|
-| Ask: one question | 2 |
+| Ask: one question about an article or a notebook | 2 |
+| Ask my library: one question (retrieval uses the database's full-text index, not the provider) | 2 |
 | Summary of one article | 3 |
+| Parallel translation of one article: 2 per 5,000 characters of text, at least 2; reopening it is free | 2 per 5,000 characters |
 | Studio document | 10 |
 | Natural voice | 0: it runs on the reader's device |
 | Audio overview (the script; the voices run on the device) | 20 |
+| Daily briefing (one episode, made like an audio overview) | 20 |
 | Illustration | 15 |
+
+The feature keys in `lib/billing/plans.ts` are `summary`, `ask`, `library_ask`, `studio`,
+`translation`, `narration`, `audio_overview`, `briefing`, and `illustration`; each is checked with
+`assertEntitled` before it runs and charged with `chargeCredits` after it succeeds.
 
 Credits reset at the start of each billing period (each calendar month for plans an
 administrator grants). A request that fails at the provider is not charged. The natural voice
@@ -94,6 +111,8 @@ reader / notebook UI ──► server actions & /api/ai/* ──► lib/ai/llm.t
     content-filter results are reported as declined, not charged.
 - **Citations** are numbered `<source id="n">` blocks in the prompt; the model cites inline as
   `[n]`, and the UI links each marker to its source. This works with every provider.
+- **Ask my library** (`lib/ai/library.ts`) retrieves before it answers; see below.
+- **Translations** (`lib/ai/translation.ts`) are an `AiArtifact` of kind `translation`; see below.
 - **`lib/ai/images.ts`** calls an OpenAI-style image generation endpoint (Azure AI Foundry's MAI
   image models, an Azure OpenAI image deployment, or OpenAI). The text provider first writes the
   art direction from the article; the image is re-encoded with sharp before it is stored.
@@ -117,8 +136,9 @@ reader / notebook UI ──► server actions & /api/ai/* ──► lib/ai/llm.t
 | `Subscription` | One per user: `plan` (`free`, `plus`, `pro`), `status`, `source` (`stripe` or `admin`), Stripe customer and subscription IDs, period end |
 | `AiUsage` | Credit ledger: feature, credits, input and output tokens, time |
 | `Notebook`, `NotebookSource` | A titled set of the reader's entries |
-| `AiThread`, `AiMessage` | Chat history for an entry or a notebook, with the cited sources of each answer |
-| `AiArtifact` | A generated summary, Studio document, audio overview script, or illustration, and its job state |
+| `AiThread`, `AiMessage` | Chat history for an entry, a notebook, or the library (per `libraryTag`), with the cited sources of each answer |
+| `AiArtifact` | A generated summary, Studio document, audio overview script, illustration, or translation (with its `language`), and its job state |
+| `UserPreference.translationLanguage` | The reader's chosen translation language; unset follows the interface language |
 
 ## Billing
 
@@ -244,16 +264,85 @@ User* role (MAI images) on the resource.
   Wallaby commercially should review that obligation, or replace it with a dictionary-based
   phonemizer.
 
+## Ask my library
+
+A question about the whole library (or one tag, or articles saved since a date) cannot send every
+article to the model, so it is answered in two steps, without embeddings:
+
+1. **Retrieve.** The question's words (lowercased, without stop words, lightly stemmed; Chinese,
+   Japanese, and Korean runs as overlapping two-character pieces) go to the existing full-text
+   index (`lib/search.ts`: SQLite FTS5 or PostgreSQL `tsvector`) as an any-word query, which
+   proposes up to 60 articles in scope. Those articles are split on the fly with
+   `articleParagraphs` (the same paragraphs the reader, the voice, and translations use), and the
+   paragraphs are ranked with BM25 plus a small boost for words in the article's title.
+   Paragraphs beside a match, or in an article whose title matches, follow at a fraction of
+   their neighbour's score, because the answer often does not repeat the question's words. At
+   most 8 paragraphs come from one article and 40 are kept. No paragraph table is needed: the
+   index narrows the work to a few dozen articles. An `EntryParagraph` table (or pgvector
+   embeddings) is the next step if large libraries need it.
+2. **Answer.** Each kept paragraph becomes one numbered source (with its article's title), and the
+   usual ask pipeline answers with `[n]` citations. Each citation carries `entryId`, `title`, and
+   `paragraph` (the 0-based `articleParagraphs` index), and the web links to
+   `/entries/<id>#paragraph-<index>`, which scrolls to and marks that paragraph.
+
+When retrieval finds nothing, the answer says so plainly without calling the model and is not
+charged. Library conversations are `AiThread`s with no entry or notebook, one per tag
+(`libraryTag`). Entry points: **Ask my library** in the library's search box (it carries the
+search words and the current tag) and in the sidebar, at `/entries/ask`.
+
+### Retrieval evaluation
+
+`lib/ai/library-evaluation.ts` holds a small corpus (24 articles on distinct subjects plus 76
+filler articles, 100 in all) and 20 questions, each with the paragraphs that answer it; several
+questions need two articles, one is limited to a tag, and many are phrased without the answer's
+words. `npm run eval:library -w @wallaby/web` builds the library in a throwaway SQLite database and
+measures retrieval only (no model is called). Results on 2026-12-14:
+
+| Paragraphs retrieved (k) | Paragraph recall | Questions with a hit | Article recall |
+|---|---|---|---|
+| 5 | 84% | 95% | 100% |
+| 10 | 97% | 100% | 100% |
+| 20 | 100% | 100% | 100% |
+| 40 (used) | 100% | 100% | 100% |
+
+Before neighbouring and title paragraphs were scored, recall at 40 was 74% of paragraphs and 80%
+of questions: lexical retrieval misses an answer that shares no words with the question. The set
+is small and was written alongside the retriever, so treat these numbers as a regression check,
+not a quality estimate for real libraries. `lib/ai/library.integration.test.ts` runs the same set
+and fails if recall drops below 90% of paragraphs or any question gets no hit.
+
+## Parallel translation
+
+A translation is an `AiArtifact` of kind `translation` for one entry and target `language` (a BCP
+47 tag, kept in its own column), whose `content` is `{ "language", "paragraphs": string[] }`
+aligned 1:1 with `articleParagraphs`. It is made once per entry and language and then reused for
+free. Paragraphs go to the model in batches of about 8,000 characters with structured output
+(`{ paragraphs: string[] }`); a batch that comes back with the wrong number of paragraphs is asked
+again once, and a second mismatch fails the job without charging. It costs 2 credits per 5,000
+characters of article text (at least 2), charged when it completes; the reader shows the estimate
+on the **Translate** button.
+
+The target language is the reader's `translationLanguage` preference (Settings, or
+`PATCH /api/preferences`); until they choose one it follows their interface language, or Chinese
+(`zh-CN`) when that is English. In the reader, **Parallel** shows each translated paragraph under
+its original. The translation is drawn by CSS from a `data-translation` attribute, so the article
+text, highlights, and read-aloud offsets are untouched, and the paragraph being read aloud is
+highlighted together with its translation.
+
 ## API
 
 Studio is available to every client over the JSON API, with the same plan and credit checks:
 
-- `GET /api/ai/status`: the reader's plan, credits left, and which features are available.
+- `GET /api/ai/status`: the reader's plan, credits left, and, per feature, whether it is
+  included, available, and what it costs.
 - `POST /api/entries/:id/summary`: the article's summary, generated once and then cached.
-- `POST /api/ai/ask`: `{ "entryId" | "notebookId", "question", "threadId"? }`, streamed as
-  newline-delimited JSON events (`delta`, `done`, `error`).
-- `POST /api/ai/artifacts`: `{ "kind", "entryId" | "notebookId" }` queues a Studio document,
-  audio overview script, or illustration; `GET /api/ai/artifacts/:id` reports it (an audio
+- `POST /api/ai/ask`: `{ "entryId" | "notebookId" | "library": { "tag"?, "since"? }, "question",
+  "threadId"? }`, streamed as newline-delimited JSON events (`delta`, `done`, `error`).
+  `GET /api/ai/ask?entryId=…|notebookId=…|library=1[&tag=…]` returns the conversation and
+  `DELETE` with the same query clears it.
+- `POST /api/ai/artifacts`: `{ "kind", "entryId" | "notebookId", "language"? }` queues a Studio
+  document, audio overview script, illustration, or (for one entry) a translation;
+  `GET /api/ai/artifacts/:id` reports it (an audio
   overview's `content.segments` are the turns to voice), and `GET /api/ai/artifacts/:id/media`
   serves an illustration.
 - The voice model files are static: `/tts/paradee-8m-v1.3/config.json` and `…/paradee_int8.onnx`.
@@ -270,8 +359,14 @@ Studio is available to every client over the JSON API, with the same plan and cr
   media ranges, and plans.
 - `lib/ai/studio.integration.test.ts` runs against a migrated database with a stand-in Claude
   client: plan gating, credits, reuse, refusals and failures that are not charged, ownership,
-  streamed answers with citations, script-only audio overviews, and Stripe webhook signatures
-  and subscription changes.
+  streamed answers with citations, script-only audio overviews, the plan table's features and
+  prices, and Stripe webhook signatures and subscription changes.
+- `lib/ai/library.integration.test.ts` asks a 100-article library: retrieval recall on the
+  evaluation set, tag and date filters, citation mapping to entry and paragraph, nothing found
+  without a model call or charge, thread continuation, and `GET`/`POST`/`DELETE /api/ai/ask`.
+- `lib/ai/translation.integration.test.ts` covers translations (paragraph count checks with one
+  retry, the cache per entry and language, billing by length, the default language),
+  `/api/preferences`, and `GET /api/ai/status`.
 - `lib/ondevice-tts/*.test.ts` covers text normalization, chunking, phonemes, word alignment,
   and synthesizes speech with the real model on ONNX Runtime in Node.
 - `lib/ondevice-tts/speech-plan.test.ts` checks that a speech plan gives the model the browser's

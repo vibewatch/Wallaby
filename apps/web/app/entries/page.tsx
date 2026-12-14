@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, BookOpenText, Download, Import, LayoutGrid, List, Plus, Search, Shuffle, SlidersHorizontal } from "lucide-react";
+import { ArrowLeft, ArrowRight, BookOpenText, Download, Import, LayoutGrid, List, Plus, Search, Shuffle, SlidersHorizontal, Sparkles } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 
@@ -112,6 +112,7 @@ export default async function EntriesPage({ searchParams }: { searchParams: Sear
         {sort !== "newest" && sort !== "relevance" ? <input type="hidden" name="sort" value={sort} /> : null}
         <kbd>/</kbd>
         <button type="submit" aria-label="Search library"><ArrowRight size={18} /></button>
+        <button type="submit" formAction="/entries/ask" className="search-ask" title="Ask a question across your library, with citations"><Sparkles size={15} /> Ask my library</button>
       </form>
       <details className="advanced-filters" open={hasAdvancedFilters}>
         <summary><SlidersHorizontal size={15} /> Advanced filters{hasAdvancedFilters ? <small>Active</small> : null}</summary>

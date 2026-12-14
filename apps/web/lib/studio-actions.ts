@@ -91,10 +91,10 @@ export async function addEntryToNotebook(entryId: string, _state: ActionResult, 
   return addNotebookSources(notebookId, null, (() => { const data = new FormData(); data.append("entryId", entryId); return data; })());
 }
 
-export async function clearConversation(target: { entryId?: string; notebookId?: string }): Promise<ActionResult> {
+export async function clearConversation(target: { entryId?: string; notebookId?: string; library?: { tag?: string } }): Promise<ActionResult> {
   const user = await requireUser();
-  await clearThread(user.id, target);
-  revalidatePath(target.notebookId ? `/entries/notebooks/${target.notebookId}` : `/entries/${target.entryId}`);
+  await clearThread(user.id, target.library ? { library: { tag: target.library.tag } } : { entryId: target.entryId, notebookId: target.notebookId });
+  revalidatePath(target.library ? "/entries/ask" : target.notebookId ? `/entries/notebooks/${target.notebookId}` : `/entries/${target.entryId}`);
   return { message: "Started a new conversation" };
 }
 

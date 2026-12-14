@@ -221,7 +221,61 @@ A feed:
 
 ## Studio
 
-Summaries, questions, Studio documents, audio overview scripts, and illustrations are under `/api/ai/*` and `/api/entries/:id/summary`, with the reader's plan and credits applied. A feature outside the reader's plan answers `402` with `plan_required`, spent credits `402` with `credits_exhausted`, and a provider that is not set up `503`. Clients voice articles and audio overview scripts on the device. See [Wallaby Studio](AI_STUDIO.md#api).
+Summaries, questions, Studio documents, audio overview scripts, illustrations, and translations are under `/api/ai/*` and `/api/entries/:id/summary`, with the reader's plan and credits applied. A feature outside the reader's plan answers `402` with `plan_required`, spent credits `402` with `credits_exhausted`, and a provider that is not set up `503`. Clients voice articles and audio overview scripts on the device. See [Wallaby Studio](AI_STUDIO.md#api).
+
+### `POST /api/ai/ask`
+
+Asks about one article (`entryId`), one notebook (`notebookId`), or the reader's library
+(`library`), exactly one of them:
+
+```json
+{ "library": { "tag": "climate", "since": "2026-11-01" }, "question": "What did I save about heatwaves?", "threadId": "…" }
+```
+
+`library.tag` (a tag label or slug) and `library.since` (a date or ISO timestamp, compared with
+when the entry was saved) are optional. `threadId` continues that conversation (`404` when it is
+not the reader's conversation about the same target); without it, the latest conversation about
+the target continues. A library question costs the `library_ask` credits, others the `ask` credits.
+
+The response is newline-delimited JSON: `{ "type": "delta", "text" }` while the answer is
+written, then `{ "type": "done", "threadId", "message" }`, or `{ "type": "error", "message" }`.
+Refusals before the first word are ordinary HTTP errors (`402`, `503`, …). A message is
+`{ "id", "role": "assistant", "content", "sources": [{ "n", "entryId", "title", "paragraph" }], "createdAt" }`;
+`[n]` in `content` cites source `n`. For library questions each source is one paragraph and
+`paragraph` is its 0-based index in the article's paragraphs (the same split as the speech plan,
+annotation anchors, and translations), so a client can open the article there (the web uses
+`/entries/<id>#paragraph-<index>`); for articles and notebooks it is `null`. When nothing in the
+library matches, the answer says so, cites nothing, and is not charged.
+
+### `GET /api/ai/ask`, `DELETE /api/ai/ask`
+
+`?entryId=…`, `?notebookId=…`, or `?library=1` (optionally `&tag=<label>`, one conversation per
+tag) names a conversation. `GET` returns
+`{ "threadId": string | null, "messages": [{ "id", "role": "user" | "assistant", "content", "sources", "createdAt" }] }`,
+oldest first (user messages have no sources); `DELETE` clears it and returns `204`.
+
+### `POST /api/ai/artifacts` with `kind: "translation"`
+
+`{ "kind": "translation", "entryId": "…", "language": "zh-CN" }` (language optional: the reader's
+`translationLanguage`) returns the translation of the entry into that language: `200` with the
+cached one when it exists, otherwise `202` with a queued artifact to poll at
+`GET /api/ai/artifacts/:id`. When ready, `content` is
+`{ "language": "zh-CN", "paragraphs": ["…"] }`, one string per paragraph of the article
+(`articleParagraphs`, the speech plan's paragraphs). It costs 2 credits per 5,000 characters of
+text (at least 2), charged once when it completes; the artifact's `credits` is the price. A job
+whose paragraphs could not be kept aligned fails with an `error` and is not charged.
+
+### `GET /api/ai/status`
+
+`{ "plan", "status", "credits": { "monthly", "used", "left", "renewsAt" }, "features": { "<key>": { "included", "available", "credits", "perCharacters"? } } }`
+for every feature key: `summary`, `ask`, `library_ask`, `studio`, `translation` (with
+`perCharacters: 5000`), `narration`, `audio_overview`, `briefing`, `illustration`.
+
+### `GET /api/preferences`, `PATCH /api/preferences`
+
+`GET` returns the reader's app preferences, `{ "translationLanguage": "zh-CN" }`; `PATCH` takes
+any subset and returns the full object. `translationLanguage` is a BCP 47 tag (`400` otherwise);
+until the reader sets it, it follows their interface language, or `zh-CN` when that is English.
 
 ### `GET /api/entries/:id/speech`
 

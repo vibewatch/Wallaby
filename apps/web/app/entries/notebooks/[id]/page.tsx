@@ -10,7 +10,8 @@ import { AskPanel } from "@/components/studio/ask-panel";
 import { StudioPanel } from "@/components/studio/studio-panel";
 import { requireUser } from "@/lib/auth-user";
 import { maximumNotebookSources } from "@/lib/ai/sources";
-import { studioArtifacts, studioContext, studioOptions, threadMessages } from "@/lib/ai/studio-view";
+import { threadMessages } from "@/lib/ai/ask";
+import { studioArtifacts, studioContext, studioOptions } from "@/lib/ai/studio-view";
 import { containsText } from "@/lib/database-provider";
 import { db } from "@/lib/db";
 import { addNotebookSources, deleteNotebook, removeNotebookSource, updateNotebook } from "@/lib/studio-actions";
@@ -38,7 +39,7 @@ export default async function NotebookPage({ params, searchParams }: PageProps) 
   const target = { notebookId: notebook.id };
   const [studio, messages, artifacts, candidates] = await Promise.all([
     studioContext(user.id),
-    threadMessages(user.id, target),
+    threadMessages(user.id, target).then((thread) => thread.messages),
     studioArtifacts(user.id, target),
     db.entry.findMany({
       where: { userId: user.id, id: { notIn: sourceIds }, ...(search ? { OR: [{ title: containsText(search) }, { domainName: containsText(search) }] } : {}) },
