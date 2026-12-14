@@ -42,6 +42,7 @@ import com.vibewatch.wallaby.ui.MiniPlayer
 import com.vibewatch.wallaby.ui.QueueScreen
 import com.vibewatch.wallaby.ui.ReaderScreen
 import com.vibewatch.wallaby.ui.SettingsScreen
+import com.vibewatch.wallaby.ui.FeedsScreen
 import com.vibewatch.wallaby.ui.WallabyTheme
 import kotlinx.coroutines.launch
 import java.net.URI
@@ -177,7 +178,8 @@ class MainActivity : ComponentActivity() {
                     bottomInset = inset,
                 )
                 top == "queue" -> QueueScreen(graph, onBack = ::pop, bottomInset = inset)
-                top == "settings" -> SettingsScreen(graph, onBack = ::pop, bottomInset = inset)
+                top == "settings" -> SettingsScreen(graph, onBack = ::pop, onFeeds = { push("feeds") }, bottomInset = inset)
+                top == "feeds" -> FeedsScreen(graph, onBack = ::pop, bottomInset = inset)
                 top.startsWith("entry:") -> {
                     val parts = top.split(":")
                     androidx.compose.runtime.key(top) {

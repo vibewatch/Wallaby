@@ -52,7 +52,7 @@ final class SystemTests: XCTestCase {
         defer { app.disconnect() }
         app.settings.offlineEnabled = true
         let graph = try XCTUnwrap(app.graph)
-        let ids = try await graph.api.entries(view: .unread, query: "", page: 1, perPage: 30).items.map(\.id)
+        let ids = try await graph.api.entries(view: .unread, query: "", page: 1, perPage: 30, tag: nil, site: nil).items.map(\.id)
         XCTAssertEqual(ids.count, 3)
         XCTAssertFalse(ids.contains { graph.library.isOffline(id: $0) }, "Nothing is kept before the refresh")
 

@@ -38,6 +38,10 @@ final class ShareModel {
     var typed = ""
     var held = false
     var savingTags = false
+    /// The shared link, which can also be followed by its site's feed, and what following said.
+    var link: String?
+    var followed: String?
+    var following = false
     private var client: ShareClient?
 
     func save(_ providers: [NSItemProvider]) async {
@@ -54,6 +58,7 @@ final class ShareModel {
                 let (name, data) = try await ShareModel.loadPDF(pdf)
                 show(try await client.upload(name: name, data: data))
             } else if let link = await ShareModel.loadLink(providers) {
+                self.link = link
                 outcome = .saving(URL(string: link)?.host)
                 show(try await client.save(url: link))
             } else {
@@ -89,6 +94,28 @@ final class ShareModel {
     func remove(_ label: String) {
         held = true
         chosen.removeAll { $0.lowercased() == label.lowercased() }
+    }
+
+    /// Follows the shared page's site; says plainly when it has no feed.
+    func follow() {
+        guard let link, let client else { return }
+        held = true
+        following = true
+        Task {
+            do {
+                switch try await client.follow(url: link) {
+                case let .new(title): followed = "Following \(title). New posts arrive in your library."
+                case let .existing(title): followed = "You already follow \(title)."
+                }
+            } catch let failure as ShareClient.Failure where failure.code == "feed_not_found" {
+                followed = "This site has no RSS or Atom feed to follow."
+            } catch let failure as ShareClient.Failure where failure.code == "feed_unavailable" {
+                followed = "The site’s feed couldn’t be reached. Try again later."
+            } catch {
+                followed = error.localizedDescription
+            }
+            following = false
+        }
     }
 
     /// Saves the picked tags, added to any the article has, then closes.
@@ -160,6 +187,14 @@ struct ShareView: View {
                     Text(title).font(.system(.title3, design: .serif)).lineLimit(3)
                     TagPickerView(chosen: model.chosen, suggestions: model.suggestions, typed: $model.typed, onAdd: model.add, onRemove: model.remove)
                         .onChange(of: model.typed) { _, _ in model.held = true }
+                    if model.link != nil {
+                        if let followed = model.followed {
+                            Text(followed).font(.callout).foregroundStyle(.secondary)
+                        } else {
+                            Button { model.follow() } label: { Label("Follow this site", systemImage: "dot.radiowaves.up.forward") }
+                                .disabled(model.following)
+                        }
+                    }
                 case let .problem(title, message):
                     Label(title, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
                     Text(message).foregroundStyle(.secondary)

@@ -32,10 +32,10 @@ data class PrefetchReport(val articles: Int, val plans: Int, val failed: Int)
 class Library(val api: WallabyApi, val store: OfflineStore) {
     private val syncLock = Mutex()
 
-    /** A page of a view or search, of one [tag] or all; offline, the articles kept on the phone that belong in it. */
+    /** A page of a view or search, of one [tag] or all, from one [site] (a domain) or all; offline, the articles kept on the phone that belong in it. */
     @Throws(Exception::class)
-    suspend fun entries(view: LibraryView, query: String = "", page: Int = 1, tag: LibraryTag? = null): EntryPage = try {
-        api.entries(view, query, page, tag = tag?.let { it.slug.ifEmpty { it.label } })
+    suspend fun entries(view: LibraryView, query: String = "", page: Int = 1, tag: LibraryTag? = null, site: String? = null): EntryPage = try {
+        api.entries(view, query, page, tag = tag?.let { it.slug.ifEmpty { it.label } }, site = site)
     } catch (error: WallabyException) {
         if (!error.unreachable) throw error
         val kept = store.entries().filter { entry ->
@@ -46,7 +46,8 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
                 LibraryView.All -> true
             }
             inView && (query.isBlank() || entry.title.contains(query.trim(), ignoreCase = true)) &&
-                (tag == null || entry.tags.any { Tags.same(it, tag.label) })
+                (tag == null || entry.tags.any { Tags.same(it, tag.label) }) &&
+                (site == null || entry.domain?.contains(site, ignoreCase = true) == true)
         }
         if (page > 1) EntryPage(emptyList(), page, 30, kept.size, offline = true) else EntryPage(kept, 1, kept.size.coerceAtLeast(1), kept.size, offline = true)
     }

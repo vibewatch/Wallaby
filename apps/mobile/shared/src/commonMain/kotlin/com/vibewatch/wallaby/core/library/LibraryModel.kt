@@ -15,6 +15,8 @@ data class LibraryState(
     val query: String = "",
     /** Only articles with this tag, or all of them. */
     val tag: LibraryTag? = null,
+    /** Only articles from this site (a domain such as `example.com`), or from all. */
+    val site: String? = null,
     val items: List<Entry> = emptyList(),
     val page: Int = 0,
     val perPage: Int = 30,
@@ -28,7 +30,7 @@ data class LibraryState(
 )
 
 /** The library list: a view or a search, of one tag or all, paged in as the reader scrolls. Shared by the apps. */
-class LibraryModel(private val scope: CoroutineScope, private val load: suspend (view: LibraryView, query: String, page: Int, tag: LibraryTag?) -> EntryPage) {
+class LibraryModel(private val scope: CoroutineScope, private val load: suspend (view: LibraryView, query: String, page: Int, tag: LibraryTag?, site: String?) -> EntryPage) {
     private val mutableState = MutableStateFlow(LibraryState())
     val state: StateFlow<LibraryState> = mutableState
 
@@ -55,6 +57,14 @@ class LibraryModel(private val scope: CoroutineScope, private val load: suspend 
         reload()
     }
 
+    /** Shows only articles from [site] (a domain), or from every site when it is null. */
+    fun filterSite(site: String?) {
+        val domain = site?.removePrefix("www.")
+        if (domain == mutableState.value.site) return
+        mutableState.update { it.copy(site = domain) }
+        reload()
+    }
+
     fun refresh() = reload(refreshing = true)
 
     fun loadMore() {
@@ -75,7 +85,8 @@ class LibraryModel(private val scope: CoroutineScope, private val load: suspend 
                 LibraryView.Starred -> entry.starred
                 LibraryView.All -> true
             } || state.query.isNotEmpty()
-            val stillTagged = state.tag == null || entry.tags.any { Tags.same(it, state.tag.label) }
+            val stillTagged = (state.tag == null || entry.tags.any { Tags.same(it, state.tag.label) }) &&
+                (state.site == null || entry.domain?.contains(state.site, ignoreCase = true) == true)
             val items = if (stillListed && stillTagged) state.items.map { if (it.id == entry.id) entry.copy(content = null) else it } else state.items.filterNot { it.id == entry.id }
             state.copy(items = items, total = state.total - (state.items.size - items.size))
         }
@@ -103,9 +114,10 @@ class LibraryModel(private val scope: CoroutineScope, private val load: suspend 
         val view = mutableState.value.view
         val query = mutableState.value.query
         val tag = mutableState.value.tag
+        val site = mutableState.value.site
         scope.launch {
             try {
-                val result = load(view, query, page, tag)
+                val result = load(view, query, page, tag, site)
                 if (request != generation) return@launch
                 mutableState.update { state ->
                     val items = if (page == 1) result.items else state.items + result.items.filter { new -> state.items.none { it.id == new.id } }

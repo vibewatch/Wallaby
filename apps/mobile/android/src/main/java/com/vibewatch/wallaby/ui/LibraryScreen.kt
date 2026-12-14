@@ -10,6 +10,7 @@ import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Podcasts
 import androidx.compose.material.icons.rounded.QueuePlayNext
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material3.InputChipDefaults
 import androidx.compose.material3.InputChip
@@ -293,6 +294,7 @@ fun LibraryScreen(
                 }
                 state.items.isEmpty() && state.error != null -> EmptyState(Icons.Rounded.CloudOff, "Can’t reach your library", state.error!!, "Try again", model::refresh)
                 state.items.isEmpty() && state.query.isNotEmpty() -> EmptyState(Icons.Rounded.SearchOff, "Nothing found", "No saved article matches “${state.query}”. Try fewer or different words.")
+                state.items.isEmpty() && !state.hasMore && state.site != null -> EmptyState(Icons.Rounded.Language, "Nothing from ${state.site} here", "Try another view, or show every site.", "Show every site", { model.filterSite(null) })
                 state.items.isEmpty() && !state.hasMore && state.tag != null -> EmptyState(Icons.Rounded.Sell, "Nothing tagged #${state.tag!!.label} here", "Try another view, or show all articles.", "Show all articles", { model.filter(null) })
                 state.items.isEmpty() && !state.hasMore -> EmptyView(state.view) { adding = true }
                 else -> LazyColumn(
@@ -303,6 +305,17 @@ fun LibraryScreen(
                 ) {
                     if (state.offline) {
                         item(key = "offline") { OfflineBanner() }
+                    }
+                    state.site?.let { site ->
+                        item(key = "site") {
+                            InputChip(
+                                selected = true,
+                                onClick = { model.filterSite(null) },
+                                label = { Text(site) },
+                                leadingIcon = { Icon(Icons.Rounded.Language, null, Modifier.size(InputChipDefaults.IconSize)) },
+                                trailingIcon = { Icon(Icons.Rounded.Close, "Show every site", Modifier.size(InputChipDefaults.IconSize)) },
+                            )
+                        }
                     }
                     state.tag?.let { tag ->
                         item(key = "tag") {
@@ -373,6 +386,7 @@ fun LibraryScreen(
             onStar = { menuFor = null; toggle(entry, archive = false) },
             onArchive = { menuFor = null; toggle(entry, archive = true) },
             onTags = { menuFor = null; tagging = entry },
+            onSite = { menuFor = null; model.filterSite(entry.domain); scope.launch { list.scrollToItem(0) } },
         )
     }
 
@@ -617,7 +631,7 @@ private fun BriefingCard(briefing: Briefing, onPlay: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun EntryActionsSheet(entry: Entry, onDismiss: () -> Unit, onQueue: (next: Boolean) -> Unit, onListen: () -> Unit, onStar: () -> Unit, onArchive: () -> Unit, onTags: () -> Unit) {
+private fun EntryActionsSheet(entry: Entry, onDismiss: () -> Unit, onQueue: (next: Boolean) -> Unit, onListen: () -> Unit, onStar: () -> Unit, onArchive: () -> Unit, onTags: () -> Unit, onSite: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.padding(bottom = 24.dp).navigationBarsPadding()) {
             Text(entry.displayTitle, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
@@ -627,6 +641,7 @@ private fun EntryActionsSheet(entry: Entry, onDismiss: () -> Unit, onQueue: (nex
             SheetAction(if (entry.starred) Icons.Rounded.StarBorder else Icons.Rounded.Star, if (entry.starred) "Remove star" else "Star", onStar)
             SheetAction(if (entry.archived) Icons.Rounded.Unarchive else Icons.Rounded.Archive, if (entry.archived) "Move to Unread" else "Archive", onArchive)
             SheetAction(Icons.Rounded.Sell, if (entry.tags.isEmpty()) "Add tags" else "Tags", onTags)
+            entry.domain?.let { domain -> SheetAction(Icons.Rounded.Language, "More from ${domain.removePrefix("www.")}", onSite) }
         }
     }
 }

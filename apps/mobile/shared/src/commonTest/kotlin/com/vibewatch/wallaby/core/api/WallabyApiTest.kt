@@ -143,6 +143,25 @@ class WallabyApiTest {
         assertEquals("The provider is busy.", failed.exceptionOrNull()?.message)
     }
 
+    @Test fun followsASiteAndExplainsWhenThereIsNoFeed() = runTest {
+        val requests = mutableListOf<Request>()
+        val feed = """{"id":"f1","url":"https://example.com/feed.xml","siteUrl":"https://example.com/","title":"Example","tags":["blogs"],"error":null,"failures":0}"""
+        val subscribed = api(201, feed, requests).subscribe("https://example.com/post", listOf("blogs"))
+        assertTrue(subscribed.created)
+        assertEquals("Example", subscribed.feed.displayTitle)
+        assertEquals(Json.parseToJsonElement("""{"url":"https://example.com/post","tags":["blogs"]}"""), Json.parseToJsonElement(requests.last().body!!))
+        assertFalse(api(200, feed).subscribe("https://example.com/").created)
+
+        val missing = runCatching { api(422, """{"error":{"code":"feed_not_found","message":"No feed"}}""").subscribe("https://example.com/") }
+        assertEquals("feed_not_found", (missing.exceptionOrNull() as WallabyException).code)
+
+        val listed = api(200, """{"items":[{"id":"f2","url":"https://b.example/rss","title":"","error":"HTTP 500","failures":3}]}""", requests).feeds()
+        assertEquals("https://b.example/rss", listed.single().displayTitle)
+        assertEquals("HTTP 500", listed.single().error)
+        api(204, "", requests).unsubscribe("f2")
+        assertEquals("DELETE https://wallaby.example.com/api/feeds/f2", requests.last().let { "${it.method} ${it.url}" })
+    }
+
     @Test fun uploadsAPDFAsAMultipartForm() = runTest {
         val requests = mutableListOf<Request>()
         val result = api(201, entryJson, requests).upload("paper \"1\".pdf", "%PDF-1.7".encodeToByteArray(), listOf("course"))

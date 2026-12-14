@@ -45,6 +45,30 @@ data class EntryPage(
     val hasMore: Boolean get() = page * perPage < total
 }
 
+/** An RSS or Atom subscription; [error] is the last check's failure, kept until a check succeeds. */
+@Serializable
+data class Feed(
+    val id: String,
+    val url: String,
+    val siteUrl: String? = null,
+    val title: String? = null,
+    val tags: List<String> = emptyList(),
+    val lastCheckedAt: String? = null,
+    val error: String? = null,
+    val failures: Int = 0,
+) {
+    val displayTitle: String get() = title?.takeIf { it.isNotBlank() } ?: siteUrl ?: url
+}
+
+@Serializable
+internal data class FeedList(val items: List<Feed>)
+
+@Serializable
+internal data class FeedRequest(val url: String, val tags: List<String>? = null)
+
+/** A subscription and whether it is new ([created] is false when the site was already followed). */
+data class Subscribed(val feed: Feed, val created: Boolean)
+
 /** A tag in the reader's library, with how many articles carry it. */
 @Serializable
 data class LibraryTag(val id: String = "", val label: String, val slug: String = "", val entryCount: Int = 0)

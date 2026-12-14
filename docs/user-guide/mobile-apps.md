@@ -43,6 +43,11 @@ revoking the token on the web also disconnects the app.
 - From any app, **Share → Wallaby** saves the first link in what you share,
   or a PDF, and offers to read it now. Tap a few of your tags on the card, or
   type one, before it closes.
+- **Follow this site**, on the share card, subscribes to the site's RSS or
+  Atom feed, so its new posts arrive in your library. **Settings → Sites you
+  follow** lists them, with any feed that failed its last check, to unfollow.
+- Long-press an article and choose **More from** its site to show only that
+  site's articles; tap the site's chip to show every site again.
 - When the instance can't be reached, the library shows the articles kept on
   the phone, and changes you make are sent once it is back.
 

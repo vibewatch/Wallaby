@@ -55,6 +55,8 @@ struct LibraryScreen: View {
                 }
                 if let error = state.error, state.items.isEmpty {
                     EmptyStateView(icon: "exclamationmark.triangle", title: "Couldn’t load your library", message: error, action: "Try again") { model?.refresh() }
+                } else if !state.loading && state.items.isEmpty, let site = state.site {
+                    EmptyStateView(icon: "globe", title: "Nothing from \(site) here", message: "Try another view, or show every site.", action: "Show every site") { model?.filterSite(site: nil) }
                 } else if !state.loading && state.items.isEmpty, let tag = state.tag {
                     EmptyStateView(icon: "tag", title: "Nothing tagged #\(tag.label) here", message: "Try another view, or show all articles.", action: "Show all articles") { model?.filter(tag: nil) }
                 } else if !state.loading && state.items.isEmpty {
@@ -78,14 +80,24 @@ struct LibraryScreen: View {
             .padding(.horizontal)
             .padding(.bottom, 4)
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if let tag = state?.tag {
+                if state?.tag != nil || state?.site != nil {
                     HStack {
-                        Button { model?.filter(tag: nil) } label: {
-                            Label("#\(tag.label)", systemImage: "xmark").labelStyle(.titleAndIcon)
+                        if let site = state?.site {
+                            Button { model?.filterSite(site: nil) } label: {
+                                Label(site, systemImage: "xmark").labelStyle(.titleAndIcon)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.small)
+                            .accessibilityLabel("Showing \(site). Show every site")
                         }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
-                        .accessibilityLabel("Showing #\(tag.label). Show all articles")
+                        if let tag = state?.tag {
+                            Button { model?.filter(tag: nil) } label: {
+                                Label("#\(tag.label)", systemImage: "xmark").labelStyle(.titleAndIcon)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.small)
+                            .accessibilityLabel("Showing #\(tag.label). Show all articles")
+                        }
                         Spacer()
                     }
                     .padding(.horizontal)
@@ -162,6 +174,9 @@ struct LibraryScreen: View {
         Button { change(entry, starred: !entry.starred) } label: { Label(entry.starred ? "Remove star" : "Star", systemImage: entry.starred ? "star.slash" : "star") }
         Button { change(entry, archived: !entry.archived) } label: { Label(entry.archived ? "Move to Unread" : "Archive", systemImage: "archivebox") }
         Button { tagging = entry } label: { Label(entry.tags.isEmpty ? "Add tags" : "Tags", systemImage: "tag") }
+        if let domain = entry.domain {
+            Button { model?.filterSite(site: domain) } label: { Label("More from \(domain.replacingOccurrences(of: "www.", with: ""))", systemImage: "globe") }
+        }
         ShareLink(item: URL(string: entry.url) ?? URL(string: "about:blank")!) { Label("Share", systemImage: "square.and.arrow.up") }
     }
 

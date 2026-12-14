@@ -30,6 +30,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.LinkOff
+import androidx.compose.material.icons.rounded.RssFeed
+import com.vibewatch.wallaby.core.api.WallabyException
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -93,6 +95,27 @@ class ShareActivity : ComponentActivity() {
                 var chosen by remember { mutableStateOf<List<String>>(emptyList()) }
                 var allTags by remember { mutableStateOf<List<LibraryTag>>(emptyList()) }
                 var savingTags by remember { mutableStateOf(false) }
+                var following by remember { mutableStateOf<String?>(null) }
+                var followBusy by remember { mutableStateOf(false) }
+                /** Follows the shared page's site by its RSS or Atom feed; says plainly when it has none. */
+                fun follow(url: String) {
+                    if (graph == null) return
+                    held = true
+                    followBusy = true
+                    lifecycleScope.launch {
+                        following = try {
+                            val subscribed = graph.api.subscribe(url)
+                            if (subscribed.created) "Following ${subscribed.feed.displayTitle}. New posts arrive in your library." else "You already follow ${subscribed.feed.displayTitle}."
+                        } catch (problem: WallabyException) {
+                            when (problem.code) {
+                                "feed_not_found" -> "This site has no RSS or Atom feed to follow."
+                                "feed_unavailable" -> "The site’s feed couldn’t be reached. Try again later."
+                                else -> problem.message ?: "The site could not be followed."
+                            }
+                        }
+                        followBusy = false
+                    }
+                }
                 LaunchedEffect(graph) { if (graph != null) allTags = runCatching { graph.library.tags() }.getOrDefault(emptyList()) }
                 /** Saves the tags picked on the card, added to any the article already has, then closes. */
                 fun finishWithTags(entry: Entry) {
@@ -152,6 +175,13 @@ class ShareActivity : ComponentActivity() {
                                     suggestionLimit = 6,
                                     modifier = Modifier.onFocusChanged { if (it.hasFocus) held = true },
                                 )
+                                if (link != null && pdf == null) {
+                                    following?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                                        ?: androidx.compose.material3.TextButton(onClick = { follow(link) }, enabled = !followBusy) {
+                                            Icon(Icons.Rounded.RssFeed, null, Modifier.size(18.dp))
+                                            Text("  Follow this site")
+                                        }
+                                }
                             }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 when (val current = outcome) {

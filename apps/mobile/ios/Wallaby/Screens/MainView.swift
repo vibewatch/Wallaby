@@ -6,6 +6,7 @@ enum Route: Hashable {
     case entry(String, paragraph: Int? = nil)
     case queue
     case settings
+    case feeds
 }
 
 /// The library and what opens from it, with the mini player along the bottom while listening.
@@ -23,6 +24,7 @@ struct MainView: View {
                     case let .entry(id, paragraph): ReaderScreen(graph: graph, entryId: id, startParagraph: paragraph, path: $path)
                     case .queue: QueueScreen(graph: graph)
                     case .settings: SettingsScreen(graph: graph)
+                    case .feeds: FeedsScreen(graph: graph)
                     }
                 }
         }

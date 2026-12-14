@@ -7,6 +7,7 @@ struct ShareClient {
 
     struct Failure: LocalizedError {
         let message: String
+        var code: String? = nil
         var errorDescription: String? { message }
     }
 
@@ -30,7 +31,7 @@ struct ShareClient {
     }
 
     private struct ErrorBody: Decodable {
-        struct Detail: Decodable { let message: String? }
+        struct Detail: Decodable { let message: String?; let code: String? }
         let error: Detail?
     }
 
@@ -49,6 +50,21 @@ struct ShareClient {
         return try JSONDecoder().decode([Tag].self, from: data)
             .sorted { ($0.entryCount ?? 0, $1.label.lowercased()) > ($1.entryCount ?? 0, $0.label.lowercased()) }
             .map(\.label)
+    }
+
+    enum Followed { case new(String), existing(String) }
+
+    /// Follows the site of [url] by its RSS or Atom feed. The instance's `feed_not_found` and
+    /// `feed_unavailable` come back as a `Failure` with that `code`.
+    func follow(url: String) async throws -> Followed {
+        struct Feed: Decodable { let url: String; let title: String?; let siteUrl: String? }
+        var request = request("POST", "feeds")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(["url": url])
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let feed = try JSONDecoder().decode(Feed.self, from: try check((data, response)))
+        let title = feed.title?.isEmpty == false ? feed.title! : (feed.siteUrl ?? feed.url)
+        return (response as? HTTPURLResponse)?.statusCode == 201 ? .new(title) : .existing(title)
     }
 
     /// Replaces the saved article's tags.
@@ -93,8 +109,8 @@ struct ShareClient {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200...299).contains(status) else {
             if status == 401 { throw Failure(message: "Your API token was rejected. Open Wallaby to connect again.") }
-            let message = (try? JSONDecoder().decode(ErrorBody.self, from: data))?.error?.message
-            throw Failure(message: message ?? "The instance answered \(status).")
+            let detail = (try? JSONDecoder().decode(ErrorBody.self, from: data))?.error
+            throw Failure(message: detail?.message ?? "The instance answered \(status).", code: detail?.code)
         }
         return data
     }

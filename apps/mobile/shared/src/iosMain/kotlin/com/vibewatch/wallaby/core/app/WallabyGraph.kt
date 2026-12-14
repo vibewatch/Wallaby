@@ -95,7 +95,7 @@ class WallabyGraph(
     val listen = ListenSession(scope, narrator, backend) { (NSProcessInfo.processInfo.systemUptime * 1000).toLong() }
 
     /** A library list for one screen, cleared with the graph. */
-    fun libraryModel(): LibraryModel = LibraryModel(scope) { view, query, page, tag -> library.entries(view, query, page, tag) }
+    fun libraryModel(): LibraryModel = LibraryModel(scope) { view, query, page, tag, site -> library.entries(view, query, page, tag, site) }
 
     @Throws(Exception::class)
     suspend fun loadPreferences(): Preferences? = runCatching { api.preferences() }.getOrNull()?.also { mutablePreferences.value = it }

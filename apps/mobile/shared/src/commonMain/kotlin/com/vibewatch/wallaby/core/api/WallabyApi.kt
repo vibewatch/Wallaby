@@ -86,8 +86,8 @@ class WallabyApi(private val connection: Connection, private val transport: Http
     // Library
 
     @Throws(Exception::class)
-    suspend fun entries(view: LibraryView, query: String = "", page: Int = 1, perPage: Int = 30, tag: String? = null): EntryPage {
-        val search = (if (query.isBlank()) "" else "&q=${encode(query.trim())}") + (tag?.let { "&tag=${encode(it)}" } ?: "")
+    suspend fun entries(view: LibraryView, query: String = "", page: Int = 1, perPage: Int = 30, tag: String? = null, site: String? = null): EntryPage {
+        val search = (if (query.isBlank()) "" else "&q=${encode(query.trim())}") + (tag?.let { "&tag=${encode(it)}" } ?: "") + (site?.let { "&domain=${encode(it)}" } ?: "")
         // A search looks through the whole library, as the web app's search box does.
         val scope = if (query.isBlank()) view.apiName else "all"
         return get("entries?view=$scope&page=$page&perPage=$perPage$search")
@@ -274,6 +274,27 @@ class WallabyApi(private val connection: Connection, private val transport: Http
     suspend fun highlight(entryId: String, quote: String, prefix: String? = null, suffix: String? = null, note: String? = null): Annotation {
         val body = jsonBody(QuoteAnnotation.serializer(), QuoteAnnotation(quote, prefix?.takeLast(32), suffix?.take(32), note?.takeIf { it.isNotBlank() }))
         return json.decodeFromString(Annotation.serializer(), send("POST", "entries/${encode(entryId)}/annotations", body).body)
+    }
+
+    // Feeds
+
+    /** The reader's RSS and Atom subscriptions, by title. */
+    @Throws(Exception::class)
+    suspend fun feeds(): List<Feed> = get<FeedList>("feeds").items
+
+    /**
+     * Follows a site: [url] may be its feed or a page that links to one. Fails with the code
+     * `feed_not_found` when there is no feed, or `feed_unavailable` when it could not be fetched.
+     */
+    @Throws(Exception::class)
+    suspend fun subscribe(url: String, tags: List<String> = emptyList()): Subscribed {
+        val response = send("POST", "feeds", jsonBody(FeedRequest.serializer(), FeedRequest(url, tags.ifEmpty { null })))
+        return Subscribed(json.decodeFromString(Feed.serializer(), response.body), created = response.status == 201)
+    }
+
+    @Throws(Exception::class)
+    suspend fun unsubscribe(id: String) {
+        send("DELETE", "feeds/${encode(id)}", null)
     }
 
     /** The reader's tags, by label. */

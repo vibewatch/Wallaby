@@ -140,6 +140,11 @@ final class LiveServerTests: XCTestCase {
         openSettings()
         XCTAssertTrue(app.switches["auto-archive"].waitForExistence(timeout: 30))
         wait(for: app.switches["auto-archive"], value: "1", timeout: 15)
+
+        // The sites followed by RSS are listed from Settings; the test instance follows none.
+        app.buttons["Sites you follow"].tap()
+        XCTAssertTrue(app.staticTexts["No subscriptions yet"].waitForExistence(timeout: 30), "Subscriptions load from the instance")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
         app.navigationBars.buttons.element(boundBy: 0).tap()
 
         // Studio says plainly that the instance has no AI provider.

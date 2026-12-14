@@ -1,5 +1,6 @@
 package com.vibewatch.wallaby.ui
 
+import androidx.compose.foundation.clickable
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -62,7 +63,7 @@ import java.util.TimeZone
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, bottomInset: Dp = 0.dp) {
+fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onFeeds: () -> Unit, bottomInset: Dp = 0.dp) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -114,6 +115,18 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, bottomInset: Dp = 0.dp) 
                         ChoiceRow("From", sourceLabel(briefing.source), listOf("Yesterday’s saves", "Newest unread")) {
                             save(PreferenceChanges(briefing = briefing.copy(source = if (it == "Newest unread") BriefingSource("unread", limit = 10) else BriefingSource("recent"))))
                         }
+                    }
+                }
+            }
+            item { Section("Subscriptions") }
+            item {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable(onClick = onFeeds).padding(horizontal = 24.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Sites you follow", style = MaterialTheme.typography.bodyLarge)
+                        Text("RSS and Atom feeds whose new posts arrive in your library. Follow a site from the share menu.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }

@@ -35,6 +35,13 @@ struct SettingsScreen: View {
                     .accessibilityIdentifier("auto-archive")
                 }
                 briefingSection(preferences.briefing)
+                Section {
+                    NavigationLink(value: Route.feeds) { Text("Sites you follow") }
+                } header: {
+                    Text("Subscriptions")
+                } footer: {
+                    Text("RSS and Atom feeds whose new posts arrive in your library. Follow a site from the share menu.")
+                }
                 Section("Studio") {
                     Picker("Translate into", selection: Binding(get: { preferences.translationLanguage }, set: { save(PreferenceChanges(autoArchiveListened: nil, briefing: nil, usageMetrics: nil, translationLanguage: $0)) })) {
                         ForEach(languages, id: \.0) { code, name in Text(name).tag(code) }

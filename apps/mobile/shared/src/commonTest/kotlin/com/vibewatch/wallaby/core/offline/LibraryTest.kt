@@ -50,7 +50,7 @@ class LibraryTest {
         class Article(val id: String, var archived: Boolean = false, var starred: Boolean = false, var progress: Double = 0.0, var paragraph: Int? = null, var tags: List<String> = emptyList())
 
         fun entryJson(a: Article, content: Boolean) =
-            """{"id":"${a.id}","url":"https://example.com/${a.id}","title":"Title ${a.id}","archived":${a.archived},"starred":${a.starred},"readingProgress":${a.progress},"listenParagraph":${a.paragraph},"tags":[${a.tags.joinToString(",") { "\"$it\"" }}]""" +
+            """{"id":"${a.id}","url":"https://example.com/${a.id}","domain":"${if (a.id == "e1") "example.org" else "example.com"}","title":"Title ${a.id}","archived":${a.archived},"starred":${a.starred},"readingProgress":${a.progress},"listenParagraph":${a.paragraph},"tags":[${a.tags.joinToString(",") { "\"$it\"" }}]""" +
                 (if (content) ""","content":"<p>Text of ${a.id}</p>"""" else "") + "}"
 
         fun plan(id: String, from: Int, count: Int, total: Int = 3): String {
@@ -72,7 +72,8 @@ class LibraryTest {
                 method == "GET" && path == "entries" -> {
                     val list = articles.values.filter {
                         when (query["view"]) { "unread" -> !it.archived; "starred" -> it.starred; "archive" -> it.archived; else -> true } &&
-                            (query["tag"] == null || it.tags.any { label -> label.lowercase() == query["tag"] })
+                            (query["tag"] == null || it.tags.any { label -> label.lowercase() == query["tag"] }) &&
+                            (query["domain"] == null || (if (it.id == "e1") "example.org" else "example.com").contains(query.getValue("domain")))
                     }.take(query["perPage"]?.toInt() ?: 30)
                     HttpResponse(200, """{"items":[${list.joinToString(",") { entryJson(it, false) }}],"page":1,"perPage":30,"total":${list.size}}""")
                 }
@@ -385,5 +386,15 @@ class LibraryTest {
         val library = Library(server.api, store())
         val starred = library.update(library.entry("e5"), starred = true)
         assertEquals("<p>Text of e5</p>", starred.content)
+    }
+
+    @Test fun showsTheArticlesFromOneSiteOnlineAndOffline() = runTest {
+        val server = Server()
+        val library = Library(server.api, store())
+        library.prefetch("af_heart", unread = 5, withVoice = false)
+        assertEquals(listOf("e1"), library.entries(LibraryView.Unread, site = "example.org").items.map { it.id })
+        server.online = false
+        assertEquals(listOf("e1"), library.entries(LibraryView.Unread, site = "example.org").items.map { it.id })
+        assertEquals(4, library.entries(LibraryView.Unread, site = "example.com").items.size)
     }
 }
