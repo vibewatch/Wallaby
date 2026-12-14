@@ -20,6 +20,7 @@ struct SettingsScreen: View {
     @State private var confirmClear = false
     @State private var notifyBriefing = AppModel.shared.settings.briefingNotifications
     @State private var offerCopied = AppModel.shared.settings.offerCopiedLinks
+    @State private var archiveRead = AppModel.shared.settings.archiveRead
     @State private var lockOn = AppModel.shared.settings.appLock
     @State private var lockAfter = AppModel.shared.settings.appLockMinutes
 
@@ -62,6 +63,14 @@ struct SettingsScreen: View {
                         }
                     }
                 } header: { Text("Saving") }
+                Section {
+                    Toggle(isOn: Binding(get: { archiveRead }, set: { archiveRead = $0; app.settings.archiveRead = $0 })) {
+                        VStack(alignment: .leading) {
+                            Text("Archive articles read to the end")
+                            Text("Reach the end of an article and it moves to the archive. Either way, Archive and next at the end goes on to the next article in the list.").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                } header: { Text("Reading") }
                 Section {
                     NavigationLink(value: Route.feeds) { Text("Sites you follow") }
                 } header: {

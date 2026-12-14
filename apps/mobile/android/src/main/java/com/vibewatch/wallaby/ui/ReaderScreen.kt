@@ -23,6 +23,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -77,6 +80,9 @@ fun ReaderScreen(
     onDeleted: (String) -> Unit,
     onOpenEntry: (String, Int?) -> Unit,
     startParagraph: Int? = null,
+    /** The article listed after this one in the library it was opened from, to go on to. */
+    next: Entry? = null,
+    onNext: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val dark = isSystemInDarkTheme()
@@ -146,6 +152,25 @@ fun ReaderScreen(
         }
     }
 
+    /** Archives [current] and opens [next] in its place. */
+    fun archiveAndNext(current: Entry, next: Entry) {
+        scope.launch {
+            runCatching { kept { library.update(current, archived = true) } }
+                .onSuccess { onChanged(it); onNext(next.id) }
+                .onFailure { snackbar.showSnackbar(it.message ?: "The change could not be saved.") }
+        }
+    }
+
+    // Read to the end with Archive articles read to the end on: archived once, saying so.
+    var archivedAtEnd by remember { mutableStateOf(false) }
+    LaunchedEffect(progress > 0.97) {
+        val current = entry ?: return@LaunchedEffect
+        if (progress > 0.97 && !archivedAtEnd && !current.archived && settings.archiveRead) {
+            archivedAtEnd = true
+            change({ library.update(current, archived = true) }, "Archived: you read it to the end")
+        }
+    }
+
     fun listen(from: Int?) {
         val current = entry ?: return
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
@@ -186,6 +211,8 @@ fun ReaderScreen(
     }
 
     Scaffold(
+        // Which article is open, for tests and accessibility tools.
+        modifier = Modifier.testTag("reader-$entryId"),
         topBar = {
             Column {
                 TopAppBar(
@@ -207,6 +234,9 @@ fun ReaderScreen(
                         Box {
                             IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                next?.let { following ->
+                                    DropdownMenuItem(text = { Text("Archive and next") }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.ArrowForward, null) }, onClick = { menu = false; archiveAndNext(current, following) })
+                                }
                                 DropdownMenuItem(text = { Text("Text settings") }, leadingIcon = { Icon(Icons.Rounded.TextFields, null) }, onClick = { menu = false; typography = true })
                                 DropdownMenuItem(text = { Text(if (current.tags.isEmpty()) "Add tags" else "Tags") }, leadingIcon = { Icon(Icons.Rounded.Sell, null) }, onClick = { menu = false; tagging = true })
                                 DropdownMenuItem(text = { Text("Highlights") }, leadingIcon = { Icon(Icons.Rounded.BorderColor, null) }, onClick = {
@@ -285,6 +315,8 @@ fun ReaderScreen(
                     } else ActionPill(
                         entry = current,
                         finished = progress > 0.92,
+                        next = next,
+                        onArchiveAndNext = { next?.let { archiveAndNext(current, it) } },
                         onStar = { change({ library.update(current, starred = !current.starred) }, if (current.starred) "Removed from favorites" else "Added to favorites") },
                         onArchive = { change({ library.update(current, archived = !current.archived) }, if (current.archived) "Moved back to Unread" else "Archived. Nicely done.") },
                         onOriginal = { openInBrowser(context, current.url) },
@@ -435,8 +467,31 @@ private fun HighlightsSheet(annotations: List<Annotation>, onDismiss: () -> Unit
 
 /** Star, archive, and the original page, floating over the article; archiving is offered prominently near the end. */
 @Composable
-private fun ActionPill(entry: Entry, finished: Boolean, onStar: () -> Unit, onArchive: () -> Unit, onOriginal: () -> Unit, modifier: Modifier = Modifier) {
-    Box(modifier) {
+private fun ActionPill(entry: Entry, finished: Boolean, next: Entry?, onArchiveAndNext: () -> Unit, onStar: () -> Unit, onArchive: () -> Unit, onOriginal: () -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // At the end of the article: archive it and go straight on to the next in the list.
+        if (finished && next != null) {
+            Surface(
+                onClick = onArchiveAndNext,
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.primaryContainer,
+                shadowElevation = 6.dp,
+                modifier = Modifier.padding(horizontal = 24.dp).testTag("archive-next"),
+            ) {
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.weight(1f, fill = false)) {
+                        Text(if (entry.archived) "Next" else "Archive and next", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            next.displayTitle + (next.lengthLabel?.let { " · $it" } ?: ""),
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Icon(Icons.AutoMirrored.Rounded.ArrowForward, null)
+                }
+            }
+        }
         Surface(
             shape = CircleShape,
             color = MaterialTheme.colorScheme.inverseSurface,

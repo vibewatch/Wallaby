@@ -103,6 +103,17 @@ class LibraryModel(
         }
     }
 
+    /**
+     * The article listed after [id], to read next once it is archived: the next one not archived,
+     * or null when [id] isn't listed (opened from the queue, a search result elsewhere) or is last.
+     */
+    fun after(id: String): Entry? {
+        val items = mutableState.value.items
+        val at = items.indexOfFirst { it.id == id }
+        if (at < 0) return null
+        return items.drop(at + 1).firstOrNull { !it.archived }
+    }
+
     /** Reflects reading done in the reader; the server likewise only moves progress forward. */
     fun progressed(id: String, fraction: Double) {
         mutableState.update { state ->

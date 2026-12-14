@@ -178,6 +178,7 @@ struct LibraryScreen: View {
             guard model == nil else { return }
             let created = graph.libraryModel()
             model = created
+            app.libraryModel = created
             watching = graph.watchLibrary(model: created) { state = $0 }
             let latest = try? await graph.library.latestBriefing()
             graph.widgetFeed.refresh()

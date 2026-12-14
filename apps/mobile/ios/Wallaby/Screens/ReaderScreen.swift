@@ -16,6 +16,7 @@ struct ReaderScreen: View {
     @State private var error: String?
     @State private var style = AppModel.shared.settings.readerStyle
     @State private var progress = 0.0
+    @State private var archivedAtEnd = false
     @State private var textMode = false
     @State private var paragraphs: [String]?
     @State private var annotations: [Annotation] = []
@@ -89,6 +90,12 @@ struct ReaderScreen: View {
                 }
             }
             .onDisappear { if entry != nil { graph.saveProgress(entryId: entryId, fraction: progress) } }
+            .onChange(of: progress > 0.97) { _, atEnd in
+                // Read to the end with Archive articles read to the end on: archived once, saying so.
+                guard atEnd, !archivedAtEnd, app.settings.archiveRead, let entry, !entry.archived else { return }
+                archivedAtEnd = true
+                change(entry, archived: true)
+            }
     }
 
     @ViewBuilder
@@ -144,6 +151,7 @@ struct ReaderScreen: View {
                     Label(textMode ? "Show the page" : "Show as text, to highlight", systemImage: textMode ? "doc.richtext" : "text.alignleft")
                 }
                 Menu {
+                    if let next { Button { archiveAndNext(entry, next) } label: { Label("Archive and next", systemImage: "arrow.right") } }
                     Button { typography = true } label: { Label("Text settings", systemImage: "textformat.size") }
                     Button { tagging = true } label: { Label(entry.tags.isEmpty ? "Add tags" : "Tags", systemImage: "tag") }
                     Button { openHighlights() } label: { Label("Highlights", systemImage: "highlighter") }
@@ -165,21 +173,61 @@ struct ReaderScreen: View {
         if let listen, listeningHere {
             ListenPanel(state: listen, session: graph.listen, onFollow: following ? nil : { following = true })
         } else if let entry {
-            HStack(spacing: 28) {
-                Button { change(entry, starred: !entry.starred) } label: {
-                    Image(systemName: entry.starred ? "star.fill" : "star").frame(width: 44, height: 44)
+            VStack(spacing: 8) {
+                if progress > 0.92, let next {
+                    // At the end of the article: archive it and go straight on to the next in the list.
+                    Button { archiveAndNext(entry, next) } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(entry.archived ? "Next" : "Archive and next").font(.subheadline.weight(.semibold))
+                                Text(next.displayTitle).font(.subheadline).lineLimit(1)
+                            }
+                            Spacer(minLength: 8)
+                            Image(systemName: "arrow.right")
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .background(RoundedRectangle(cornerRadius: 16).fill(Color.accentColor.opacity(0.18)))
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 24)
+                    .accessibilityIdentifier("archive-next")
                 }
-                .accessibilityLabel(entry.starred ? "Remove from favorites" : "Add to favorites")
-                Button { change(entry, archived: !entry.archived) } label: {
-                    Label(entry.archived ? "Unarchive" : progress > 0.92 ? "Done, archive" : "Archive", systemImage: "archivebox")
-                        .frame(minHeight: 44)
+                HStack(spacing: 28) {
+                    Button { change(entry, starred: !entry.starred) } label: {
+                        Image(systemName: entry.starred ? "star.fill" : "star").frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel(entry.starred ? "Remove from favorites" : "Add to favorites")
+                    Button { change(entry, archived: !entry.archived) } label: {
+                        Label(entry.archived ? "Unarchive" : progress > 0.92 ? "Done, archive" : "Archive", systemImage: "archivebox")
+                            .frame(minHeight: 44)
+                    }
+                    Button { openInBrowser(entry.url) } label: { Image(systemName: "safari").frame(width: 44, height: 44) }
+                        .accessibilityLabel("Open original")
                 }
-                Button { openInBrowser(entry.url) } label: { Image(systemName: "safari").frame(width: 44, height: 44) }
-                    .accessibilityLabel("Open original")
+                .padding(.horizontal, 20)
+                .background(Capsule().fill(.regularMaterial))
+                .padding(.bottom, 8)
             }
-            .padding(.horizontal, 20)
-            .background(Capsule().fill(.regularMaterial))
-            .padding(.bottom, 8)
+        }
+    }
+
+    /// The article listed after this one in the library it was opened from, to go on to.
+    private var next: Entry? {
+        guard path.count == 1 else { return nil }
+        return app.libraryModel?.after(id: entryId)
+    }
+
+    /// Archives the article and opens [next] in its place.
+    private func archiveAndNext(_ current: Entry, _ next: Entry) {
+        Task {
+            do {
+                let updated = try await graph.library.update(entry: current, archived: KotlinBoolean(bool: true), starred: nil, tags: nil)
+                app.libraryModel?.replace(entry: updated)
+                path = [.entry(next.id)]
+            } catch {
+                notice = error.message
+            }
         }
     }
 

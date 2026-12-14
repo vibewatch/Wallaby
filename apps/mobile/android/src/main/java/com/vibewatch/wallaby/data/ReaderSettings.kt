@@ -23,6 +23,11 @@ class ReaderSettings(context: Context) {
                 .putFloat("letterSpacing", style.letterSpacing).putString("tint", style.tint.name)
         }
     }
+
+    /** Archive an article once it is read to the end, as listening can (`autoArchiveListened`). */
+    var archiveRead: Boolean
+        get() = preferences.getBoolean("archiveRead", false)
+        set(value) = preferences.edit { putBoolean("archiveRead", value) }
 }
 
 /** The natural voice and speed last chosen for listening, kept on the phone. */

@@ -73,6 +73,12 @@ on any device. **Aa** (or **Text settings**) changes the size, typeface, and
 line spacing. The menu stars, archives, shares, opens the original, adds the
 article to the listen queue, shows your highlights, and deletes.
 
+Near the end of an article opened from the library, **Archive and next**
+archives it and opens the next article in the same list (it's also in the
+menu). To archive articles as soon as you reach the end, turn on
+**Settings → Reading → Archive articles read to the end**. Listening has its
+own setting for articles heard to the end.
+
 To highlight, switch to the text view, select words, and tap **Highlight**.
 In **Highlights**, tap a highlight to jump to it, or tap its pencil to add or
 edit a note. Highlights and notes work offline

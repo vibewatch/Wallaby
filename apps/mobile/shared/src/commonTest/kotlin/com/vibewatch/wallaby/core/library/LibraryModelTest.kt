@@ -41,6 +41,17 @@ class LibraryModelTest {
         assertEquals((1..31).map { "e$it" } - "e5", settled().items.map { it.id })
     }
 
+    @Test fun theNextArticleIsTheOneListedAfterSkippingArchivedOnes() = runTest(UnconfinedTestDispatcher()) {
+        val model = LibraryModel(backgroundScope) { view, query, page, tag, site -> api.entries(view, query, page, tag = tag?.slug, site = site) }
+        model.state.first { !it.loading && !it.refreshing }
+        assertEquals("e2", model.after("e1")?.id)
+        // e2 was archived elsewhere on the list (All view): it is skipped.
+        model.replace(Entry(id = "e2", url = "https://example.com/e2", title = "e2", archived = true))
+        assertEquals("e3", model.after("e1")?.id)
+        assertEquals(null, model.after("e30"))
+        assertEquals(null, model.after("not-listed"))
+    }
+
     @Test fun showsTheKeptFirstPageAtOnceAndReplacesItWhenTheInstanceAnswers() = runTest(UnconfinedTestDispatcher()) {
         var answer = kotlinx.coroutines.CompletableDeferred<EntryPage>()
         fun entry(id: String) = Entry(id = id, url = "https://example.com/$id", title = id)

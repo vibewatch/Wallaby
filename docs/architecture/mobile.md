@@ -120,6 +120,7 @@ Android uses the core's JVM build. iOS links it as the static framework
 | Copied links | `CopiedLinks` reads the clipboard only when its timestamp changed and, on Android 12+, when it is classified as a link | `detectPatterns(for: probableWebURL)`, then a `PasteButton`; no paste prompt |
 | Shortcuts | Static launcher shortcuts (`res/xml/shortcuts.xml`); `PROCESS_TEXT` on `ShareActivity` | `WallabyShortcuts` (`AppShortcutsProvider`): continue listening, highlight, briefing, save link, add a book passage |
 | Book passages | `PassageScreen`; `TextScan` reads the photo with ML Kit's bundled Latin text recognizer; the camera app writes to a `FileProvider` cache file, deleted once read | `PassageScreen`; `TextScan` with `VNRecognizeTextRequest`; `UIImagePickerController` for the camera, `PhotosPicker` for photos |
+| Archive and next | `LibraryModel.after(id)` (the next unarchived article listed) for a reader opened straight from the library; `ReaderSettings.archiveRead` | The same through `AppModel.libraryModel`; `AppSettings.archiveRead` |
 
 Both platforms keep the sentence through `Library.highlightListening`, which
 quotes the narrator's current sentence with context from the article's

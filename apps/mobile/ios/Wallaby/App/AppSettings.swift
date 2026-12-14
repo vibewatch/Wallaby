@@ -64,6 +64,12 @@ final class AppSettings {
         set { defaults.set(newValue, forKey: "lock.after") }
     }
 
+    /// Archive an article once it is read to the end, as listening can (off by default).
+    var archiveRead: Bool {
+        get { defaults.bool(forKey: "reader.archiveRead") }
+        set { defaults.set(newValue, forKey: "reader.archiveRead") }
+    }
+
     /// Whether to offer saving a link the reader copied (on by default).
     var offerCopiedLinks: Bool {
         get { defaults.object(forKey: "copied.offer") as? Bool ?? true }

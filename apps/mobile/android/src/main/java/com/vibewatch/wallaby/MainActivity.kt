@@ -287,6 +287,9 @@ class MainActivity : FragmentActivity() {
                             onDeleted = { model.remove(it); pop() },
                             onOpenEntry = { id, paragraph -> push("entry:$id" + (paragraph?.let { ":$it" } ?: "")) },
                             startParagraph = parts.getOrNull(2)?.toIntOrNull(),
+                            // Opened from the library: the next article listed there, read in its place.
+                            next = if (stack.size == 1) model.after(parts[1]) else null,
+                            onNext = { id -> stack = stack.dropLast(1) + "entry:$id" },
                         )
                     }
                 }

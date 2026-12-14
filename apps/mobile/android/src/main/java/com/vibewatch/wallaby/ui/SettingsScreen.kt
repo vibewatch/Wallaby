@@ -64,6 +64,7 @@ import com.vibewatch.wallaby.core.api.PreferenceChanges
 import com.vibewatch.wallaby.core.api.ReviewSettings
 import com.vibewatch.wallaby.data.OfflineSettings
 import com.vibewatch.wallaby.work.BackgroundWork
+import com.vibewatch.wallaby.data.ReaderSettings
 import kotlinx.coroutines.launch
 import java.util.TimeZone
 
@@ -85,6 +86,7 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onFeeds: () -> Unit, bot
     var confirmClear by remember { mutableStateOf(false) }
     var notifyBriefing by remember { mutableStateOf(BackgroundWork.notifyBriefing(context)) }
     var offerCopied by remember { mutableStateOf(CopiedLinks.enabled(context)) }
+    var archiveRead by remember { mutableStateOf(ReaderSettings(context).archiveRead) }
     var lockOn by remember { mutableStateOf(context.wallaby.appLock.enabled) }
     var lockAfter by remember { mutableIntStateOf(context.wallaby.appLock.afterMinutes) }
     val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -190,6 +192,13 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onFeeds: () -> Unit, bot
                 ToggleRow("Offer to save copied links", "When you come back with a new link copied, ask once whether to save it. Wallaby reads the clipboard only when it changed, and on Android 12 and later only when it holds a link.", offerCopied) {
                     offerCopied = it
                     CopiedLinks.setEnabled(context, it)
+                }
+            }
+            item { Section("Reading") }
+            item {
+                ToggleRow("Archive articles read to the end", "Reach the end of an article and it moves to the archive. Either way, Archive and next at the end goes on to the next article in the list.", archiveRead) {
+                    archiveRead = it
+                    ReaderSettings(context).archiveRead = it
                 }
             }
             item { Section("Subscriptions") }

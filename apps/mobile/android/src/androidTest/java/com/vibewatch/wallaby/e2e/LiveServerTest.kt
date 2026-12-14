@@ -268,6 +268,32 @@ class LiveServerTest {
         }
     }
 
+    /** Archive and next: the article goes to the archive and the next one in the list opens in its place. */
+    @Test fun archivesAndGoesOnToTheNextArticle() {
+        connectWithToken()
+        waitFor(hasText("A short history of bread"))
+        val graph = InstrumentationRegistry.getInstrumentation().targetContext.wallaby.graph!!
+        val listed = runBlocking { graph.api.entries(LibraryView.Unread) }.items
+        val bees = listed.first { it.title == "Why bees dance" }
+        val bread = listed.first { it.title == "A short history of bread" }
+        try {
+            compose.onNodeWithText("Why bees dance").performClick()
+            waitFor(hasTestTag("reader-${bees.id}"))
+            waitFor(hasContentDescription("More"))
+            compose.onNodeWithContentDescription("More").performClick()
+            compose.onNodeWithText("Archive and next").performClick()
+            waitFor(hasTestTag("reader-${bread.id}"))
+            assertTrue(runBlocking { graph.api.entry(bees.id) }.archived)
+            // Back goes to the library, which no longer lists the archived article.
+            compose.onNodeWithContentDescription("Back").performClick()
+            waitFor(hasText("A short history of bread"))
+            assertEquals(0, compose.onAllNodesWithText("Why bees dance").fetchSemanticsNodes().size)
+        } finally {
+            // The other tests read it from the unread list.
+            runBlocking { graph.api.update(bees.id, archived = false) }
+        }
+    }
+
     /** A link shared with no connection waits on the phone, then reaches the library once back online. */
     @Test fun keepsALinkSharedOfflineAndSendsItLater() {
         connectWithToken()

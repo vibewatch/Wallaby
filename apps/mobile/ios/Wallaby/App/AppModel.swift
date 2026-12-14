@@ -38,6 +38,8 @@ final class AppModel {
     var linkError: String?
     /// An article to open straight away, such as one just saved from the share sheet.
     var requestedEntry: String?
+    /// The library list on screen, for the reader to go on to the next article in it.
+    var libraryModel: LibraryModel?
     /// The book passage form, asked for from Shortcuts or Siri.
     var requestedPassage = false
     /// A link was just copied: the library offers to save it.
