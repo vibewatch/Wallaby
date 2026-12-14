@@ -2,6 +2,7 @@ package com.vibewatch.wallaby.core.api
 
 import com.vibewatch.wallaby.core.speech.SpeechPlanPage
 import io.ktor.client.HttpClient
+import io.ktor.client.plugins.HttpRequestRetry
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.prepareRequest
@@ -51,7 +52,7 @@ fun interface HttpTransport {
 }
 
 /** A failure with a message written for the reader. [status] is 0 when the instance could not be reached. */
-class WallabyException(message: String, val status: Int = 0, val code: String? = null) : Exception(message) {
+class WallabyException(message: String, val status: Int = 0, val code: String? = null, cause: Throwable? = null) : Exception(message, cause) {
     /** The phone is offline or the instance is down: worth retrying later, unlike a refusal. */
     val unreachable: Boolean get() = status == 0
 }
@@ -281,7 +282,7 @@ class WallabyApi(private val connection: Connection, private val transport: Http
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            throw WallabyException("Could not reach your Wallaby instance. Check the address and your connection.")
+            throw WallabyException("Could not reach your Wallaby instance. Check the address and your connection.", cause = error)
         }
         if (response.status in 200..299 || response.status in allow) return response
         if (response.status == 401) onRejected?.invoke()
@@ -362,6 +363,14 @@ class KtorTransport(private val client: HttpClient = defaultClient) : HttpTransp
                 install(HttpTimeout) {
                     connectTimeoutMillis = 15_000
                     requestTimeoutMillis = 30_000
+                }
+                // A dropped connection (a phone changing networks, an instance restarting) is retried
+                // for reads only: a repeated write could save or queue something twice.
+                install(HttpRequestRetry) {
+                    retryOnExceptionIf(maxRetries = 2) { request, cause ->
+                        request.method == HttpMethod.Get && cause !is kotlinx.coroutines.CancellationException
+                    }
+                    exponentialDelay(base = 2.0, maxDelayMs = 4_000)
                 }
             }
         }

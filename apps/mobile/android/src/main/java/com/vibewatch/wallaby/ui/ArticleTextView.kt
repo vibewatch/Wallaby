@@ -95,7 +95,8 @@ fun ArticleTextView(
                 onClick = { onHighlight(index, range.min until range.max); selection = null },
                 icon = { Icon(Icons.Rounded.BorderColor, null) },
                 text = { Text("Highlight") },
-                modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(16.dp).testTag("highlight"),
+                // At the top, clear of the action pill and the listen panel along the bottom.
+                modifier = Modifier.align(Alignment.TopEnd).padding(16.dp).testTag("highlight"),
             )
         }
     }
