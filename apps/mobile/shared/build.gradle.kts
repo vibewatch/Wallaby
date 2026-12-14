@@ -47,6 +47,7 @@ kotlin {
         }
         jvmTest.dependencies {
             implementation("com.microsoft.onnxruntime:onnxruntime:1.32.0")
+            implementation("io.ktor:ktor-client-mock:3.6.2")
         }
         iosMain.dependencies {
             implementation("io.ktor:ktor-client-darwin:3.6.2")

@@ -81,6 +81,13 @@ tests. A manual screen-reader audit is still to be done.
   seeds with `apps/web/scripts/seed-mobile-e2e.ts`. It reads, listens with the
   natural voice, queues an article, changes settings, and checks Studio's
   notice. CI then checks the instance received the changes.
+- **Android live-server tests.** `LiveServerTest` (in `androidTest`) runs on
+  an emulator against the same seeded server, reached as `http://10.0.2.2:3400`.
+  It signs in with the account (after a wrong password), answers today's review,
+  highlights a paragraph and notes it, tags an article, and filters by the tag.
+  The server address and credentials come as instrumentation arguments
+  (`wallabyUrl`, `wallabyToken`, `wallabyUsername`, `wallabyPassword`); without
+  them the tests are skipped. CI then checks the instance received the changes.
 - **iOS system tests.** `SystemTests` speaks with the bundled voice and checks
   the shared core from Swift.
 - **Android release build.** `android-release.yml` runs `VoiceModelTest`
