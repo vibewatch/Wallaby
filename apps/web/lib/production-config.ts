@@ -139,8 +139,10 @@ function validateStudio(env: Environment, issues: string[], warnings: string[]):
 function validateTextProvider(env: Environment, issues: string[]): void {
   validateBoolean(env, "WALLABY_AI_REASONING", issues);
   const chosen = value(env, "WALLABY_AI_PROVIDER")?.toLowerCase();
+  // "none" turns Studio's text features off even when provider credentials are in the environment.
+  if (chosen === "none") return;
   if (chosen && !(textProviderIds as readonly string[]).includes(chosen)) {
-    issues.push(`WALLABY_AI_PROVIDER must be one of ${textProviderIds.join(", ")}`);
+    issues.push(`WALLABY_AI_PROVIDER must be one of ${textProviderIds.join(", ")}, or none`);
     return;
   }
   const endpoint = value(env, "AZURE_OPENAI_ENDPOINT");

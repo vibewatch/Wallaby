@@ -11,6 +11,7 @@ describe("choosing a text provider", () => {
   it("uses the named provider only when it is complete", () => {
     expect(selectedTextProvider({ WALLABY_AI_PROVIDER: "azure-openai", AZURE_OPENAI_ENDPOINT: "https://r.openai.azure.com", AZURE_OPENAI_DEPLOYMENT: "gpt" })).toBe("azure-openai");
     expect(selectedTextProvider({ WALLABY_AI_PROVIDER: "azure-openai", AZURE_OPENAI_ENDPOINT: "https://r.openai.azure.com" })).toBeNull();
+    expect(selectedTextProvider({ WALLABY_AI_PROVIDER: "none", ANTHROPIC_API_KEY: "key" })).toBeNull();
     expect(selectedTextProvider({ WALLABY_AI_PROVIDER: "openai", OPENAI_API_KEY: "k", WALLABY_AI_MODEL: "m", ANTHROPIC_API_KEY: "a" })).toBe("openai");
     expect(selectedTextProvider({ WALLABY_AI_PROVIDER: "gemini", ANTHROPIC_API_KEY: "a" })).toBeNull();
   });

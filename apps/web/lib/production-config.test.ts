@@ -32,6 +32,7 @@ describe("production configuration", () => {
     expect(() => validateProductionEnvironment({ ...azure, AZURE_OPENAI_DEPLOYMENT: "" })).toThrow(/needs AZURE_OPENAI_ENDPOINT and AZURE_OPENAI_DEPLOYMENT/);
     expect(() => validateProductionEnvironment({ ...azure, AZURE_OPENAI_ENDPOINT: "http://r.openai.azure.com" })).toThrow(/must be an HTTPS URL/);
     expect(() => validateProductionEnvironment({ ...valid, WALLABY_AI_PROVIDER: "gemini" })).toThrow(/must be one of anthropic, azure-openai, openai/);
+    expect(() => validateProductionEnvironment({ ...valid, WALLABY_AI_PROVIDER: "none", ANTHROPIC_AUTH_TOKEN: "token" })).not.toThrow();
     expect(() => validateProductionEnvironment({ ...valid, WALLABY_AI_PROVIDER: "openai", OPENAI_API_KEY: "k" })).toThrow(/needs OPENAI_API_KEY and WALLABY_AI_MODEL/);
     expect(() => validateProductionEnvironment({ ...valid, OPENAI_API_KEY: "k" })).toThrow(/needs WALLABY_AI_MODEL/);
     expect(() => validateProductionEnvironment({ ...valid, WALLABY_AI_REASONING: "maybe" })).toThrow(/WALLABY_AI_REASONING/);
