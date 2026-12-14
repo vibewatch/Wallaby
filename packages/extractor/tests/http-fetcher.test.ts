@@ -56,7 +56,7 @@ describe("HttpFetcher", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it("returns a 304 answer to a conditional request instead of treating it as a redirect", async () => {
-    const requests = installFetch((_url, init) => (init.headers as Record<string, string>)["if-none-match"] === '"v1"' ? { status: 304, headers: { etag: '"v1"' } } : { body: "<rss/>", headers: { etag: '"v1"', "content-type": "application/rss+xml" } });
+    const requests = installFetch((_url, init): StubResponse => (init.headers as Record<string, string>)["if-none-match"] === '"v1"' ? { status: 304, headers: { etag: '"v1"' } } : { body: "<rss/>", headers: { etag: '"v1"', "content-type": "application/rss+xml" } });
     const fetcher = new HttpFetcher(options);
     const first = await fetcher.fetch(new URL("https://93.184.216.34/feed.xml"));
     expect(first).toMatchObject({ status: 200, body: "<rss/>", headers: { etag: '"v1"' } });
