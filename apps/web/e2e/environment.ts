@@ -24,4 +24,11 @@ export const e2eEnvironment: Record<string, string> = {
   TWO_FACTOR_EMAIL_FROM: "Wallaby <wallaby@example.test>",
   // The browser suite stays offline: an unreachable test address must not send a lookup to the Internet Archive.
   WALLABY_ARCHIVE_FALLBACK: "false",
+  // No AI provider, even when the shell running the suite has provider credentials, so no article
+  // text can reach a real model: blank credentials select none.
+  WALLABY_AI_PROVIDER: "",
+  ANTHROPIC_API_KEY: "",
+  ANTHROPIC_AUTH_TOKEN: "",
+  OPENAI_API_KEY: "",
+  AZURE_OPENAI_ENDPOINT: "",
 };

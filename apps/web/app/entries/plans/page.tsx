@@ -4,7 +4,7 @@ import type { Metadata } from "next";
 import { requireUser } from "@/lib/auth-user";
 import { studioContext } from "@/lib/ai/studio-view";
 import { stripeConfiguration } from "@/lib/billing/stripe";
-import { featureCredits, featureLabels, planIds, plans } from "@/lib/billing/plans";
+import { featureCredits, featureLabels, planIds, plans, translationCreditUnit } from "@/lib/billing/plans";
 import { openBillingPortal, startCheckout } from "@/lib/studio-actions";
 
 export const metadata: Metadata = { title: "Plans" };
@@ -27,7 +27,7 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
       <header className="settings-header">
         <p className="eyebrow">Wallaby Studio</p>
         <h1>Plans</h1>
-        <p>Wallaby stays free for saving and reading. Studio adds an assistant that works only from what you saved: summaries, questions with citations, notebooks, natural-voice listening, audio overviews, and illustrations.</p>
+        <p>Wallaby stays free for saving and reading. Studio adds an assistant that works only from what you saved: summaries, questions with citations about an article, a notebook, or your whole library, parallel translations, notebooks, natural-voice listening, audio overviews, daily briefings, and illustrations. Listening itself (the queue, resume, sleep timer, offline and background playback), PDF upload, RSS feeds, and newsletters stay free.</p>
       </header>
       {checkout && checkoutMessages[checkout] ? <p className={checkout === "success" ? "saved-notice" : "snapshot-notice"} role="status">{checkoutMessages[checkout]}</p> : null}
 
@@ -79,11 +79,14 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
         <div className="settings-label"><Coins size={18} /><div><h2>What things cost</h2><p>Credits reset each period and do not roll over. Something that fails is not charged.</p></div></div>
         <table>
           <tbody>
-            <tr><td>Ask a question</td><td>{featureCredits.ask} credits</td></tr>
+            <tr><td>Ask a question about an article or a notebook</td><td>{featureCredits.ask} credits</td></tr>
+            <tr><td>Ask a question across your library</td><td>{featureCredits.library_ask} credits</td></tr>
             <tr><td>Summary of an article</td><td>{featureCredits.summary} credits, then free to reopen</td></tr>
             <tr><td>Briefing, study guide, FAQ, timeline, or mind map</td><td>{featureCredits.studio} credits</td></tr>
-            <tr><td>Natural voice</td><td>Free with your plan: it runs on your device</td></tr>
+            <tr><td>Parallel translation of an article</td><td>{featureCredits.translation} credits per {translationCreditUnit.toLocaleString("en")} characters, then free to reopen</td></tr>
+            <tr><td>Natural voice (English)</td><td>Free with your plan: it runs on your device</td></tr>
             <tr><td>Audio overview</td><td>{featureCredits.audio_overview} credits</td></tr>
+            <tr><td>Daily briefing</td><td>{featureCredits.briefing} credits an episode</td></tr>
             <tr><td>Illustration</td><td>{featureCredits.illustration} credits</td></tr>
           </tbody>
         </table>

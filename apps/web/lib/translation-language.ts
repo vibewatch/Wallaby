@@ -39,3 +39,6 @@ export function translationLanguage(preference: { translationLanguage?: string |
 export function translationLanguagePreference(preference: { translationLanguage?: string | null; language?: string | null } | null | undefined): { translationLanguage: string } {
   return { translationLanguage: translationLanguage(preference) };
 }
+
+/** The languages offered in settings and the reader; the API accepts any language tag. */
+export const translationLanguageChoices = ["zh-CN", "zh-TW", "ja", "ko", "es", "fr", "de", "it", "pt-BR", "ru", "ar", "hi", "en"] as const;

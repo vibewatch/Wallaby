@@ -25,6 +25,7 @@ import { validateIgnoreOriginRule } from "@/lib/ignore-origin";
 import { enqueueImportFile, processImportJob } from "@/lib/import-queue";
 import { importSources } from "@/lib/importers";
 import { parseLibraryLayout, sanitizeReaderCss } from "@/lib/preferences";
+import { normalizeLanguage } from "@/lib/translation-language";
 import { applyTaggingRulesToAll, parseTaggingRuleImport, validateTaggingRule } from "@/lib/rules";
 import { isCredentialEncryptionConfigured } from "@/lib/secret-box";
 import { upsertSiteCredential } from "@/lib/site-credentials";
@@ -512,6 +513,7 @@ export async function updatePreferences(formData: FormData) {
     libraryLayout: parseLibraryLayout(formData.get("libraryLayout")),
     displayThumbnails: formData.get("displayThumbnails") === "1",
     customCss: sanitizeReaderCss(String(formData.get("customCss") ?? "")),
+    translationLanguage: normalizeLanguage(formData.get("translationLanguage")),
   };
   await db.userPreference.upsert({ where: { userId: user.id }, create: { userId: user.id, ...parsed, ...presentation }, update: { ...parsed, ...presentation } });
   await writeThemeCookie(parsed.theme);

@@ -1,7 +1,13 @@
 import Link from "next/link";
 import { Fragment } from "react";
 
-export type SourceRef = { n: number; entryId: string; title: string };
+/** A cited source; `paragraph` is set when the source is one paragraph of the article. */
+export type SourceRef = { n: number; entryId: string; title: string; paragraph?: number | null };
+
+/** The reader page, scrolled to the cited paragraph when there is one. */
+export function sourceHref(source: SourceRef): string {
+  return `/entries/${source.entryId}${typeof source.paragraph === "number" ? `#paragraph-${source.paragraph}` : ""}`;
+}
 
 /** Turns `[1]` and `[2, 3]` into links to the cited sources. Model output is always rendered as text, never HTML. */
 function citations(text: string, sources: SourceRef[], keyPrefix: string): React.ReactNode[] {
@@ -16,7 +22,7 @@ function citations(text: string, sources: SourceRef[], keyPrefix: string): React
       <span className="citation-group" key={`${keyPrefix}-${match.index}`}>
         {numbers.map((n) => {
           const source = byNumber.get(n)!;
-          return <Link key={n} className="citation" href={`/entries/${source.entryId}`} title={source.title} aria-label={`Source ${n}: ${source.title}`}>{n}</Link>;
+          return <Link key={n} className="citation" href={sourceHref(source)} title={typeof source.paragraph === "number" ? `${source.title}, paragraph ${source.paragraph + 1}` : source.title} aria-label={`Source ${n}: ${source.title}`}>{n}</Link>;
         })}
       </span>,
     );

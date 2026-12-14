@@ -1,4 +1,4 @@
-import { Archive, BookOpenText, CircleHelp, CircleUserRound, Clock3, Highlighter, Import, Library, LogOut, Plus, Search, Settings, Shield, Star, Tags, NotebookPen, Sparkles } from "lucide-react";
+import { Archive, BookOpenText, CircleHelp, CircleUserRound, Clock3, Highlighter, Import, Library, LogOut, Plus, Search, Settings, Shield, Star, Tags, NotebookPen, Sparkles, MessageCircleQuestion } from "lucide-react";
 import Link from "next/link";
 import { Suspense } from "react";
 
@@ -54,6 +54,7 @@ export function AppShell({ children, user, theme, counts, tags, tagCount }: AppS
               </nav>
               <nav className="sidebar-nav studio-nav" aria-label="Studio">
                 <p className="nav-heading">Studio</p>
+                <NavLink href="/entries/ask" label="Ask my library"><MessageCircleQuestion size={17} /><span>Ask my library</span></NavLink>
                 <NavLink href="/entries/notebooks" label="Notebooks"><NotebookPen size={17} /><span>Notebooks</span></NavLink>
                 <NavLink href="/entries/plans" label="Plans"><Sparkles size={17} /><span>Plans</span></NavLink>
               </nav>

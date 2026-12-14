@@ -1,6 +1,6 @@
 "use client";
 
-import { CircleHelp, Highlighter, Import, LogOut, Menu, Search, Settings, Shield, Tags, NotebookPen, Sparkles } from "lucide-react";
+import { CircleHelp, Highlighter, Import, LogOut, Menu, Search, Settings, Shield, Tags, NotebookPen, Sparkles, MessageCircleQuestion } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
@@ -19,6 +19,7 @@ export function MobileMenu({ isAdmin }: { isAdmin: boolean }) {
         <Link href="/entries?view=untagged" onClick={close}><Tags size={17} /><span>Untagged</span></Link>
         <Link href="/entries?focus=search" onClick={close}><Search size={17} /><span>Search</span></Link>
         <Link href="/entries/import" onClick={close}><Import size={17} /><span>Import & export</span></Link>
+        <Link href="/entries/ask" onClick={close}><MessageCircleQuestion size={17} /><span>Ask my library</span></Link>
         <Link href="/entries/notebooks" onClick={close}><NotebookPen size={17} /><span>Notebooks</span></Link>
         <Link href="/entries/plans" onClick={close}><Sparkles size={17} /><span>Plans</span></Link>
         <Link href="/entries/help" onClick={close}><CircleHelp size={17} /><span>Help & quick start</span></Link>

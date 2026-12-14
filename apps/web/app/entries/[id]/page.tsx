@@ -7,8 +7,10 @@ import type { CSSProperties } from "react";
 import { ArticleAnnotator } from "@/components/article-annotator";
 import { ActionForm } from "@/components/action-form";
 import { ConfirmForm } from "@/components/confirm-form";
+import { ParagraphTarget } from "@/components/paragraph-target";
 import { ReadingProgress } from "@/components/reading-progress";
 import { ListenBar } from "@/components/studio/listen-bar";
+import { ParallelTranslation } from "@/components/studio/parallel-translation";
 import { ReaderAssistant } from "@/components/studio/reader-assistant";
 import { TagInput } from "@/components/tag-input";
 import {
@@ -28,11 +30,13 @@ import { requireUser } from "@/lib/auth-user";
 import { serializeArtifact } from "@/lib/ai/serialize";
 import { threadMessages } from "@/lib/ai/ask";
 import { studioArtifacts, studioContext, studioOptions } from "@/lib/ai/studio-view";
-import { featureCredits } from "@/lib/billing/plans";
+import { articleParagraphs } from "@/lib/ai/sources";
+import { featureCredits, translationCredits } from "@/lib/billing/plans";
 import { db } from "@/lib/db";
 import { tagSuggestions } from "@/lib/entries";
 import { entryHref, findListNeighbours, libraryHref, readListParam } from "@/lib/entry-list";
 import { cssUrl } from "@/lib/text";
+import { languageName, translationLanguage } from "@/lib/translation-language";
 
 type PageProps = { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
 
@@ -61,14 +65,17 @@ export default async function EntryPage({ params, searchParams }: PageProps) {
   ]);
   if (!entry) notFound();
   const target = { entryId: entry.id };
-  const [neighbours, studio, messages, artifacts, latest, notebooks] = await Promise.all([
+  const parallelLanguage = translationLanguage(preference);
+  const [neighbours, studio, messages, artifacts, latest, notebooks, translation] = await Promise.all([
     list ? findListNeighbours(user.id, list, entry, preference?.readingSpeed ?? 200) : null,
     studioContext(user.id),
     threadMessages(user.id, target).then((thread) => thread.messages),
     studioArtifacts(user.id, target, ["briefing", "study_guide", "faq", "timeline", "mind_map", "audio_overview", "illustration"]),
     db.aiArtifact.findMany({ where: { userId: user.id, entryId: entry.id, notebookId: null, kind: "summary", status: { not: "failed" } }, orderBy: { createdAt: "desc" } }),
     db.notebook.findMany({ where: { userId: user.id }, orderBy: { updatedAt: "desc" }, select: { id: true, title: true }, take: 50 }),
+    db.aiArtifact.findFirst({ where: { userId: user.id, entryId: entry.id, kind: "translation", language: parallelLanguage }, orderBy: { createdAt: "desc" } }),
   ]);
+  const translationEstimate = translationCredits(articleParagraphs(entry.content).reduce((total, paragraph) => total + paragraph.length, 0));
   const summary = latest.find((artifact) => artifact.kind === "summary");
 
   const authors = Array.isArray(entry.publishedBy) ? entry.publishedBy.filter((value): value is string => typeof value === "string") : [];
@@ -108,6 +115,14 @@ export default async function EntryPage({ params, searchParams }: PageProps) {
               {entry.publishedAt ? <span>{entry.publishedAt.toLocaleDateString("en", { dateStyle: "long" })}</span> : null}
               <span>{readingTime} min read</span>
               <ListenBar language={entry.language} naturalAccess={studio.access.narration} />
+              <ParallelTranslation
+                entryId={entry.id}
+                language={parallelLanguage}
+                languageLabel={languageName(parallelLanguage)}
+                credits={translationEstimate}
+                access={studio.access.translation}
+                initial={translation ? serializeArtifact(translation) : null}
+              />
             </div>
             <div className="reader-tags">
               {entry.tags.map((tag) => (
@@ -130,6 +145,7 @@ export default async function EntryPage({ params, searchParams }: PageProps) {
               ranges: Array.isArray(annotation.ranges) ? annotation.ranges.filter(isRangeSelector) : [],
             }))}
           />
+          <ParagraphTarget />
           {neighbours?.previous || neighbours?.next ? (
             <nav className="reader-pager" aria-label="More in this list">
               {neighbours.previous ? <Link href={entryHref(neighbours.previous.id, list)} rel="prev" data-shortcut="previous-entry"><ArrowLeft size={16} /><span><small>Previous</small>{neighbours.previous.title}</span></Link> : <span />}
