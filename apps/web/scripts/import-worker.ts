@@ -1,6 +1,8 @@
 import { runAiWorker } from "../lib/ai/artifacts";
+import { runBriefingScheduler } from "../lib/briefings";
 import { db } from "../lib/db";
 import { runImportWorker } from "../lib/import-queue";
+import { runSpeechWarmer } from "../lib/listening/warm";
 import { pruneExpiredRecords } from "../lib/maintenance";
 import { validateProductionEnvironment } from "../lib/production-config";
 
@@ -36,12 +38,15 @@ async function main(): Promise<void> {
     timer.unref();
   }
   try {
-    // Imports and Wallaby Studio's queued work (documents, audio overview scripts, illustrations) share the worker.
-    const [processed, generated] = await Promise.all([
+    // Imports, Wallaby Studio's queued work (documents, audio overview scripts, illustrations),
+    // daily briefings, and speech plans for queued articles share the worker.
+    const [processed, generated, briefings, plans] = await Promise.all([
       runImportWorker({ once, signal: controller.signal }),
       runAiWorker({ once, signal: controller.signal }),
+      runBriefingScheduler({ once, signal: controller.signal }),
+      runSpeechWarmer({ once, signal: controller.signal }),
     ]);
-    if (once) console.info(`Processed ${processed} import job${processed === 1 ? "" : "s"} and ${generated} Studio item${generated === 1 ? "" : "s"}.`);
+    if (once) console.info(`Processed ${processed} import job${processed === 1 ? "" : "s"}, ${generated} Studio item${generated === 1 ? "" : "s"}, ${briefings} briefing${briefings === 1 ? "" : "s"}, and ${plans} speech plan${plans === 1 ? "" : "s"}.`);
   } finally {
     clearInterval(timer);
     await db.$disconnect();

@@ -123,10 +123,18 @@ export function podcastMinutes(sourceCharacters: number): number {
   return Math.min(12, Math.max(3, Math.round(sourceCharacters / 6 / 250)));
 }
 
-export function podcastInstruction(sourceCharacters: number): string {
-  const minutes = podcastMinutes(sourceCharacters);
+/** Turns of one to four sentences run about 35 words, so the length asked for sets the turn count. */
+export function podcastTurns(minutes: number): number {
+  return Math.max(6, Math.round((minutes * 150) / 35));
+}
+
+/** The script instruction; `minutes` asks for a set length (a daily briefing's), otherwise it follows the sources. */
+export function podcastInstruction(sourceCharacters: number, requestedMinutes?: number): string {
+  const minutes = requestedMinutes ?? podcastMinutes(sourceCharacters);
   return [
-    `Write an audio overview: a lively, warm conversation between two hosts about these sources, about ${minutes} minutes (${minutes * 150} words) long when read aloud. Do not pad a short source; stay within what it says.`,
+    requestedMinutes
+      ? `Write an audio overview: a lively, warm conversation between two hosts about these sources, ${minutes} minutes (about ${minutes * 150} words) long when read aloud, in about ${podcastTurns(minutes)} turns. Give each source its share of the time, and never invent what the sources do not say.`
+      : `Write an audio overview: a lively, warm conversation between two hosts about these sources, about ${minutes} minutes (${minutes * 150} words) long when read aloud. Do not pad a short source; stay within what it says.`,
     "The host guides the conversation and the guest brings the details; both are curious and they build on each other.",
     "Open with a hook, cover the most important ideas with concrete examples from the sources, and close with the takeaway.",
     "Write for the ear: short sentences, no lists, no citations, no stage directions, no sound effects, and no markup.",

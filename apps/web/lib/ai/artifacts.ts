@@ -54,7 +54,7 @@ type Target = { entryId?: string | null; notebookId?: string | null };
  * already queued or running is returned instead of repeated, and a summary that exists is reused
  * unless the reader asks for a new one.
  */
-export async function requestArtifact(userId: string, kind: ArtifactKind, target: Target, options: { regenerate?: boolean } = {}): Promise<AiArtifact> {
+export async function requestArtifact(userId: string, kind: ArtifactKind, target: Target, options: { regenerate?: boolean; minutes?: number } = {}): Promise<AiArtifact> {
   const entryId = target.entryId || null;
   const notebookId = target.notebookId || null;
   if (Boolean(entryId) === Boolean(notebookId)) throw new ArtifactRequestError("Choose an article or a notebook");
@@ -74,7 +74,8 @@ export async function requestArtifact(userId: string, kind: ArtifactKind, target
   if (!sources.some((source) => source.paragraphs.length)) throw new ArtifactRequestError("There is no readable text to work from yet");
   const credits = featureCredits[feature];
   await assertEntitled(userId, feature, credits);
-  return db.aiArtifact.create({ data: { ...where, credits } });
+  const minutes = kind === "audio_overview" ? options.minutes : undefined;
+  return db.aiArtifact.create({ data: { ...where, credits, ...(minutes ? { options: { minutes } } : {}) } });
 }
 
 type Generated = { title?: string; content?: Prisma.InputJsonValue; media?: { data: Buffer; extension: "webp"; type: string }; usage?: Usage };
@@ -96,7 +97,7 @@ async function generate(artifact: AiArtifact): Promise<Generated> {
   }
   if (kind === "audio_overview") {
     // The server writes the two-host script; the reader's browser performs it with the on-device voice.
-    const { value, usage } = await generateStructured({ schema: PodcastSchema, name: "podcast", system: studioSystemPrompt, sources: formatted, instruction: podcastInstruction(sources.reduce((total, source) => total + source.paragraphs.join(" ").length, 0)), effort: "medium" });
+    const { value, usage } = await generateStructured({ schema: PodcastSchema, name: "podcast", system: studioSystemPrompt, sources: formatted, instruction: podcastInstruction(sources.reduce((total, source) => total + source.paragraphs.join(" ").length, 0), requestedMinutes(artifact.options)), effort: "medium" });
     return { title: value.title, content: { segments: value.segments }, usage };
   }
   if (kind === "illustration") {
@@ -107,6 +108,12 @@ async function generate(artifact: AiArtifact): Promise<Generated> {
     return { title: `Illustration for ${title}`, content: { alt: value.alt, prompt: value.prompt, width: picture.width, height: picture.height }, media: { data: picture.image, extension: "webp", type: "image/webp" }, usage };
   }
   throw new ArtifactRequestError("Unknown kind");
+}
+
+/** The length an audio overview was asked to have, when it was (a daily briefing's, say). */
+function requestedMinutes(options: Prisma.JsonValue): number | undefined {
+  const minutes = (options as { minutes?: unknown } | null)?.minutes;
+  return typeof minutes === "number" && minutes > 0 ? minutes : undefined;
 }
 
 /** Errors the reader can act on keep their message; anything else is reported generically. */
