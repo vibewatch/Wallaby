@@ -59,10 +59,13 @@ targets:
       path: Wallaby/Wallaby.entitlements
       properties:
         keychain-access-groups: [$(AppIdentifierPrefix)com.vibewatch.wallaby.shared]
+        # Shared with the widget, which shows what the app writes there.
+        com.apple.security.application-groups: [group.com.vibewatch.wallaby]
     dependencies:
       - framework: Vendor/onnxruntime.xcframework
         embed: false
       - target: WallabyShare
+      - target: WallabyWidget
     preBuildScripts:
       - name: Build the shared core
         basedOnDependencyAnalysis: false
@@ -108,6 +111,32 @@ targets:
       path: Share/Share.entitlements
       properties:
         keychain-access-groups: [$(AppIdentifierPrefix)com.vibewatch.wallaby.shared]
+
+  # The Continue listening widget. It reads what the app writes into the App Group and links
+  # neither the shared core nor ONNX Runtime; its button is an intent the app performs.
+  WallabyWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: WallabyWidget
+      - path: Wallaby/Widget
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.vibewatch.wallaby.widget
+        PRODUCT_NAME: WallabyWidget
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_ENTITLEMENTS: WallabyWidget/WallabyWidget.entitlements
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) WIDGET_EXTENSION
+    info:
+      path: WallabyWidget/Info.plist
+      properties:
+        CFBundleDisplayName: Wallaby
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: WallabyWidget/WallabyWidget.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.vibewatch.wallaby]
 
   WallabyTests:
     type: bundle.unit-test

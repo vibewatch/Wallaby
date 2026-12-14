@@ -57,6 +57,12 @@ class MainActivity : ComponentActivity() {
     private val requestedEntry = mutableStateOf<String?>(null)
     private val introSeen by lazy { mutableStateOf(getSharedPreferences("intro", MODE_PRIVATE).getBoolean("seen", false)) }
 
+    /** Leaving the app: the queue may have changed, so the widget catches up. */
+    override fun onStop() {
+        super.onStop()
+        wallaby.graph?.widgetFeed?.refresh()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -109,7 +115,7 @@ class MainActivity : ComponentActivity() {
     private fun playBriefing() {
         val graph = wallaby.graph ?: return
         lifecycleScope.launch {
-            val briefing = runCatching { graph.api.latestBriefing() }.getOrNull()
+            val briefing = runCatching { graph.library.latestBriefing() }.getOrNull()
             val artifact = briefing?.artifactId?.takeIf { briefing.status == "ready" } ?: return@launch
             PlaybackConnection.ensure(this@MainActivity)
             graph.listen.play(Track.Overview(artifact, "Today’s briefing"))

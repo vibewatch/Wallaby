@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import WallabyCore
+import WidgetKit
 
 /// A wallaby://connect link waiting for the reader to confirm it: any web page can open one.
 struct PendingLink: Identifiable {
@@ -38,6 +39,7 @@ final class AppModel {
 
     @ObservationIgnored let settings = AppSettings()
     @ObservationIgnored private var watching: Watching?
+    @ObservationIgnored private var watchingWidget: Watching?
     @ObservationIgnored private lazy var nowPlaying = NowPlaying(app: self)
 
     private init() {
@@ -64,6 +66,21 @@ final class AppModel {
         close()
         ConnectionStore.clear()
         BackgroundRefresh.cancel()
+        publishWidget(ListenWidgets.shared.disconnected.toJson())
+    }
+
+    /// The widget's button: pauses, resumes, or starts what is up next.
+    func toggleFromWidget() {
+        graph?.widgetFeed.toggle()
+    }
+
+    /// Brings the widget up to date after the kept queue or briefing changed.
+    func refreshWidget() {
+        graph?.widgetFeed.refresh()
+    }
+
+    private func publishWidget(_ json: String) {
+        if WidgetShared.save(json: json) { WidgetCenter.shared.reloadTimelines(ofKind: WidgetShared.kind) }
     }
 
     func handle(url: URL) {
@@ -124,6 +141,7 @@ final class AppModel {
             self?.nowPlaying.update(state)
         }
         nowPlaying.attach()
+        watchingWidget = graph.watchWidget { [weak self] widget in self?.publishWidget(widget.toJson()) }
         Task { _ = try? await graph.loadPreferences() }
         BackgroundRefresh.schedule()
     }
@@ -136,6 +154,8 @@ final class AppModel {
     private func close() {
         watching?.cancel()
         watching = nil
+        watchingWidget?.cancel()
+        watchingWidget = nil
         nowPlaying.detach()
         graph?.close()
         graph = nil

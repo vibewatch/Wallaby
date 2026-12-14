@@ -38,7 +38,7 @@ struct WallabyApp: App {
                 .onOpenURL { app.handle(url: $0) }
         }
         .onChange(of: phase) { _, now in
-            if now == .background { BackgroundRefresh.schedule() }
+            if now == .background { BackgroundRefresh.schedule(); app.refreshWidget() }
             if now == .active { app.becameActive() }
         }
     }

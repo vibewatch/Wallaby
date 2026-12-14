@@ -5,6 +5,8 @@ import android.content.Context
 import com.vibewatch.wallaby.core.api.Connection
 import com.vibewatch.wallaby.data.ConnectionStore
 import com.vibewatch.wallaby.data.KeystoreSealer
+import com.vibewatch.wallaby.core.widget.ListenWidgets
+import com.vibewatch.wallaby.widget.ListenWidgetUpdates
 import com.vibewatch.wallaby.work.BackgroundWork
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -37,6 +39,7 @@ class WallabyApplication : Application() {
         connections.clear()
         KeystoreSealer.forget()
         BackgroundWork.cancel(this)
+        ListenWidgetUpdates.show(this, ListenWidgets.disconnected)
     }
 
     private fun open(connection: Connection) {

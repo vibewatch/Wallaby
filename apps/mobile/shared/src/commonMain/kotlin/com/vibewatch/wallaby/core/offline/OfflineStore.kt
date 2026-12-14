@@ -1,6 +1,7 @@
 package com.vibewatch.wallaby.core.offline
 
 import com.vibewatch.wallaby.core.api.Annotation
+import com.vibewatch.wallaby.core.api.Briefing
 import com.vibewatch.wallaby.core.api.DailyReview
 import com.vibewatch.wallaby.core.api.Entry
 import com.vibewatch.wallaby.core.api.LibraryTag
@@ -8,6 +9,7 @@ import com.vibewatch.wallaby.core.api.OverviewSpeech
 import com.vibewatch.wallaby.core.api.QueueItem
 import com.vibewatch.wallaby.core.api.json
 import com.vibewatch.wallaby.core.speech.SpeechPlanPage
+import com.vibewatch.wallaby.core.widget.LastListen
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -208,6 +210,16 @@ class OfflineStore(
     fun putTags(tags: List<LibraryTag>) = write(root / "tags", ListSerializer(LibraryTag.serializer()), tags, null)
 
     /** The day's highlight review as last seen, for offline. */
+    /** The latest daily briefing, for the widgets when the instance can't be reached. */
+    fun briefing(): Briefing? = read(root / "briefing", Briefing.serializer())
+
+    fun putBriefing(briefing: Briefing) = write(root / "briefing", Briefing.serializer(), briefing, null)
+
+    /** What was played last and how far, for the Continue listening widget. */
+    fun lastListen(): LastListen? = read(root / "last-listen", LastListen.serializer())
+
+    fun putLastListen(last: LastListen) = write(root / "last-listen", LastListen.serializer(), last, null)
+
     fun review(): DailyReview? = read(root / "review", DailyReview.serializer())
 
     fun putReview(review: DailyReview) = write(root / "review", DailyReview.serializer(), review, null)

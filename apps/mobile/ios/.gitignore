@@ -8,3 +8,5 @@
 /Vendor/
 /build/
 xcuserdata/
+/WallabyWidget/Info.plist
+/WallabyWidget/WallabyWidget.entitlements

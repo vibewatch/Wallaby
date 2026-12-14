@@ -66,7 +66,10 @@ enum BackgroundRefresh {
     /// Says once that today's briefing is ready, or why there is none (see `BriefingNotices`).
     @MainActor
     private static func announceBriefing(graph: WallabyGraph, settings: AppSettings) async {
-        guard settings.briefingNotifications, let briefing = try? await graph.api.latestBriefing() else { return }
+        // Kept offline for the Continue listening widget, which says how today's briefing is doing.
+        let latest = try? await graph.library.latestBriefing()
+        graph.widgetFeed.refresh()
+        guard settings.briefingNotifications, let briefing = latest else { return }
         let formatter = DateFormatter()
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.locale = Locale(identifier: "en_US_POSIX")

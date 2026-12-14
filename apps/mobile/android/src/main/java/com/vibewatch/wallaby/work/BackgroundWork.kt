@@ -28,9 +28,14 @@ import com.vibewatch.wallaby.core.speech.NarrationVoice
 import com.vibewatch.wallaby.core.studio.BriefingNotice
 import com.vibewatch.wallaby.core.studio.BriefingNotices
 import java.time.LocalDate
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 
-/** Background work: keeping articles and their voice offline, and telling the reader their briefing is ready. */
+/**
+ * Background work: keeping articles and their voice offline, telling the reader their briefing is
+ * ready, and bringing the Continue listening widget up to date with both.
+ */
 object BackgroundWork {
     private const val PREFETCH = "prefetch"
     private const val BRIEFING = "briefing"
@@ -72,6 +77,7 @@ class PrefetchWorker(context: Context, parameters: WorkerParameters) : Coroutine
             // The Chinese voice is 127 MB: fetched ahead only on an unmetered network.
             val unmetered = applicationContext.getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered == false
             graph.library.prefetch(NarrationVoice.preference(graph.listenSettings.voice), unread = graph.offlineSettings.unread, prepareVoice = if (unmetered) graph::prepareVoice else null)
+            withContext(Dispatchers.Main) { graph.widgetFeed.refresh() }
             Result.success()
         } catch (error: WallabyException) {
             if (error.unreachable) Result.retry() else Result.failure()
@@ -86,8 +92,10 @@ class PrefetchWorker(context: Context, parameters: WorkerParameters) : Coroutine
 class BriefingWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result {
         val graph = applicationContext.wallaby.graph ?: return Result.success()
-        if (!BackgroundWork.notifyBriefing(applicationContext)) return Result.success()
-        val briefing = runCatching { graph.api.latestBriefing() }.getOrNull() ?: return Result.success()
+        // Kept offline for the Continue listening widget, which says how today's briefing is doing.
+        val briefing = runCatching { graph.library.latestBriefing() }.getOrNull()
+        withContext(Dispatchers.Main) { graph.widgetFeed.refresh() }
+        if (briefing == null || !BackgroundWork.notifyBriefing(applicationContext)) return Result.success()
         val seen = applicationContext.getSharedPreferences("briefing", Context.MODE_PRIVATE)
         val notice = BriefingNotices.of(briefing, LocalDate.now().toString(), seen.getString("notified", null)) ?: return Result.success()
         seen.edit { putString("notified", briefing.id) }

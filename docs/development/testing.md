@@ -88,6 +88,13 @@ tests. A manual screen-reader audit is still to be done.
   The server address and credentials come as instrumentation arguments
   (`wallabyUrl`, `wallabyToken`, `wallabyUsername`, `wallabyPassword`); without
   them the tests are skipped. CI then checks the instance received the changes.
+- **Widgets.** `ListenWidgetTest` (shared) covers what the widget shows and its
+  button against a session; `ContinueListeningWidgetTest` (Android, Glance's
+  test library) what it draws; `LiveServerTest.widgetPlaysAndPausesTheQueue`
+  that the button plays through the media session and pauses; and
+  `CoreTests` (iOS) that the core's JSON reaches the widget's type through the
+  App Group. The iOS widget itself and its intent are only built in CI, not
+  driven by a test.
 - **iOS system tests.** `SystemTests` speaks with the bundled voice and checks
   the shared core from Swift.
 - **Android release build.** `android-release.yml` runs `VoiceModelTest`

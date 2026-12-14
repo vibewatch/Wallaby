@@ -11,6 +11,21 @@ final class CoreTests: XCTestCase {
         XCTAssertNil(try AddressesKt.connectionLink(link: "https://read.example.com"))
     }
 
+    /// The widget reads what the app writes: the shared core's JSON, decoded by the widget's own type.
+    func testWidgetSnapshotCrossesTheAppGroup() throws {
+        let widget = ListenWidget(connected: true, title: "How tides work", detail: "example.com · 25% heard", progress: 0.25, playing: true, canPlay: true, queue: "2 more in your queue", briefing: nil)
+        let decoded = try JSONDecoder().decode(ListenWidgetSnapshot.self, from: Data(widget.toJson().utf8))
+        XCTAssertEqual(decoded, ListenWidgetSnapshot(connected: true, title: "How tides work", detail: "example.com · 25% heard", progress: 0.25, playing: true, canPlay: true, queue: "2 more in your queue", briefing: nil))
+        let disconnected = try JSONDecoder().decode(ListenWidgetSnapshot.self, from: Data(ListenWidgets.shared.disconnected.toJson().utf8))
+        XCTAssertEqual(disconnected, .disconnected)
+
+        WidgetShared.save(json: widget.toJson())
+        XCTAssertEqual(WidgetShared.load().title, "How tides work")
+        XCTAssertFalse(WidgetShared.save(json: widget.toJson()), "An unchanged widget isn't reloaded")
+        WidgetShared.save(json: ListenWidgets.shared.disconnected.toJson())
+        XCTAssertEqual(WidgetShared.load(), .disconnected)
+    }
+
     func testInvalidAddressThrowsInsteadOfCrashing() {
         XCTAssertThrowsError(try AddressesKt.instanceAddress(input: "not an address"))
         XCTAssertEqual(try AddressesKt.instanceAddress(input: "read.example.com/"), "https://read.example.com")

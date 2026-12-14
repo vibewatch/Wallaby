@@ -165,7 +165,7 @@ class PlaybackService : MediaLibraryService() {
             scope.future {
                 val items: List<MediaItem> = when (parentId) {
                     ROOT -> buildList {
-                        val briefing = runCatching { graph.api.latestBriefing() }.getOrNull()
+                        val briefing = runCatching { graph.library.latestBriefing() }.getOrNull()
                         if (briefing?.status == "ready" && briefing.artifactId != null) add(playable(Track.Overview(briefing.artifactId!!, "Today’s briefing")))
                         add(folder(QUEUE, "Listen queue"))
                         add(folder(UNREAD, "Unread"))

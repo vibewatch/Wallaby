@@ -59,7 +59,7 @@ extension AppModel {
     func playBriefing() {
         guard let graph else { return }
         Task {
-            guard let briefing = try? await graph.api.latestBriefing(), briefing.status == "ready", let artifact = briefing.artifactId else { return }
+            guard let briefing = try? await graph.library.latestBriefing(), briefing.status == "ready", let artifact = briefing.artifactId else { return }
             play(Track.Overview(artifactId: artifact, title: "Today’s briefing", queueItemId: nil))
         }
     }

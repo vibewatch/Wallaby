@@ -1,4 +1,5 @@
 <resources>
     <string name="app_name">Wallaby</string>
     <string name="share_label">Save to Wallaby</string>
+    <string name="widget_listen_description">Carry on listening, see what is left in your queue, and whether today’s briefing is ready.</string>
 </resources>

@@ -1,6 +1,7 @@
 package com.vibewatch.wallaby.core.offline
 
 import com.vibewatch.wallaby.core.speech.ModelDownload
+import com.vibewatch.wallaby.core.api.Briefing
 import com.vibewatch.wallaby.core.api.Annotation
 import com.vibewatch.wallaby.core.api.DailyReview
 import com.vibewatch.wallaby.core.api.ReviewItem
@@ -243,6 +244,17 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
 
     private fun keepAnnotations(entryId: String, change: (List<Annotation>) -> List<Annotation>) {
         store.putAnnotations(entryId, change(store.annotations(entryId).orEmpty()))
+    }
+
+    // Briefing
+
+    /** The latest daily briefing, kept for the widgets; the kept one when the instance can't be reached. */
+    @Throws(Exception::class)
+    suspend fun latestBriefing(): Briefing? = try {
+        api.latestBriefing()?.also(store::putBriefing)
+    } catch (error: WallabyException) {
+        if (!error.unreachable) throw error
+        store.briefing()
     }
 
     // Queue

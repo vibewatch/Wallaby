@@ -28,6 +28,12 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import com.vibewatch.wallaby.core.widget.ListenWidget
+import com.vibewatch.wallaby.core.widget.ListenWidgetFeed
+import platform.Foundation.NSCalendar
+import platform.Foundation.NSDateFormatter
+import platform.Foundation.NSLocale
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -94,6 +100,13 @@ class WallabyGraph(
     val backend = LibraryListenBackend(library, scope) { mutablePreferences.value ?: loadPreferences() }
     val listen = ListenSession(scope, narrator, backend) { (NSProcessInfo.processInfo.systemUptime * 1000).toLong() }
 
+    private val widget = MutableStateFlow<ListenWidget?>(null)
+    /** Keeps the Continue listening widget up to date; the app hands each change to its widget extension. */
+    val widgetFeed = ListenWidgetFeed(scope, listen, store, ::localDate) { widget.value = it }
+
+    /** Delivers what the Continue listening widget should show, each time it changes. */
+    fun watchWidget(onEach: (ListenWidget) -> Unit): Watching = watch(widget.filterNotNull(), onEach)
+
     /** A library list for one screen, cleared with the graph. */
     fun libraryModel(): LibraryModel = LibraryModel(scope) { view, query, page, tag, site -> library.entries(view, query, page, tag, site) }
 
@@ -131,3 +144,10 @@ class WallabyGraph(
         scope.cancel()
     }
 }
+
+/** The reader's local date, `YYYY-MM-DD`, as the briefing's date is written. */
+private fun localDate(): String = NSDateFormatter().apply {
+    calendar = NSCalendar(calendarIdentifier = platform.Foundation.NSCalendarIdentifierGregorian)!!
+    locale = NSLocale(localeIdentifier = "en_US_POSIX")
+    dateFormat = "yyyy-MM-dd"
+}.stringFromDate(NSDate())

@@ -1,5 +1,6 @@
 package com.vibewatch.wallaby.e2e
 
+import android.content.ComponentName
 import android.content.Context
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -24,6 +25,15 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.vibewatch.wallaby.MainActivity
 import com.vibewatch.wallaby.app.wallaby
+import com.vibewatch.wallaby.core.api.LibraryView
+import com.vibewatch.wallaby.core.speech.NarrationStatus
+import com.vibewatch.wallaby.playback.PlaybackService
+import com.vibewatch.wallaby.widget.ListenWidgetUpdates
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.After
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -82,11 +92,7 @@ class LiveServerTest {
      * library filtered by it, and today's review answered.
      */
     @Test fun highlightsTagsFiltersAndReviews() {
-        compose.onNodeWithText("API token").performClick()
-        compose.onNodeWithTag("token").performTextInput(arguments.getString("wallabyToken")!!)
-        compose.onNodeWithTag("token").performImeAction()
-        waitFor(hasTestTag("intro-skip"))
-        compose.onNodeWithTag("intro-skip").performClick()
+        connectWithToken()
 
         // Today's review shows the seeded month-old highlight; it opens its article, then "Remembered" answers it.
         waitFor(hasText("four centimetres", substring = true))
@@ -135,6 +141,49 @@ class LiveServerTest {
         waitFor(hasContentDescription("Filtered by #tides"))
         compose.waitUntil(15_000) { compose.onAllNodesWithText("Why bees dance").fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithText("How tides work").assertExists()
+    }
+
+    /** The Continue listening widget's button starts the queue through the playback service, and pauses it. */
+    @Test fun widgetPlaysAndPausesTheQueue() {
+        connectWithToken()
+        waitFor(hasText("Why bees dance"))
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val graph = context.wallaby.graph!!
+        runBlocking {
+            val entry = graph.library.entries(LibraryView.Unread).items.first { it.title == "Why bees dance" }
+            graph.library.enqueue(entry)
+        }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { graph.widgetFeed.refresh() }
+        compose.waitUntil(10_000) { ListenWidgetUpdates.widget.value.canPlay }
+        val upNext = ListenWidgetUpdates.widget.value.title
+
+        runBlocking { ListenWidgetUpdates.toggle(context) }
+        compose.waitUntil(90_000) { graph.listen.state.narration.status == NarrationStatus.Playing }
+        assertEquals(upNext, graph.listen.state.track?.title)
+        compose.waitUntil(10_000) { ListenWidgetUpdates.widget.value.playing }
+
+        // The media session behind the notification and lock screen plays the same.
+        val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
+        val controller = MediaController.Builder(context, token).buildAsync().get(20, TimeUnit.SECONDS)
+        try {
+            var session: Pair<Boolean, String?>? = null
+            InstrumentationRegistry.getInstrumentation().runOnMainSync { session = controller.playWhenReady to controller.mediaMetadata.title?.toString() }
+            assertEquals(true to upNext, session)
+        } finally {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync { controller.release() }
+        }
+
+        runBlocking { ListenWidgetUpdates.toggle(context) }
+        compose.waitUntil(10_000) { graph.listen.state.narration.status == NarrationStatus.Paused && !ListenWidgetUpdates.widget.value.playing }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { graph.listen.stop() }
+    }
+
+    private fun connectWithToken() {
+        compose.onNodeWithText("API token").performClick()
+        compose.onNodeWithTag("token").performTextInput(arguments.getString("wallabyToken")!!)
+        compose.onNodeWithTag("token").performImeAction()
+        waitFor(hasTestTag("intro-skip"))
+        compose.onNodeWithTag("intro-skip").performClick()
     }
 
     private fun waitFor(matcher: SemanticsMatcher, timeout: Long = 30_000) {

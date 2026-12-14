@@ -167,7 +167,11 @@ fun LibraryScreen(
     var filtering by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf(false) }
     var briefing by remember { mutableStateOf<Briefing?>(null) }
-    LaunchedEffect(graph) { briefing = runCatching { api.latestBriefing() }.getOrNull()?.takeIf { it.status == "ready" && it.artifactId != null } }
+    LaunchedEffect(graph) {
+        val latest = runCatching { library.latestBriefing() }.getOrNull()
+        graph.widgetFeed.refresh()
+        briefing = latest?.takeIf { it.status == "ready" && it.artifactId != null }
+    }
     val state by model.state.collectAsState()
     var review by remember { mutableStateOf<List<ReviewItem>>(emptyList()) }
     LaunchedEffect(graph, state.offline) { review = runCatching { library.review() }.getOrNull()?.items.orEmpty() }

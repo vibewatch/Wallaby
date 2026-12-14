@@ -109,6 +109,23 @@ highlighted.
 The **Listen queue** is shared with the web: play it all, reorder it, or
 remove articles.
 
+### The Continue listening widget
+
+![The Continue listening widget on Android](../images/android/widget.png)
+
+Add **Continue listening** from your home screen's widget list (on iOS, small
+or medium). It shows what plays next: the article you were listening to and how
+much of it you have heard, or the first one in your queue once that is done.
+Its button plays and pauses without opening the app, and the lock screen and
+headphone controls carry on as usual. It also says how many more are in your
+queue and how today's briefing is doing (being made, ready and how long, or
+why there is none).
+
+The widget shows only what the app keeps on the phone and sends nothing
+itself; it catches up when you listen, leave the app, or the app checks for
+the briefing in the background. Until the app is connected it says **Open
+Wallaby to connect**.
+
 ## Studio
 
 | Summary | Audio overview | Parallel translation |

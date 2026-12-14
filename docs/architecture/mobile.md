@@ -103,6 +103,21 @@ Android uses the core's JVM build. iOS links it as the static framework
   in the browser.
 - ONNX Runtime's telemetry is removed on both platforms.
 
+## The Continue listening widget
+
+The shared core's `ListenWidgets` turns the session, the last track heard
+(`OfflineStore.lastListen`, written by `ListenWidgetFeed` as listening
+moves), the kept queue, and the latest briefing (`Library.latestBriefing`) into
+one `ListenWidget`; `ListenWidgetFeed.toggle` is the widget's button. Neither
+widget makes a request.
+
+| | Android | iOS |
+| --- | --- | --- |
+| Widget | Jetpack Glance, `ContinueListeningWidget`, in the app's process | WidgetKit extension `WallabyWidget`, which links neither the shared core nor ONNX Runtime |
+| Data | Read from the graph; `updateAll` when the feed changes | The app writes the widget as JSON into the App Group `group.com.vibewatch.wallaby` and reloads the timeline |
+| Button | An `ActionCallback` through `PlaybackService`, like the app's controls | `ToggleListeningIntent`, an `AudioPlaybackIntent` the app performs |
+| Refresh | Listening, leaving the app, and the hourly briefing and prefetch work | Listening, leaving the app, and background refresh |
+
 ## The iOS share extension
 
 The share extension saves links and PDFs up to 25 MB with plain `URLSession`,

@@ -168,7 +168,9 @@ struct LibraryScreen: View {
             let created = graph.libraryModel()
             model = created
             watching = graph.watchLibrary(model: created) { state = $0 }
-            briefing = try? await graph.api.latestBriefing().flatMap { $0.status == "ready" && $0.artifactId != nil ? $0 : nil }
+            let latest = try? await graph.library.latestBriefing()
+            graph.widgetFeed.refresh()
+            briefing = latest.flatMap { $0.status == "ready" && $0.artifactId != nil ? $0 : nil }
         }
         .task(id: state?.offline) { review = (try? await graph.library.review().items) ?? review }
         .onDisappear { }

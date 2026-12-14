@@ -20,6 +20,9 @@ import com.vibewatch.wallaby.data.ListenSettings
 import com.vibewatch.wallaby.data.OfflineSettings
 import com.vibewatch.wallaby.speech.AudioTrackPlayer
 import com.vibewatch.wallaby.speech.VoiceModel
+import com.vibewatch.wallaby.core.widget.ListenWidgetFeed
+import com.vibewatch.wallaby.widget.ListenWidgetUpdates
+import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -76,6 +79,8 @@ class AppGraph(context: Context, val connection: Connection, onRejected: () -> U
     }
     val backend = LibraryListenBackend(library, scope) { mutablePreferences.value ?: loadPreferences() }
     val listen = ListenSession(scope, narrator, backend) { SystemClock.elapsedRealtime() }
+    /** Keeps the Continue listening widget up to date. */
+    val widgetFeed = ListenWidgetFeed(scope, listen, store, { LocalDate.now().toString() }) { widget -> ListenWidgetUpdates.show(appContext, widget) }
 
     suspend fun loadPreferences(): Preferences? = runCatching { api.preferences() }.getOrNull()?.also { mutablePreferences.value = it }
 
