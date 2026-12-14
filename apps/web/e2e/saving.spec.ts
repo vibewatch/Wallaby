@@ -110,7 +110,7 @@ test("the share page pre-fills the form, and sign-in keeps what was shared", asy
     await expect(page).toHaveTitle(new RegExp(`Shared read ${unique}`));
 
     await page.goto(`/entries/new?url=${encodeURIComponent(address)}`);
-    await expect(page.getByRole("status")).toContainText("Already in your library");
+    await expect(page.getByRole("status").filter({ hasText: "Already in your library" })).toBeVisible();
     await expect(page.getByRole("status").getByRole("link")).toHaveAttribute("href", `/entries/${entryId}`);
   } finally {
     await page.request.delete(`/api/entries/${entryId}`);
