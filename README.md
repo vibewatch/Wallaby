@@ -13,6 +13,9 @@ Coming from wallabag, Pocket, Instapaper, Omnivore, Pinboard, or browser bookmar
 - Tags with autocomplete, a searchable tag index, bulk actions with undo, and automatic tagging rules
 - Light, dark, and system themes applied before first paint; a keyboard layer; an installable app with an offline shell that never caches saved articles
 - Private Atom and RSS feeds, personal API tokens, and a small [JSON API](docs/API.md)
+- Upload PDFs (drag one onto the save form): headings and paragraphs are rebuilt from the text, running headers and page numbers dropped, two-column papers read column by column, and the original file kept for download
+- Subscribe to RSS and Atom feeds, found from a site's address, with OPML import and export; new articles arrive in the library within the hour
+- Read newsletters from a dedicated IMAP mailbox, without their tracking pixels and unsubscribe footers
 - Imports run as durable background jobs; exports in JSON, CSV, XML, Markdown, text, EPUB 3, and multilingual PDF follow the current view and filters
 - Optional local copies of article images with byte, pixel, and count quotas
 - Listen to any article with read-along highlighting, using the browser's voices
@@ -23,7 +26,7 @@ Coming from wallabag, Pocket, Instapaper, Omnivore, Pinboard, or browser bookmar
 - Accounts are created by an administrator; there is no public sign-up. A new instance is claimed with a one-time code that only its server log shows
 - Authenticator-app or email two-factor authentication, single-use recovery codes, and revocable 15-day trusted devices
 - Email password reset by single-use 30-minute link; a reset signs out every device and revokes API tokens, because recovery assumes the account may have been compromised. A password change made with the current password keeps connected apps working
-- Every outbound fetch is limited to public addresses, checked again on the connection itself so a DNS answer that changes between lookups cannot reach internal services
+- Every outbound fetch, feed checks included, is limited to public addresses, checked again on the connection itself so a DNS answer that changes between lookups cannot reach internal services
 - Saved HTML is sanitized before it is stored, including content supplied by imports and the browser companion
 - The API takes JSON only and refuses cookie-authenticated writes from other sites; tokens, reset links, and recovery codes are stored only as hashes; publication logins are encrypted with AES-256-GCM
 
