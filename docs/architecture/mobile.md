@@ -75,6 +75,12 @@ Android uses the core's JVM build. iOS links it as the static framework
   the instance's id; one made and removed offline is never sent. If the
   instance refuses it (`quote_not_found`, because the article's text changed),
   it is dropped and the reader is told, with its words to copy.
+- A link saved with no connection (`Library.save` returns null) is queued as a
+  `Save` change, with its tags; the same link saved again before it is sent
+  folds into one with the tags of both. The library lists waiting links
+  (`LibraryState.waiting`), and loading the first page of a list sends queued
+  changes first, so a sent link shows up in it. Android also schedules
+  `SyncWork`, a one-time job that runs once a network is connected.
 - The day's highlight review is kept as last seen. An answer given offline
   leaves the list at once and is queued like any change; one the instance
   refuses (the highlight was deleted) is dropped.
@@ -169,7 +175,11 @@ widget makes a request.
 
 The share extension saves links and PDFs up to 25 MB with plain `URLSession`,
 so it doesn't load the Kotlin runtime. It reads the connection from the shared
-Keychain group.
+Keychain group. When there is no connection (a `URLError` such as
+`notConnectedToInternet`), it keeps the link and its tags in the App Group
+(`SavedOffline`). The app hands them to `Library.save` when it becomes active
+or refreshes in the background, and from then on they wait with its other
+offline changes.
 
 ## Platform specifics
 

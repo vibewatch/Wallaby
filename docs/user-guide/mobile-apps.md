@@ -203,6 +203,16 @@ switcher show no picture of what you were reading. Your phone needs a screen
 lock. The widget, the lock screen player and the Live Activity still show the
 title of what is playing.
 
+### Saving with no connection
+
+A link you save with no connection (from the share sheet, a copied link,
+**Save a link** or the Save link shortcut) is kept on your phone: the card says
+**Saved on this phone**, and the library lists links waiting to be sent above
+your articles. They go to your library, with any tags you picked, as soon as
+the phone is back online. On Android that happens in the background. On
+iPhone it happens the next time Wallaby opens or refreshes in the background.
+A link saved twice before it is sent is saved once.
+
 ### Book passages
 
 To keep a passage from a paper book, choose **Add a book passage** from the

@@ -50,6 +50,7 @@ enum BackgroundRefresh {
     static func refresh() async {
         let app = AppModel.shared
         guard let graph = app.graph else { return }
+        await app.handOverSavedOffline()
         _ = try? await graph.library.sync()
         if let preferences = try? await graph.loadPreferences() {
             app.settings.briefingTime = preferences.briefing.enabled ? preferences.briefing.time : nil

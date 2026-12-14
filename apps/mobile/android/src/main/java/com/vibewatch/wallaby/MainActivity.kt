@@ -41,6 +41,7 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import com.vibewatch.wallaby.app.AppLocks
 import com.vibewatch.wallaby.ui.ConnectScreen
+import com.vibewatch.wallaby.work.SyncWork
 import com.vibewatch.wallaby.ui.LockedScreen
 import com.vibewatch.wallaby.ui.CopiedLinkOffer
 import com.vibewatch.wallaby.ui.CopiedLinks
@@ -309,8 +310,11 @@ class MainActivity : FragmentActivity() {
                     onSave = {
                         copiedLink.value = null
                         lifecycleScope.launch {
-                            val said = runCatching { graph.api.save(link) }.fold(
-                                onSuccess = { model.refresh(); "Saved “${it.entry.displayTitle}”" },
+                            val said = runCatching { graph.library.save(link) }.fold(
+                                onSuccess = { saved ->
+                                    model.refresh()
+                                    if (saved == null) { SyncWork.whenOnline(this@MainActivity); "Saved on this phone: it goes to your library when you’re back online." } else "Saved “${saved.entry.displayTitle}”"
+                                },
                                 onFailure = { it.message ?: "The link could not be saved." },
                             )
                             Toast.makeText(this@MainActivity, said, Toast.LENGTH_SHORT).show()

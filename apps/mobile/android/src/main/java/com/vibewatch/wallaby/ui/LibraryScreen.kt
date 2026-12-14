@@ -63,6 +63,7 @@ import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material.icons.rounded.Link
@@ -138,6 +139,7 @@ import com.vibewatch.wallaby.core.library.LibraryModel
 import com.vibewatch.wallaby.core.library.LibraryState
 import com.vibewatch.wallaby.core.api.readingTimeLabel
 import com.vibewatch.wallaby.core.api.sharedLink
+import com.vibewatch.wallaby.work.SyncWork
 import kotlinx.coroutines.launch
 import java.net.URI
 
@@ -316,6 +318,9 @@ fun LibraryScreen(
                     if (state.offline) {
                         item(key = "offline") { OfflineBanner() }
                     }
+                    if (state.waiting.isNotEmpty()) {
+                        item(key = "waiting") { WaitingLinks(state.waiting) }
+                    }
                     state.site?.let { site ->
                         item(key = "site") {
                             InputChip(
@@ -450,9 +455,13 @@ fun LibraryScreen(
             adding = false
             scope.launch {
                 val message = try {
-                    val result = graph.api.save(link, tags)
+                    val result = graph.library.save(link, tags)
                     model.refresh()
-                    if (result.created) "Saved “${result.entry.title.take(48)}”" else "Already in your library"
+                    when {
+                        result == null -> { SyncWork.whenOnline(context); "Saved on this phone: it goes to your library when you’re back online." }
+                        result.created -> "Saved “${result.entry.title.take(48)}”"
+                        else -> "Already in your library"
+                    }
                 } catch (error: Exception) {
                     error.message ?: "The link could not be saved."
                 }
@@ -631,6 +640,23 @@ private fun clipboardText(context: Context): String? {
     val clip = clipboard.primaryClip ?: return null
     if (clip.itemCount == 0) return null
     return clip.getItemAt(0).coerceToText(context)?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+}
+
+@Composable
+private fun WaitingLinks(links: List<String>) {
+    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth().testTag("waiting-links")) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Icon(Icons.Rounded.CloudUpload, null)
+                Text(
+                    if (links.size == 1) "1 link saved on this phone, sent when you’re back online" else "${links.size} links saved on this phone, sent when you’re back online",
+                    style = MaterialTheme.typography.titleSmall,
+                )
+            }
+            links.take(3).forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            if (links.size > 3) Text("and ${links.size - 3} more", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
 }
 
 @Composable

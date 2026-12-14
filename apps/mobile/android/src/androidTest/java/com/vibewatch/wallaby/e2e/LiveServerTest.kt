@@ -268,6 +268,39 @@ class LiveServerTest {
         }
     }
 
+    /** A link shared with no connection waits on the phone, then reaches the library once back online. */
+    @Test fun keepsALinkSharedOfflineAndSendsItLater() {
+        connectWithToken()
+        waitFor(hasText("Why bees dance"))
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val device = UiDevice.getInstance(instrumentation)
+        val graph = context.wallaby.graph!!
+        val url = "https://unreachable.example/on-the-train"
+        device.executeShellCommand("cmd connectivity airplane-mode enable")
+        try {
+            compose.waitUntil(30_000) { runBlocking { runCatching { graph.api.entries(LibraryView.Unread) }.isFailure } }
+            val share = ActivityScenario.launch<ShareActivity>(Intent(Intent.ACTION_SEND).setType("text/plain").setClass(context, ShareActivity::class.java).putExtra(Intent.EXTRA_TEXT, "Read later $url"))
+            try {
+                // Kept on the phone, the card says so and closes itself; the link waits to be sent.
+                val deadline = System.currentTimeMillis() + 30_000
+                while (share.state != Lifecycle.State.DESTROYED && System.currentTimeMillis() < deadline) {
+                    compose.mainClock.advanceTimeByFrame()
+                    Thread.sleep(50)
+                }
+                assertEquals(Lifecycle.State.DESTROYED, share.state)
+            } finally {
+                share.close()
+            }
+            assertEquals(listOf(url), graph.library.waitingLinks())
+        } finally {
+            device.executeShellCommand("cmd connectivity airplane-mode disable")
+        }
+        // Back online, it is sent (by the background job, or here by the next sync) and listed.
+        compose.waitUntil(60_000) { runBlocking { runCatching { graph.library.sync(); graph.api.savedEntry(url) != null }.getOrDefault(false) } }
+        assertTrue(graph.library.waitingLinks().isEmpty())
+    }
+
     /** A page photographed from a paper book: its text read on the phone, added to the book as a highlight. */
     @Test fun addsAPassageFromAPhotographedPage() {
         connectWithToken()

@@ -13,6 +13,7 @@ import com.vibewatch.wallaby.core.api.Fetched
 import com.vibewatch.wallaby.core.api.LibraryTag
 import com.vibewatch.wallaby.core.api.LibraryView
 import com.vibewatch.wallaby.core.api.QueueItem
+import com.vibewatch.wallaby.core.api.SaveResult
 import com.vibewatch.wallaby.core.api.WallabyApi
 import com.vibewatch.wallaby.core.api.WallabyException
 import com.vibewatch.wallaby.core.api.sharedLink
@@ -52,6 +53,8 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
      */
     @Throws(Exception::class)
     suspend fun entries(view: LibraryView, query: String = "", page: Int = 1, tag: LibraryTag? = null, site: String? = null): EntryPage = try {
+        // Changes and links kept while offline go first, so the list includes them.
+        if (page == 1 && store.changes().isNotEmpty()) sync()
         api.entries(view, query, page, tag = tag?.let { it.slug.ifEmpty { it.label } }, site = site).also { fresh ->
             if (page == 1 && query.isBlank()) store.putPage(pageKey(view, tag, site), fresh.items)
         }
@@ -431,6 +434,19 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
         return overviewPlans(speech)
     }
 
+    // Saving
+
+    /**
+     * Saves [url] with [tags]. With no connection the link is kept on the phone and sent with the
+     * next sync, and this returns null: the reader is told it is saved on the phone.
+     */
+    @Throws(Exception::class)
+    suspend fun save(url: String, tags: List<String> = emptyList()): SaveResult? =
+        offlineOr(Change.Save(url, tags), offline = { null }) { api.save(url, tags) }
+
+    /** Links saved with no connection, oldest first, until they reach the instance. */
+    fun waitingLinks(): List<String> = store.changes().filterIsInstance<Change.Save>().map { it.url }
+
     // Sync
 
     /** Replays changes made offline. Stops at the first that cannot reach the instance; drops ones it refuses. */
@@ -492,6 +508,7 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
                 is Change.Update -> change.entryId
                 is Change.Progress -> change.entryId
                 is Change.Review -> "review:" + change.annotationId
+                is Change.Save -> "save:" + change.url
                 else -> null
             }
             if (subject == null) return run.ifEmpty { listOf(change) }
@@ -659,6 +676,7 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
             is Change.EditAnnotation -> api.updateAnnotation(change.annotationId, change.text)
             is Change.DeleteAnnotation -> api.deleteAnnotation(change.annotationId)
             is Change.Review -> api.answerReview(change.annotationId, ReviewResult.entries.firstOrNull { it.wire == change.result } ?: ReviewResult.Again)
+            is Change.Save -> api.save(change.url, change.tags)
         }
         return null
     }

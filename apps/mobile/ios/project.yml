@@ -123,6 +123,7 @@ targets:
       path: Share/Share.entitlements
       properties:
         keychain-access-groups: [$(AppIdentifierPrefix)com.vibewatch.wallaby.shared]
+        com.apple.security.application-groups: [group.com.vibewatch.wallaby]
 
   # The Continue listening widget. It reads what the app writes into the App Group and links
   # neither the shared core nor ONNX Runtime; its button is an intent the app performs.

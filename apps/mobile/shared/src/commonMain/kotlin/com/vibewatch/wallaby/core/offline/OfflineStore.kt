@@ -57,6 +57,10 @@ sealed class Change {
     @Serializable @SerialName("deleteAnnotation")
     data class DeleteAnnotation(val annotationId: String, val entryId: String) : Change()
 
+    /** A link saved with no connection, with the tags chosen for it; sent like any other save. */
+    @Serializable @SerialName("save")
+    data class Save(val url: String, val tags: List<String> = emptyList()) : Change()
+
     /** An answer in the day's highlight review: `remembered` or `again`. */
     @Serializable @SerialName("review")
     data class Review(val annotationId: String, val result: String) : Change()
@@ -244,6 +248,12 @@ class OfflineStore(
                     else -> false
                 }
             }
+            // The same link saved twice before it was sent: once, with the tags of both.
+            is Change.Save -> pending.indexOfFirst { it is Change.Save && it.url == change.url }.takeIf { it >= 0 }?.let { at ->
+                val earlier = pending[at] as Change.Save
+                pending[at] = earlier.copy(tags = (earlier.tags + change.tags).distinctBy { it.lowercase() })
+                true
+            } ?: false
             is Change.DeleteAnnotation -> {
                 val neverSent = pending.any { it is Change.AddAnnotation && it.localId == change.annotationId }
                 pending.removeAll { it.highlightId == change.annotationId && it !is Change.DeleteAnnotation }

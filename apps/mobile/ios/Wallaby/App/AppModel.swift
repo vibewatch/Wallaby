@@ -161,10 +161,23 @@ final class AppModel {
     func becameActive() {
         guard let graph else { return }
         Task {
+            await handOverSavedOffline()
             _ = try? await graph.library.sync()
             try? await graph.listen.refreshQueue()
         }
         lookForCopiedLink()
+    }
+
+    /// Links the share extension kept for want of a connection go to the shared library, which sends
+    /// them now, or keeps them with its other offline changes until it can.
+    @MainActor
+    func handOverSavedOffline() async {
+        guard let graph else { return }
+        for link in SavedOffline.take() {
+            do { _ = try await graph.library.save(url: link.url, tags: link.tags) } catch where SavedOffline.isOffline(error) {
+                SavedOffline.add(url: link.url, tags: link.tags)
+            } catch {}
+        }
     }
 
     /// Something new was copied that looks like a link: offer to save it. Only the pattern is checked,
@@ -186,7 +199,7 @@ final class AppModel {
         copiedLinkOffered = false
         guard let graph, let url = urls.first(where: { $0.scheme == "https" || $0.scheme == "http" }) else { return "There's no link to save." }
         do {
-            let saved = try await graph.api.save(url: url.absoluteString, tags: [])
+            guard let saved = try await graph.library.save(url: url.absoluteString, tags: []) else { return "Saved on this phone: it goes to your library when you're back online." }
             return saved.created ? "Saved “\(saved.entry.displayTitle)”." : "Already in your library."
         } catch {
             return error.message

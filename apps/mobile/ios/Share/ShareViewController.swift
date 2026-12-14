@@ -27,6 +27,8 @@ final class ShareModel {
     enum Outcome: Equatable {
         case saving(String?)
         case saved(id: String, title: String, existing: Bool, tags: [String])
+        /// No connection: the link waits on the phone, and the app sends it when back online.
+        case kept(String)
         case problem(String, String)
     }
 
@@ -64,6 +66,13 @@ final class ShareModel {
             } else {
                 outcome = .problem("No link to save", "There is no web address in what was shared.")
             }
+        } catch where SavedOffline.isOffline(error) && link != nil {
+            SavedOffline.add(url: link!)
+            outcome = .kept(link!)
+            Task {
+                try? await Task.sleep(for: .seconds(6))
+                if case .kept = outcome, !held { close?() }
+            }
         } catch {
             outcome = .problem("Couldn’t save", error.localizedDescription)
         }
@@ -79,7 +88,12 @@ final class ShareModel {
 
     /// Up to six of the reader's tags not on the article or picked yet, matching what is typed.
     var suggestions: [String] {
-        guard case let .saved(_, _, _, existing) = outcome else { return [] }
+        let existing: [String]
+        switch outcome {
+        case let .saved(_, _, _, tags): existing = tags
+        case .kept: existing = []
+        default: return []
+        }
         let taken = Set((existing + chosen).map { $0.lowercased() })
         let needle = typed.trimmingCharacters(in: .whitespaces).lowercased()
         return Array(allTags.filter { !taken.contains($0.lowercased()) && (needle.isEmpty || $0.lowercased().contains(needle)) }.prefix(6))
@@ -120,6 +134,12 @@ final class ShareModel {
 
     /// Saves the picked tags, added to any the article has, then closes.
     func finish() {
+        // Kept offline: the tags wait with the link.
+        if case let .kept(url) = outcome {
+            if !chosen.isEmpty { SavedOffline.add(url: url, tags: chosen) }
+            close?()
+            return
+        }
         guard case let .saved(id, _, _, existing) = outcome, !chosen.isEmpty, let client else { close?(); return }
         savingTags = true
         Task {
@@ -195,6 +215,11 @@ struct ShareView: View {
                                 .disabled(model.following)
                         }
                     }
+                case .kept:
+                    Label("Saved on this phone", systemImage: "icloud.slash").foregroundStyle(.secondary)
+                    Text("It goes to your library when you open Wallaby with a connection.").foregroundStyle(.secondary)
+                    TagPickerView(chosen: model.chosen, suggestions: model.suggestions, typed: $model.typed, onAdd: model.add, onRemove: model.remove)
+                        .onChange(of: model.typed) { _, _ in model.held = true }
                 case let .problem(title, message):
                     Label(title, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
                     Text(message).foregroundStyle(.secondary)

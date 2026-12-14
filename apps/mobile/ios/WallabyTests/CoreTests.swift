@@ -12,6 +12,18 @@ final class CoreTests: XCTestCase {
     }
 
     /// The widget reads what the app writes: the shared core's JSON, decoded by the widget's own type.
+    func testLinksSharedOfflineWaitInTheAppGroupWithTheirTags() {
+        _ = SavedOffline.take()
+        SavedOffline.add(url: "https://example.com/a", tags: ["bees"])
+        SavedOffline.add(url: "https://example.com/b")
+        SavedOffline.add(url: "https://example.com/a", tags: ["Bees", "later"])
+        XCTAssertEqual(SavedOffline.all(), [.init(url: "https://example.com/a", tags: ["bees", "later"]), .init(url: "https://example.com/b", tags: [])])
+        XCTAssertEqual(SavedOffline.take().count, 2)
+        XCTAssertTrue(SavedOffline.all().isEmpty, "taken links leave the App Group")
+        XCTAssertTrue(SavedOffline.isOffline(URLError(.notConnectedToInternet)))
+        XCTAssertFalse(SavedOffline.isOffline(URLError(.badServerResponse)))
+    }
+
     func testWidgetSnapshotCrossesTheAppGroup() throws {
         let widget = ListenWidget(connected: true, title: "How tides work", detail: "example.com · 25% heard", progress: 0.25, playing: true, canPlay: true, queue: "2 more in your queue", briefing: nil)
         let decoded = try JSONDecoder().decode(ListenWidgetSnapshot.self, from: Data(widget.toJson().utf8))

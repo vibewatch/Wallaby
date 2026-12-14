@@ -108,7 +108,7 @@ class WallabyGraph(
     fun watchWidget(onEach: (ListenWidget) -> Unit): Watching = watch(widget.filterNotNull(), onEach)
 
     /** A library list for one screen, cleared with the graph. */
-    fun libraryModel(): LibraryModel = LibraryModel(scope, kept = library::keptPage) { view, query, page, tag, site -> library.entries(view, query, page, tag, site) }
+    fun libraryModel(): LibraryModel = LibraryModel(scope, kept = library::keptPage, waiting = library::waitingLinks) { view, query, page, tag, site -> library.entries(view, query, page, tag, site) }
 
     @Throws(Exception::class)
     suspend fun loadPreferences(): Preferences? = runCatching { api.preferences() }.getOrNull()?.also { mutablePreferences.value = it }

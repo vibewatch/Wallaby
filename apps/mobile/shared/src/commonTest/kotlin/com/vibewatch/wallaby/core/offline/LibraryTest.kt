@@ -106,6 +106,13 @@ class LibraryTest {
                     }.take(query["perPage"]?.toInt() ?: 30)
                     HttpResponse(200, """{"items":[${list.joinToString(",") { entryJson(it, false) }}],"page":1,"perPage":30,"total":${list.size}}""")
                 }
+                // Saving https://example.com/<id> makes article <id>, or finds it.
+                method == "POST" && path == "entries" -> {
+                    val id = payload.getValue("url").jsonPrimitive.content.substringAfterLast("/")
+                    val existing = articles[id]
+                    val article = existing ?: Article(id, tags = payload["tags"]?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty()).also { articles[id] = it }
+                    HttpResponse(if (existing == null) 201 else 200, entryJson(article, false))
+                }
                 parts[0] == "entries" && parts.size == 2 -> {
                     val article = articles[parts[1]] ?: return@HttpTransport HttpResponse(404, """{"error":{"code":"not_found","message":"Entry not found"}}""")
                     when (method) {
@@ -413,6 +420,27 @@ class LibraryTest {
         assertTrue(server.articles.getValue("e2").let { it.starred && !it.archived && it.progress == 0.5 })
         assertFalse("e3" in server.articles)
         assertTrue(server.articles.values.filter { it.id != "e2" }.all { it.archived })
+    }
+
+    @Test fun keepsLinksSavedOfflineAndSendsThemWhenTheLibraryLoads() = runTest {
+        val server = Server()
+        val library = Library(server.api, store())
+        server.online = false
+        assertNull(library.save("https://example.com/new1", listOf("bees")))
+        assertNull(library.save("https://example.com/e2"))
+        // Saved again with another tag before it was sent: still one save, with both tags.
+        assertNull(library.save("https://example.com/new1", listOf("Bees", "later")))
+        assertEquals(listOf("https://example.com/new1", "https://example.com/e2"), library.waitingLinks())
+        assertEquals(listOf(Change.Save("https://example.com/new1", listOf("bees", "later")), Change.Save("https://example.com/e2")), library.store.changes())
+
+        // Back online: loading the library sends them first, so the new article is listed.
+        server.online = true
+        val listed = library.entries(LibraryView.Unread).items.map { it.id }
+        assertTrue("new1" in listed)
+        assertEquals(listOf("bees", "later"), server.articles.getValue("new1").tags)
+        assertTrue(library.waitingLinks().isEmpty())
+        // Online, a save goes straight through.
+        assertEquals(true, library.save("https://example.com/new2")?.created)
     }
 
     @Test fun keepsWhatCouldNotBeSentWhenTheConnectionDropsHalfway() = runTest {

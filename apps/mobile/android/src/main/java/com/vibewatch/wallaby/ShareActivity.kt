@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.RssFeed
@@ -72,6 +73,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import com.vibewatch.wallaby.core.api.LibraryTag
 import com.vibewatch.wallaby.core.library.Tags
 import com.vibewatch.wallaby.ui.TagPicker
+import com.vibewatch.wallaby.work.SyncWork
 
 /** The launcher shortcut that saves the link on the clipboard. */
 const val ACTION_SAVE_COPIED = "com.vibewatch.wallaby.action.SAVE_COPIED"
@@ -94,6 +96,8 @@ class ShareActivity : ComponentActivity() {
     private sealed interface Outcome {
         data object Saving : Outcome
         data class Saved(val entry: Entry, val existing: Boolean) : Outcome
+        /** No connection: the link waits on the phone and goes to the library when back online. */
+        data class Kept(val url: String) : Outcome
         data class Problem(val title: String, val message: String, val connect: Boolean = false) : Outcome
     }
 
@@ -156,14 +160,14 @@ class ShareActivity : ComponentActivity() {
                             onFailure = { Outcome.Problem("Couldn’t save", it.message ?: "The PDF could not be saved.") },
                         )
                         link == null -> Outcome.Problem("No link to save", if (copied) "There is no web address on the clipboard." else "There is no web address in what was shared.")
-                        else -> runCatching { graph.api.save(link) }.fold(
-                            onSuccess = { Outcome.Saved(it.entry, existing = !it.created) },
+                        else -> runCatching { graph.library.save(link) }.fold(
+                            onSuccess = { saved -> if (saved == null) Outcome.Kept(link).also { SyncWork.whenOnline(this@ShareActivity) } else Outcome.Saved(saved.entry, existing = !saved.created) },
                             onFailure = { Outcome.Problem("Couldn’t save", it.message ?: "The link could not be saved.") },
                         )
                     }
                     // Dismiss on its own after a moment, unless the reader has touched the card. Timed
                     // by the activity, not the composition, so it is six seconds of wall time.
-                    if (outcome is Outcome.Saved) lifecycleScope.launch { delay(6_000); if (!held) finish() }
+                    if (outcome is Outcome.Saved || outcome is Outcome.Kept) lifecycleScope.launch { delay(6_000); if (!held) finish() }
                 }
                 // A tap outside the card dismisses it, once the save is no longer in flight.
                 Box(
@@ -185,8 +189,12 @@ class ShareActivity : ComponentActivity() {
                                 when (current) {
                                     Outcome.Saving -> Status(null, "Saving to your library…", if (pdf != null) "PDF document" else link?.let { runCatching { java.net.URI(it).host }.getOrNull() })
                                     is Outcome.Saved -> Saved(current.entry, current.existing, connection?.baseUrl.orEmpty())
+                                    is Outcome.Kept -> Status(Icons.Rounded.CloudOff, "Saved on this phone", "It goes to your library when you’re back online.")
                                     is Outcome.Problem -> Status(if (current.connect) Icons.Rounded.LinkOff else Icons.Rounded.ErrorOutline, current.title, current.message, error = true)
                                 }
+                            }
+                            (outcome as? Outcome.Kept)?.let {
+                                TagPicker(chosen, allTags, onChange = { chosen = it; held = true }, suggestionLimit = 6, modifier = Modifier.onFocusChanged { if (it.hasFocus) held = true })
                             }
                             (outcome as? Outcome.Saved)?.let { saved ->
                                 // Touching the tags keeps the card open.
@@ -213,6 +221,11 @@ class ShareActivity : ComponentActivity() {
                                         OutlinedButton(onClick = { finishWithTags(current.entry) }, enabled = !savingTags, modifier = Modifier.weight(1f)) { Text(if (chosen.isEmpty()) "Done" else "Save tags") }
                                         Button(onClick = { open(current.entry.id) }, modifier = Modifier.weight(1f)) { Text("Read now") }
                                     }
+                                    is Outcome.Kept -> OutlinedButton(
+                                        // The tags go with the link when it is sent.
+                                        onClick = { if (chosen.isEmpty() || graph == null) finish() else lifecycleScope.launch { runCatching { graph.library.save(current.url, chosen) }; finish() } },
+                                        modifier = Modifier.weight(1f),
+                                    ) { Text(if (chosen.isEmpty()) "Done" else "Save tags") }
                                     is Outcome.Problem -> {
                                         OutlinedButton(onClick = { finish() }, modifier = Modifier.weight(1f)) { Text("Close") }
                                         if (current.connect) Button(onClick = { open(null) }, modifier = Modifier.weight(1f)) { Text("Open Wallaby") }

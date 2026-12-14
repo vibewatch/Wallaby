@@ -86,7 +86,9 @@ struct SaveLinkIntent: AppIntent {
         guard let link = url ?? UIPasteboard.general.url ?? UIPasteboard.general.string.flatMap(URL.init(string:)), link.scheme == "https" || link.scheme == "http" else {
             return .result(dialog: "There's no link to save.")
         }
-        let saved = try await graph.api.save(url: link.absoluteString, tags: [])
+        guard let saved = try await graph.library.save(url: link.absoluteString, tags: []) else {
+            return .result(dialog: "Saved on this phone. It goes to your library when you're back online.")
+        }
         return .result(dialog: saved.created ? "Saved “\(saved.entry.displayTitle)”." : "“\(saved.entry.displayTitle)” is already in your library.")
     }
 }

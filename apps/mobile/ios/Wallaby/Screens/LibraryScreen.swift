@@ -28,6 +28,16 @@ struct LibraryScreen: View {
                     .foregroundStyle(.secondary)
                     .accessibilityAddTraits(.updatesFrequently)
             }
+            if let waiting = state?.waiting, !waiting.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label(waiting.count == 1 ? "1 link saved on this phone, sent when you're back online" : "\(waiting.count) links saved on this phone, sent when you're back online", systemImage: "icloud.and.arrow.up")
+                        .font(.callout.weight(.medium))
+                    ForEach(waiting.prefix(3), id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                    if waiting.count > 3 { Text("and \(waiting.count - 3) more").font(.caption).foregroundStyle(.secondary) }
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("waiting-links")
+            }
             if let briefing, state?.view == .unread, query.isEmpty {
                 BriefingCard(briefing: briefing) { app.playBriefing() }
                     .listRowSeparator(.hidden)
@@ -246,9 +256,9 @@ struct LibraryScreen: View {
         guard let url = WallabyCore.AddressesKt.sharedLink(text: link) else { notice = "That isn’t a web address."; return }
         Task {
             do {
-                _ = try await graph.api.save(url: url, tags: [])
+                let saved = try await graph.library.save(url: url, tags: [])
                 model?.refresh()
-                notice = "Saved"
+                notice = saved == nil ? "Saved on this phone: it goes to your library when you're back online." : "Saved"
             } catch {
                 notice = error.message
             }

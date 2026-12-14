@@ -27,15 +27,19 @@ data class LibraryState(
     val error: String? = null,
     /** Showing the articles kept on the phone, because the instance could not be reached. */
     val offline: Boolean = false,
+    /** Links saved with no connection that haven't reached the instance yet. */
+    val waiting: List<String> = emptyList(),
 )
 
 /**
  * The library list: a view or a search, of one tag or all, paged in as the reader scrolls. Shared by
  * the apps. A list with a [kept] first page shows it at once and refreshes it from the instance.
+ * [waiting] gives the links saved offline that are yet to be sent, listed above the articles.
  */
 class LibraryModel(
     private val scope: CoroutineScope,
     private val kept: (view: LibraryView, tag: LibraryTag?, site: String?) -> EntryPage? = { _, _, _ -> null },
+    private val waiting: () -> List<String> = { emptyList() },
     private val load: suspend (view: LibraryView, query: String, page: Int, tag: LibraryTag?, site: String?) -> EntryPage,
 ) {
     private val mutableState = MutableStateFlow(LibraryState())
@@ -131,12 +135,12 @@ class LibraryModel(
                 if (request != generation) return@launch
                 mutableState.update { state ->
                     val items = if (page == 1) result.items else state.items + result.items.filter { new -> state.items.none { it.id == new.id } }
-                    state.copy(items = items, page = result.page, perPage = result.perPage, total = result.total, hasMore = result.hasMore && !result.offline, loading = false, refreshing = false, offline = result.offline)
+                    state.copy(items = items, page = result.page, perPage = result.perPage, total = result.total, hasMore = result.hasMore && !result.offline, loading = false, refreshing = false, offline = result.offline, waiting = runCatching { waiting() }.getOrDefault(state.waiting))
                 }
             } catch (error: Exception) {
                 if (error is kotlinx.coroutines.CancellationException) throw error
                 if (request != generation) return@launch
-                mutableState.update { it.copy(loading = false, refreshing = false, error = error.message ?: "The library could not load.") }
+                mutableState.update { it.copy(loading = false, refreshing = false, error = error.message ?: "The library could not load.", waiting = runCatching { waiting() }.getOrDefault(it.waiting)) }
             }
         }
     }
