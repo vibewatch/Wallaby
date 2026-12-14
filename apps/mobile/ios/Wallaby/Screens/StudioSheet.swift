@@ -36,6 +36,55 @@ struct StudioSheet: View {
     }
 }
 
+/// Questions about the whole library, or the articles with [tag], answered with citations to the
+/// paragraphs they come from; [onCitation] opens the cited article there.
+struct LibraryAskSheet: View {
+    let graph: WallabyGraph
+    let tag: String?
+    let offline: Bool
+    let onCitation: (CitedSource) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var status: AiStatus?
+    @State private var question = ""
+    /// Bumped to start a new conversation once the old one is cleared.
+    @State private var conversation = 0
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 0) {
+                Text([tag.map { "Articles tagged #\($0)" } ?? "Everything you’ve saved", status.map { "\($0.credits.left) credits left" }].compactMap { $0 }.joined(separator: " · "))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal)
+                    .padding(.bottom, 8)
+                if offline {
+                    Text("Questions are answered by your Wallaby instance, which can’t be reached right now. Try again when you’re back online.")
+                        .padding(24)
+                    Spacer()
+                } else {
+                    AskTab(graph: graph, target: AskTarget.Library(tag: tag), status: status, draft: $question, onCitation: onCitation)
+                        .id(conversation)
+                }
+            }
+            .navigationTitle("Ask your library")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
+                if !offline {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button("Clear") {
+                            Task {
+                                if (try? await graph.api.clearThread(target: AskTarget.Library(tag: tag))) != nil { conversation += 1 }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .task { if !offline { status = try? await graph.api.aiStatus() } }
+    }
+}
+
 /// Explains a feature this reader's plan or instance does not offer; nil when it is available.
 struct PlanNotice: View {
     let feature: String

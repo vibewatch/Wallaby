@@ -10,6 +10,7 @@ import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Podcasts
 import androidx.compose.material.icons.rounded.QueuePlayNext
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material3.InputChipDefaults
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.LocalContentColor
@@ -151,6 +152,7 @@ fun LibraryScreen(
     model: LibraryModel,
     graph: AppGraph,
     onOpen: (Entry) -> Unit,
+    onOpenEntry: (String, Int?) -> Unit,
     onQueue: () -> Unit,
     onSettings: () -> Unit,
     onDisconnect: () -> Unit,
@@ -161,6 +163,7 @@ fun LibraryScreen(
     var menuFor by remember { mutableStateOf<Entry?>(null) }
     var tagging by remember { mutableStateOf<Entry?>(null) }
     var filtering by remember { mutableStateOf(false) }
+    var asking by remember { mutableStateOf(false) }
     var briefing by remember { mutableStateOf<Briefing?>(null) }
     LaunchedEffect(graph) { briefing = runCatching { api.latestBriefing() }.getOrNull()?.takeIf { it.status == "ready" && it.artifactId != null } }
     val state by model.state.collectAsState()
@@ -224,6 +227,7 @@ fun LibraryScreen(
                         },
                         navigationIcon = { Box(Modifier.padding(start = 12.dp, end = 4.dp)) { BrandMark(32.dp) } },
                         actions = {
+                            IconButton(onClick = { asking = true }) { Icon(Icons.Rounded.AutoAwesome, "Ask your library") }
                             IconButton(onClick = { searching = true }) { Icon(Icons.Rounded.Search, "Search") }
                             IconButton(onClick = { filtering = true }) {
                                 Icon(Icons.Rounded.Sell, if (state.tag == null) "Filter by tag" else "Filtered by #${state.tag!!.label}", tint = if (state.tag == null) LocalContentColor.current else MaterialTheme.colorScheme.primary)
@@ -380,6 +384,13 @@ fun LibraryScreen(
                     .onSuccess { model.replace(it); snackbar.showSnackbar(if (it.tags.isEmpty()) "Tags removed" else "Tagged ${it.tags.joinToString(" ") { tag -> "#$tag" }}") }
                     .onFailure { snackbar.showSnackbar(it.message ?: "The tags could not be saved.") }
             }
+        }
+    }
+
+    if (asking) {
+        LibraryAskSheet(graph, state.tag?.label, state.offline, onDismiss = { asking = false }) { source ->
+            asking = false
+            onOpenEntry(source.entryId, source.paragraph)
         }
     }
 

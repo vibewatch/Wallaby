@@ -26,7 +26,8 @@ Open the **Assistant** tab beside an article.
 **Ask my library** (in the sidebar, or from the search box) answers a question
 from everything you saved, from one tag, or from articles saved since a date.
 Each citation names the article and opens it at the cited paragraph. When
-nothing you saved answers the question, Wallaby says so and charges nothing.
+nothing you saved answers the question, Wallaby says so and charges nothing. The phone apps ask
+it from the library screen, about everything or the tag being shown.
 
 ## Notebooks and documents
 

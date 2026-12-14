@@ -17,6 +17,7 @@ struct LibraryScreen: View {
     @State private var notice: String?
     @State private var tagging: Entry?
     @State private var filtering = false
+    @State private var asking = false
 
     var body: some View {
         List {
@@ -94,8 +95,11 @@ struct LibraryScreen: View {
             .background(.bar)
         }
         .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarLeading) {
+                Button { asking = true } label: { Label("Ask your library", systemImage: "sparkles") }
                 Button { filtering = true } label: { Label("Filter by tag", systemImage: state?.tag == nil ? "tag" : "tag.fill") }
+            }
+            ToolbarItemGroup(placement: .topBarTrailing) {
                 Button { path.append(.queue) } label: { Label("Listen queue", systemImage: "list.bullet.below.rectangle") }
                 Button { adding = true } label: { Label("Save a link", systemImage: "plus") }
                 Menu {
@@ -112,6 +116,12 @@ struct LibraryScreen: View {
         .sheet(isPresented: Binding(get: { tagging != nil }, set: { if !$0 { tagging = nil } })) {
             if let entry = tagging {
                 TagEditorSheet(graph: graph, title: entry.displayTitle, current: entry.tags) { tags in retag(entry, tags) }
+            }
+        }
+        .sheet(isPresented: $asking) {
+            LibraryAskSheet(graph: graph, tag: state?.tag?.label, offline: state?.offline ?? false) { source in
+                asking = false
+                path.append(.entry(source.entryId, paragraph: source.paragraph.map { Int(truncating: $0) }))
             }
         }
         .sheet(isPresented: $filtering) {

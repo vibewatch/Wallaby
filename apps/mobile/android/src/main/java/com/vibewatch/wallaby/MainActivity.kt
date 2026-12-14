@@ -170,6 +170,7 @@ class MainActivity : ComponentActivity() {
                     model = model,
                     graph = graph,
                     onOpen = { push("entry:${it.id}") },
+                    onOpenEntry = { id, paragraph -> push("entry:$id" + (paragraph?.let { ":$it" } ?: "")) },
                     onQueue = { push("queue") },
                     onSettings = { push("settings") },
                     onDisconnect = { wallaby.disconnect() },

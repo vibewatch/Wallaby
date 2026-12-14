@@ -98,6 +98,11 @@ The sparkle button opens **Studio**:
 - **Ask**, with citations;
 - **Audio overview**: make one, play it, or add it to the queue.
 
+In the library, the sparkle button **Ask your library** answers a question from
+everything you saved, or, while the library shows one tag, from the articles
+with that tag. Tap a citation to open the article at that paragraph; **Clear**
+starts a new conversation. It needs a connection to your instance.
+
 **Translate**, in the reader's menu, shows a translation under each paragraph.
 Credits are shared with the web; see [Using Wallaby Studio](studio.md).
 

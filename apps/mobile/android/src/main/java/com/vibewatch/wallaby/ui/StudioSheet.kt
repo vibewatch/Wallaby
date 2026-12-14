@@ -104,6 +104,48 @@ fun StudioSheet(graph: AppGraph, entryId: String, title: String, onDismiss: () -
     }
 }
 
+/**
+ * Questions about the whole library, or the articles with [tag], answered with citations to the
+ * paragraphs they come from. [onCitation] opens the cited article there.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun LibraryAskSheet(graph: AppGraph, tag: String?, offline: Boolean, onDismiss: () -> Unit, onCitation: (CitedSource) -> Unit) {
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var status by remember { mutableStateOf<AiStatus?>(null) }
+    // Bumped to start a new conversation once the old one is cleared.
+    var conversation by remember { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
+    val target = AskTarget.Library(tag)
+    fun refreshStatus() { scope.launch { runCatching { graph.api.aiStatus() }.onSuccess { status = it } } }
+    LaunchedEffect(Unit) { if (!offline) status = runCatching { graph.api.aiStatus() }.getOrNull() }
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Column(Modifier.fillMaxHeight(0.92f).navigationBarsPadding().imePadding()) {
+            Row(Modifier.padding(start = 24.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary)
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                    Text("Ask your library", style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        listOfNotNull(tag?.let { "Articles tagged #$it" } ?: "Everything you’ve saved", status?.let { "${it.credits.left} credits left" }).joinToString(" · "),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (!offline) TextButton(onClick = { scope.launch { runCatching { graph.api.clearThread(target) }.onSuccess { conversation++ } } }) { Text("Clear") }
+            }
+            if (offline) {
+                Text(
+                    "Questions are answered by your Wallaby instance, which can’t be reached right now. Try again when you’re back online.",
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.padding(24.dp),
+                )
+            } else {
+                androidx.compose.runtime.key(conversation) { AskTab(graph, target, status, onCitation, ::refreshStatus) }
+            }
+        }
+    }
+}
+
 /** A question picked from the summary, asked when the Ask tab opens. */
 private var pendingQuestion: String? = null
 

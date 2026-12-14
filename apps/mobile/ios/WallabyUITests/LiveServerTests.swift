@@ -147,6 +147,14 @@ final class LiveServerTests: XCTestCase {
         XCTAssertTrue(element("article").waitForExistence(timeout: 30))
         app.buttons["Studio: summary and questions"].tap()
         XCTAssertTrue(app.staticTexts["studio-unavailable"].waitForExistence(timeout: 30), "Studio explains that it is not set up")
+
+        // So does asking the whole library, from the library screen.
+        app.swipeDown(velocity: .fast)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["Ask your library"].tap()
+        XCTAssertTrue(app.navigationBars["Ask your library"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["studio-unavailable"].waitForExistence(timeout: 30), "Asking the library explains that it is not set up")
+        app.navigationBars["Ask your library"].buttons["Close"].tap()
     }
 
     /// The library row is one button whose label holds the title (and the excerpt); tapping the title text
