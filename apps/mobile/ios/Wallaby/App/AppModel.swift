@@ -41,6 +41,8 @@ final class AppModel {
     @ObservationIgnored private lazy var nowPlaying = NowPlaying(app: self)
 
     private init() {
+        // UI tests start from a fresh install, whatever an earlier test left in the Keychain.
+        if ProcessInfo.processInfo.arguments.contains("-WallabyUITestReset") { ConnectionStore.clear() }
         if let stored = ConnectionStore.load() {
             open(Connection(baseUrl: stored.baseUrl, token: stored.token))
         }
