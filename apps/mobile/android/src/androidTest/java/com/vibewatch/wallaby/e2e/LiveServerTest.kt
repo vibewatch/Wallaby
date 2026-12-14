@@ -11,6 +11,7 @@ import androidx.compose.ui.test.printToLog
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.android.ComposeNotIdleException
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -210,6 +211,13 @@ class LiveServerTest {
     }
 
     private fun waitFor(matcher: SemanticsMatcher, timeout: Long = 30_000) {
-        compose.waitUntil(timeout) { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
+        // A slow emulator can keep Compose busy past Espresso's idle timeout: keep polling through it.
+        compose.waitUntil(timeout) {
+            try {
+                compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
+            } catch (_: ComposeNotIdleException) {
+                false
+            }
+        }
     }
 }
