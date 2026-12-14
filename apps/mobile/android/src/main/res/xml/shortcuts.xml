@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Long-press the app icon: listen, the queue, today's briefing, saving the copied link, and a book passage. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="listen"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_listen"
+        android:shortcutShortLabel="@string/shortcut_listen">
+        <intent
+            android:action="com.vibewatch.wallaby.action.LISTEN"
+            android:targetPackage="com.vibewatch.wallaby"
+            android:targetClass="com.vibewatch.wallaby.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="queue"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_queue"
+        android:shortcutShortLabel="@string/shortcut_queue">
+        <intent
+            android:action="com.vibewatch.wallaby.action.QUEUE"
+            android:targetPackage="com.vibewatch.wallaby"
+            android:targetClass="com.vibewatch.wallaby.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="briefing"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_briefing"
+        android:shortcutShortLabel="@string/shortcut_briefing">
+        <intent
+            android:action="com.vibewatch.wallaby.action.BRIEFING"
+            android:targetPackage="com.vibewatch.wallaby"
+            android:targetClass="com.vibewatch.wallaby.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="save-copied"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_link"
+        android:shortcutShortLabel="@string/shortcut_save_copied">
+        <intent
+            android:action="com.vibewatch.wallaby.action.SAVE_COPIED"
+            android:targetPackage="com.vibewatch.wallaby"
+            android:targetClass="com.vibewatch.wallaby.ShareActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="passage"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_passage"
+        android:shortcutShortLabel="@string/shortcut_passage"
+        android:shortcutLongLabel="@string/shortcut_passage_long">
+        <intent
+            android:action="com.vibewatch.wallaby.action.PASSAGE"
+            android:targetPackage="com.vibewatch.wallaby"
+            android:targetClass="com.vibewatch.wallaby.MainActivity" />
+    </shortcut>
+</shortcuts>

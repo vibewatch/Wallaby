@@ -225,6 +225,7 @@ export async function reloadEntry(userId: string, entryId: string) {
   if (!entry) throw new EntryNotFoundError();
   if (entry.originalPath) return reloadUploadedEntry(entry.id, entry.originalPath);
   if (localSourceOf(entry.givenUrl) === "newsletter") throw new SavedCopyKeptError("it came from your newsletter inbox, not a web page");
+  if (localSourceOf(entry.givenUrl) === "book") throw new SavedCopyKeptError("it holds passages from a book, not a web page");
   const url = new URL(entry.givenUrl);
   const credential = await findSiteCredential(userId, url.hostname);
   const extracted = await getExtractor().fetchContent(url, undefined, credential);

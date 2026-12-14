@@ -39,7 +39,13 @@ class ArticleImagesTest {
             override suspend fun send(method: String, url: String, headers: Map<String, String>, body: HttpBody?) = HttpResponse(404, "")
             override suspend fun download(url: String, headers: Map<String, String>, onBytes: suspend (ByteArray, Int) -> Unit): HttpResponse {
                 asked += url to headers
+                when (url) {
+                    "https://img.example/moved.jpg" -> return HttpResponse(301, "", mapOf("Location" to "//cdn.example/real.jpg"))
+                    "https://cdn.example/real.jpg" -> return HttpResponse(302, "", mapOf("Location" to "/media/b"))
+                    "https://img.example/loop.jpg" -> return HttpResponse(302, "", mapOf("Location" to "/loop.jpg"))
+                }
                 val (type, bytes) = when (url) {
+                    "https://cdn.example/media/b",
                     "https://w.example/media/b" -> "image/png" to ByteArray(10) { 1 }
                     "https://img.example/big.jpg" -> "image/jpeg" to ByteArray(5_000)
                     else -> "text/html" to "<html>".encodeToByteArray()
@@ -54,6 +60,9 @@ class ArticleImagesTest {
         assertNull(api.image("https://img.example/page", 4_000), "not an image")
         assertNull(api.image("//elsewhere.example/x.jpg", 4_000))
         assertNull(api.image("javascript:alert(1)", 4_000))
+        // Redirects are followed, a few at most.
+        assertEquals("data:image/png;base64,AQEBAQEBAQEBAQ==", api.image("https://img.example/moved.jpg", 100))
+        assertNull(api.image("https://img.example/loop.jpg", 100))
         assertTrue(asked.none { (_, headers) -> headers.values.any { "secret-token" in it } })
     }
 }

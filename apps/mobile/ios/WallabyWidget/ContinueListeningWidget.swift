@@ -9,6 +9,7 @@ import WidgetKit
 struct WallabyWidgets: WidgetBundle {
     var body: some Widget {
         ContinueListeningWidget()
+        ListeningLiveActivity()
     }
 }
 

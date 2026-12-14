@@ -2,4 +2,10 @@
     <string name="app_name">Wallaby</string>
     <string name="share_label">Save to Wallaby</string>
     <string name="widget_listen_description">Carry on listening, see what is left in your queue, and whether today’s briefing is ready.</string>
+    <string name="shortcut_listen">Continue listening</string>
+    <string name="shortcut_queue">Listen queue</string>
+    <string name="shortcut_briefing">Today’s briefing</string>
+    <string name="shortcut_save_copied">Save copied link</string>
+    <string name="shortcut_passage">Book passage</string>
+    <string name="shortcut_passage_long">Add a passage from a book</string>
 </resources>

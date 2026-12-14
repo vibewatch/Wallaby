@@ -3,13 +3,13 @@ package com.vibewatch.wallaby
 import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -36,11 +36,19 @@ import com.vibewatch.wallaby.core.listen.Track
 import com.vibewatch.wallaby.core.speech.NarrationStatus
 import com.vibewatch.wallaby.playback.PlaybackConnection
 import androidx.core.content.edit
+import androidx.biometric.BiometricPrompt
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
+import com.vibewatch.wallaby.app.AppLocks
 import com.vibewatch.wallaby.ui.ConnectScreen
+import com.vibewatch.wallaby.ui.LockedScreen
+import com.vibewatch.wallaby.ui.CopiedLinkOffer
+import com.vibewatch.wallaby.ui.CopiedLinks
 import com.vibewatch.wallaby.ui.IntroScreen
 import com.vibewatch.wallaby.ui.LibraryScreen
 import com.vibewatch.wallaby.ui.LibraryViewModel
 import com.vibewatch.wallaby.ui.MiniPlayer
+import com.vibewatch.wallaby.ui.PassageScreen
 import com.vibewatch.wallaby.ui.QueueScreen
 import com.vibewatch.wallaby.ui.ReaderScreen
 import com.vibewatch.wallaby.ui.SettingsScreen
@@ -49,17 +57,70 @@ import com.vibewatch.wallaby.ui.WallabyTheme
 import kotlinx.coroutines.launch
 import java.net.URI
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     // A connection link waiting for the reader to confirm it.
     private val pendingLink = mutableStateOf<Connection?>(null)
     private val linkError = mutableStateOf<String?>(null)
-    // An article to open straight away, such as one just saved from the share sheet or a cited source.
-    private val requestedEntry = mutableStateOf<String?>(null)
+    // A screen to open straight away: an article just saved from the share sheet or a cited source
+    // ("entry:<id>"), or the queue from the launcher shortcut ("queue").
+    private val requestedRoute = mutableStateOf<String?>(null)
+    // The app lock is asking, or waiting to be asked: the library is hidden.
+    private val locked = mutableStateOf(false)
+    private var prompting = false
+
+    override fun onStart() {
+        super.onStart()
+        locked.value = wallaby.appLock.returned()
+        hideFromRecents(wallaby.appLock.enabled)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (locked.value && wallaby.graph != null) unlock()
+    }
+
+    /** Asks for a fingerprint, face or the screen lock; the library shows once it is given. */
+    private fun unlock() {
+        if (prompting) return
+        prompting = true
+        val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                prompting = false
+                wallaby.appLock.unlocked()
+                locked.value = false
+            }
+
+            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                prompting = false
+            }
+        })
+        prompt.authenticate(BiometricPrompt.PromptInfo.Builder().setTitle("Unlock Wallaby").setAllowedAuthenticators(AppLocks.AUTHENTICATORS).build())
+    }
+
+    /** With the lock on, the recent apps screen shows no picture of what was being read. */
+    fun hideFromRecents(hide: Boolean) {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) setRecentsScreenshotEnabled(!hide)
+        else if (hide) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+    }
+
+    // A link the reader copied, offered for saving.
+    private val copiedLink = mutableStateOf<String?>(null)
     private val introSeen by lazy { mutableStateOf(getSharedPreferences("intro", MODE_PRIVATE).getBoolean("seen", false)) }
+
+    /** Back in the app with a new link on the clipboard: offer to save it (Android only lets a focused app look). */
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus || locked.value) return
+        val graph = wallaby.graph ?: return
+        val copied = CopiedLinks.newlyCopied(this) ?: return
+        lifecycleScope.launch { graph.library.copiedLinkToOffer(copied)?.let { copiedLink.value = it } }
+    }
 
     /** Leaving the app: the queue may have changed, so the widget catches up. */
     override fun onStop() {
         super.onStop()
+        if (!isChangingConfigurations) wallaby.appLock.left()
         wallaby.graph?.widgetFeed?.refresh()
     }
 
@@ -81,6 +142,8 @@ class MainActivity : ComponentActivity() {
                             initialAddress = rejected.orEmpty(),
                             onConnected = { linkError.value = null; wallaby.connect(it) },
                         )
+                    } else if (locked.value) {
+                        LockedScreen(onUnlock = ::unlock)
                     } else if (!introSeen.value) {
                         IntroScreen(onDone = {
                             getSharedPreferences("intro", MODE_PRIVATE).edit { putBoolean("seen", true) }
@@ -101,14 +164,29 @@ class MainActivity : ComponentActivity() {
 
     private fun handle(intent: Intent?) {
         intent ?: return
-        intent.getStringExtra(EXTRA_ENTRY)?.takeIf { it.isNotBlank() }?.let { requestedEntry.value = it }
+        intent.getStringExtra(EXTRA_ENTRY)?.takeIf { it.isNotBlank() }?.let { requestedRoute.value = "entry:$it" }
         if (intent.getBooleanExtra(EXTRA_BRIEFING, false)) playBriefing()
+        // The launcher shortcuts.
+        when (intent.action) {
+            ACTION_LISTEN -> continueListening()
+            ACTION_QUEUE -> requestedRoute.value = "queue"
+            ACTION_PASSAGE -> requestedRoute.value = "passage"
+            ACTION_BRIEFING -> playBriefing()
+        }
         if (intent.action == android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH) playSearch(intent.getStringExtra(android.app.SearchManager.QUERY).orEmpty())
         // A wallaby://connect link from the QR code in Wallaby's settings connects without typing the token.
         // Any web page can open such a link, so it only connects once the reader confirms the instance.
         val data = intent.data ?: return
         val link = runCatching { connectionLink(data.toString()) }.getOrNull() ?: return
         pendingLink.value = Connection(link.address, link.token)
+    }
+
+    /** The Continue listening shortcut: resumes, or plays what is up next; carries on if already playing. */
+    private fun continueListening() {
+        val graph = wallaby.graph ?: return
+        val status = graph.listen.state.narration.status
+        if (status == NarrationStatus.Playing || status == NarrationStatus.Preparing) return
+        lifecycleScope.launch { com.vibewatch.wallaby.widget.ListenWidgetUpdates.toggle(this@MainActivity) }
     }
 
     /** Opened from the briefing notification: start today's briefing. */
@@ -166,9 +244,9 @@ class MainActivity : ComponentActivity() {
         // Keyed by the whole connection, so reconnecting with a new token never reuses the old list.
         val key = "${graph.connection.baseUrl} ${graph.connection.token.hashCode()}"
         val model = viewModel<LibraryViewModel>(key = key, factory = factory { LibraryViewModel(graph.library) }).library
-        // The open screens, most recent last: "queue", "settings", or "entry:<id>[:<paragraph>]".
+        // The open screens, most recent last: "queue", "settings", "feeds", "passage", or "entry:<id>[:<paragraph>]".
         var stack by rememberSaveable(key) { mutableStateOf(listOf<String>()) }
-        requestedEntry.value?.let { stack = stack + "entry:$it"; requestedEntry.value = null }
+        requestedRoute.value?.let { route -> if (stack.lastOrNull() != route) stack = stack + route; requestedRoute.value = null }
         fun push(route: String) { stack = stack + route }
         fun pop() { stack = stack.dropLast(1) }
         val listen by graph.listen.states.collectAsState()
@@ -188,12 +266,15 @@ class MainActivity : ComponentActivity() {
                     onOpenEntry = { id, paragraph -> push("entry:$id" + (paragraph?.let { ":$it" } ?: "")) },
                     onQueue = { push("queue") },
                     onSettings = { push("settings") },
+                    onPassage = { push("passage") },
                     onDisconnect = { wallaby.disconnect() },
                     bottomInset = inset,
                 )
                 top == "queue" -> QueueScreen(graph, onBack = ::pop, bottomInset = inset)
                 top == "settings" -> SettingsScreen(graph, onBack = ::pop, onFeeds = { push("feeds") }, bottomInset = inset)
                 top == "feeds" -> FeedsScreen(graph, onBack = ::pop, bottomInset = inset)
+                // Once added, the book opens in place of the form, at its newest passage.
+                top == "passage" -> PassageScreen(graph, onBack = ::pop, onAdded = { stack = stack.dropLast(1) + "entry:$it" }, bottomInset = inset)
                 top.startsWith("entry:") -> {
                     val parts = top.split(":")
                     androidx.compose.runtime.key(top) {
@@ -222,6 +303,23 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
                 )
             }
+            copiedLink.value?.let { link ->
+                CopiedLinkOffer(
+                    link,
+                    onSave = {
+                        copiedLink.value = null
+                        lifecycleScope.launch {
+                            val said = runCatching { graph.api.save(link) }.fold(
+                                onSuccess = { model.refresh(); "Saved “${it.entry.displayTitle}”" },
+                                onFailure = { it.message ?: "The link could not be saved." },
+                            )
+                            Toast.makeText(this@MainActivity, said, Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    onDismiss = { copiedLink.value = null },
+                    modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = inset + 8.dp),
+                )
+            }
         }
     }
 
@@ -230,6 +328,10 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_ENTRY = "com.vibewatch.wallaby.ENTRY"
         /** Set by the briefing notification, to play today's briefing. */
         const val EXTRA_BRIEFING = "com.vibewatch.wallaby.BRIEFING"
+        const val ACTION_LISTEN = "com.vibewatch.wallaby.action.LISTEN"
+        const val ACTION_QUEUE = "com.vibewatch.wallaby.action.QUEUE"
+        const val ACTION_BRIEFING = "com.vibewatch.wallaby.action.BRIEFING"
+        const val ACTION_PASSAGE = "com.vibewatch.wallaby.action.PASSAGE"
     }
 }
 

@@ -159,6 +159,12 @@ class OfflineStore(
         update { it.copy(items = it.items - key(id)) }
     }
 
+    // The copied link last offered for saving, so it is offered once.
+
+    fun offeredLink(): String? = read(root / "offered-link", String.serializer())
+
+    fun putOfferedLink(link: String) = write(root / "offered-link", String.serializer(), link, null)
+
     // Lists
 
     /** The first page of a list as last seen ([key] names the view and its filters), to show before the instance answers. */

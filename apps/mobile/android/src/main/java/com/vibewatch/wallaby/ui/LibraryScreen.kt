@@ -9,6 +9,7 @@ import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Podcasts
 import androidx.compose.material.icons.rounded.QueuePlayNext
+import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -157,6 +158,7 @@ fun LibraryScreen(
     onOpenEntry: (String, Int?) -> Unit,
     onQueue: () -> Unit,
     onSettings: () -> Unit,
+    onPassage: () -> Unit,
     onDisconnect: () -> Unit,
     bottomInset: Dp = 0.dp,
 ) {
@@ -245,6 +247,7 @@ fun LibraryScreen(
                                 host = runCatching { URI(api.baseUrl).host }.getOrNull().orEmpty(),
                                 onOpenWeb = { openInBrowser(context, "${api.baseUrl}/entries") },
                                 onSettings = onSettings,
+                                onPassage = onPassage,
                                 onDisconnect = { confirmDisconnect = true },
                             )
                         },
@@ -518,7 +521,7 @@ private fun SearchBar(query: String, onQuery: (String) -> Unit, onSearch: () -> 
 }
 
 @Composable
-private fun OverflowMenu(host: String, onOpenWeb: () -> Unit, onSettings: () -> Unit, onDisconnect: () -> Unit) {
+private fun OverflowMenu(host: String, onOpenWeb: () -> Unit, onSettings: () -> Unit, onPassage: () -> Unit, onDisconnect: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }) { Icon(Icons.Rounded.MoreVert, "More") }
@@ -529,6 +532,7 @@ private fun OverflowMenu(host: String, onOpenWeb: () -> Unit, onSettings: () -> 
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
+            DropdownMenuItem(text = { Text("Add a book passage") }, leadingIcon = { Icon(Icons.Rounded.PhotoCamera, null) }, onClick = { open = false; onPassage() })
             DropdownMenuItem(text = { Text("Settings") }, leadingIcon = { Icon(Icons.Rounded.Settings, null) }, onClick = { open = false; onSettings() })
             DropdownMenuItem(text = { Text("Open web library") }, leadingIcon = { Icon(Icons.Rounded.OpenInBrowser, null) }, onClick = { open = false; onOpenWeb() })
             DropdownMenuItem(text = { Text("Disconnect") }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Logout, null) }, onClick = { open = false; onDisconnect() })

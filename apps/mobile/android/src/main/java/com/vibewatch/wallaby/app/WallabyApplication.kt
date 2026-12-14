@@ -18,6 +18,8 @@ class WallabyApplication : Application() {
     val graphs: StateFlow<AppGraph?> get() = mutableGraph
     /** Set when the instance rejected the token, for the connect screen to explain. */
     val rejected = MutableStateFlow<String?>(null)
+    /** The optional app lock; locked from the start of the process when it is on. */
+    val appLock by lazy { AppLocks.load(this) }
 
     override fun onCreate() {
         super.onCreate()

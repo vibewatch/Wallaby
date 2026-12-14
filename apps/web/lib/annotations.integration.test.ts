@@ -30,6 +30,8 @@ let exportZip: typeof import("@/app/api/annotations/export.zip/route");
 let entryRoute: typeof import("@/app/api/entries/[id]/route");
 let paragraphsRoute: typeof import("@/app/api/entries/[id]/paragraphs/route");
 let entriesRoute: typeof import("@/app/api/entries/route");
+let booksRoute: typeof import("@/app/api/books/route");
+let passagesRoute: typeof import("@/app/api/books/passages/route");
 
 const article = [
   "<h2>On tides</h2>",
@@ -70,6 +72,8 @@ beforeAll(async () => {
   entryRoute = await import("@/app/api/entries/[id]/route");
   paragraphsRoute = await import("@/app/api/entries/[id]/paragraphs/route");
   entriesRoute = await import("@/app/api/entries/route");
+  booksRoute = await import("@/app/api/books/route");
+  passagesRoute = await import("@/app/api/books/passages/route");
 }, 60_000);
 
 afterAll(async () => {
@@ -309,5 +313,51 @@ describe("app readers without JavaScript", () => {
     const summaries = await (await list(`ids=${first}`)).json() as { items: Record<string, unknown>[] };
     expect(summaries.items[0]).not.toHaveProperty("content");
     expect((await list(`ids=${Array.from({ length: 101 }, (_, i) => `e${i}`).join(",")}`)).status).toBe(400);
+  });
+});
+
+describe("passages from paper books", () => {
+  function addPassage(body: unknown) {
+    return passagesRoute.POST(new Request("https://read.example/api/books/passages", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }));
+  }
+  type Added = { book: { id: string; title: string; author: string }; annotation: { id: string; quote: string; text: string; anchors: { paragraph: number }[] } };
+
+  it("keeps each book as one entry, its passages as highlights with their page", async () => {
+    signedIn.userId = await newUser();
+    // As recognized from a photo: broken lines, a word hyphenated across them.
+    const first = await addPassage({ title: "The Sea Around Us", author: "Rachel Carson", passage: "The sea has always chal-\nlenged the minds\nand imaginations of men.", page: 12, note: "Opening line" });
+    expect(first.status).toBe(201);
+    const one = await first.json() as Added;
+    expect(one.annotation).toMatchObject({ quote: "The sea has always challenged the minds and imaginations of men.", text: "Opening line" });
+    expect(one.annotation.anchors).toEqual([expect.objectContaining({ paragraph: 0 })]);
+
+    // The same book, however its title is typed: the passage joins it.
+    const second = await (await addPassage({ title: "the sea  around us", author: "RACHEL CARSON", passage: "Beneath the surface lies a world of darkness." })).json() as Added;
+    expect(second.book.id).toBe(one.book.id);
+    expect(second.annotation.anchors).toEqual([expect.objectContaining({ paragraph: 1 })]);
+
+    // Scanned twice: nothing is added, and the existing highlight comes back.
+    const again = await addPassage({ title: "The Sea Around Us", author: "Rachel Carson", passage: "The sea has always challenged the minds and imaginations of men." });
+    expect(again.status).toBe(200);
+    expect((await again.json() as Added).annotation.id).toBe(one.annotation.id);
+
+    const entry = await db.entry.findUniqueOrThrow({ where: { id: one.book.id }, select: { content: true, domainName: true, publishedBy: true, annotations: true } });
+    expect(entry.content).toBe('<p data-page="12">The sea has always challenged the minds and imaginations of men.</p><p>Beneath the surface lies a world of darkness.</p>');
+    expect(entry).toMatchObject({ domainName: "book", publishedBy: ["Rachel Carson"] });
+    expect(entry.annotations).toHaveLength(2);
+
+    // A refetch keeps the passages: there is no page to fetch.
+    const { reloadEntry, SavedCopyKeptError } = await import("@/lib/entries");
+    await expect(reloadEntry(signedIn.userId, one.book.id)).rejects.toBeInstanceOf(SavedCopyKeptError);
+
+    const books = await (await booksRoute.GET(new Request("https://read.example/api/books"))).json() as { items: { id: string; title: string; author: string; passages: number }[] };
+    expect(books.items).toEqual([expect.objectContaining({ id: one.book.id, title: "The Sea Around Us", author: "Rachel Carson", passages: 2 })]);
+  });
+
+  it("validates passages", async () => {
+    signedIn.userId = await newUser();
+    expect((await addPassage({ title: "", passage: "Words" })).status).toBe(400);
+    expect((await addPassage({ title: "A book", passage: "  \n " })).status).toBe(400);
+    expect((await addPassage({ title: "A book", passage: "Words", page: 0 })).status).toBe(400);
   });
 });

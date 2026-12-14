@@ -7,6 +7,7 @@ enum Route: Hashable {
     case queue
     case settings
     case feeds
+    case passage
 }
 
 /// The library and what opens from it, with the mini player along the bottom while listening.
@@ -25,13 +26,18 @@ struct MainView: View {
                     case .queue: QueueScreen(graph: graph)
                     case .settings: SettingsScreen(graph: graph)
                     case .feeds: FeedsScreen(graph: graph)
+                    // Once added, the book opens in place of the form.
+                    case .passage: PassageScreen(graph: graph) { bookId in path.removeLast(); path.append(.entry(bookId)) }
                     }
                 }
         }
         .safeAreaInset(edge: .bottom) {
-            if let listen = app.listen, listen.active, !readingPlayingArticle(listen) {
-                MiniPlayer(state: listen, session: graph.listen) {
-                    if let article = listen.track as? Track.Article { path.append(.entry(article.entryId)) } else { path.append(.queue) }
+            VStack(spacing: 8) {
+                if app.copiedLinkOffered { CopiedLinkOffer() }
+                if let listen = app.listen, listen.active, !readingPlayingArticle(listen) {
+                    MiniPlayer(state: listen, session: graph.listen) {
+                        if let article = listen.track as? Track.Article { path.append(.entry(article.entryId)) } else { path.append(.queue) }
+                    }
                 }
             }
         }
@@ -39,6 +45,11 @@ struct MainView: View {
             guard let id else { return }
             app.requestedEntry = nil
             path.append(.entry(id))
+        }
+        .onChange(of: app.requestedPassage, initial: true) { _, requested in
+            guard requested else { return }
+            app.requestedPassage = false
+            if path.last != .passage { path.append(.passage) }
         }
     }
 
@@ -62,5 +73,40 @@ extension AppModel {
             guard let briefing = try? await graph.library.latestBriefing(), briefing.status == "ready", let artifact = briefing.artifactId else { return }
             play(Track.Overview(artifactId: artifact, title: "Today’s briefing", queueItemId: nil))
         }
+    }
+}
+
+/// "Save the link you copied?" over the library: the paste button hands the link over without the
+/// system asking, as the reader chose to paste it.
+struct CopiedLinkOffer: View {
+    @Environment(AppModel.self) private var app
+    @State private var said: String?
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(said ?? "Save the link you copied?").font(.subheadline.weight(.semibold))
+                if said == nil { Text("It isn't in your library yet.").font(.caption).foregroundStyle(.secondary) }
+            }
+            Spacer()
+            if said == nil {
+                Button("Not now") { app.copiedLinkOffered = false }.buttonStyle(.borderless)
+                PasteButton(payloadType: URL.self) { urls in
+                    Task { @MainActor in
+                        said = await app.saveCopied(urls)
+                        app.copiedLinkOffered = true
+                        try? await Task.sleep(for: .seconds(2))
+                        app.copiedLinkOffered = false
+                        said = nil
+                    }
+                }
+                .labelStyle(.titleOnly)
+                .buttonBorderShape(.capsule)
+            }
+        }
+        .padding(12)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .padding(.horizontal, 12)
+        .accessibilityIdentifier("copied-link")
     }
 }

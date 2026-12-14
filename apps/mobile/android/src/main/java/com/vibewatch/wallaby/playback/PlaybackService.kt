@@ -14,7 +14,12 @@ import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.util.UnstableApi
+import android.widget.Toast
+import androidx.media3.session.CommandButton
 import androidx.media3.session.LibraryResult
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionError
+import androidx.media3.session.SessionResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
 import com.google.common.collect.ImmutableList
@@ -39,6 +44,7 @@ import kotlinx.coroutines.launch
  * notification and lock screen controls, headset and car buttons, audio focus (calls and navigation
  * prompts pause it; speech ducked under them can't be followed), and a pause when headphones are
  * unplugged. Android Auto browses today's briefing, the listen queue, and unread articles here.
+ * Highlight sentence, on the notification, lock screen and car, keeps what is being read as a highlight.
  */
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaLibraryService() {
@@ -73,7 +79,10 @@ class PlaybackService : MediaLibraryService() {
         if (graph == null) { abandonFocus(); stopSelf(); return }
         val player = SessionPlayer(mainLooper, graph.listen) { item -> trackFor(item) }
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
-        session = MediaLibrarySession.Builder(this, player, LibraryCallback(graph)).setSessionActivity(open).build()
+        session = MediaLibrarySession.Builder(this, player, LibraryCallback(graph))
+            .setSessionActivity(open)
+            .setMediaButtonPreferences(listOf(highlightButton))
+            .build()
         watching = scope.launch {
             var wasPlaying = false
             graph.listen.states.collect { state ->
@@ -155,6 +164,23 @@ class PlaybackService : MediaLibraryService() {
 
     /** What Android Auto shows: titles and sources only, never the text, as driving apps should. */
     private inner class LibraryCallback(private val graph: AppGraph) : MediaLibrarySession.Callback {
+        override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult =
+            MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                .setAvailableSessionCommands(MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon().add(HIGHLIGHT).build())
+                .build()
+
+        /** Highlight sentence: keeps what is being read as a highlight, and says so. */
+        override fun onCustomCommand(session: MediaSession, controller: MediaSession.ControllerInfo, customCommand: SessionCommand, args: Bundle): ListenableFuture<SessionResult> {
+            if (customCommand.customAction != HIGHLIGHT.customAction) return super.onCustomCommand(session, controller, customCommand, args)
+            return scope.future {
+                val highlight = runCatching { graph.library.highlightListening(graph.listen.state) }.getOrNull()
+                val said = if (highlight != null) "Highlighted: “${highlight.quote.take(60)}”" else "Nothing to highlight right now"
+                Toast.makeText(this@PlaybackService, said, Toast.LENGTH_SHORT).show()
+                if (highlight != null) SessionResult(SessionResult.RESULT_SUCCESS, Bundle().apply { putString(HIGHLIGHT_ID, highlight.id) })
+                else SessionResult(SessionError.ERROR_BAD_VALUE)
+            }
+        }
+
         override fun onGetLibraryRoot(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, params: LibraryParams?): ListenableFuture<LibraryResult<MediaItem>> =
             Futures.immediateFuture(LibraryResult.ofItem(folder(ROOT, "Wallaby"), params))
 
@@ -206,9 +232,20 @@ class PlaybackService : MediaLibraryService() {
         ).build()
     }
 
-    private companion object {
-        const val ROOT = "root"
-        const val QUEUE = "queue"
-        const val UNREAD = "unread"
+    private val highlightButton by lazy {
+        CommandButton.Builder(CommandButton.ICON_BOOKMARK_UNFILLED)
+            .setDisplayName("Highlight sentence")
+            .setSessionCommand(HIGHLIGHT)
+            .build()
+    }
+
+    companion object {
+        /** The session's custom command that keeps the sentence being read as a highlight. */
+        val HIGHLIGHT = SessionCommand("com.vibewatch.wallaby.HIGHLIGHT", Bundle.EMPTY)
+        /** In the command's result: the highlight's id. */
+        const val HIGHLIGHT_ID = "highlightId"
+        private const val ROOT = "root"
+        private const val QUEUE = "queue"
+        private const val UNREAD = "unread"
     }
 }

@@ -101,6 +101,12 @@ highlighted.
   downloads the Chinese voice once, on Wi-Fi, and shows its progress.
 - Listening continues in the background, on the lock screen, and from
   headphones; it pauses for calls.
+- **Highlight sentence** keeps the sentence being read as a highlight on the
+  article, without looking at the screen. On Android it is a button on the
+  media notification, the lock screen and Android Auto. On iPhone, say "Hey
+  Siri, highlight this in Wallaby" (works through AirPods), or use the button
+  where iOS shows it, such as CarPlay. Asking twice for the same sentence
+  keeps one highlight, and it works offline like any highlight.
 
 | Android | iOS |
 | --- | --- |
@@ -180,11 +186,66 @@ Disconnecting or clearing offline data removes them from Spotlight.
 These settings are saved on your instance, so they follow you to other phones
 and the web.
 
+### Live Activity (iPhone)
+
+While Wallaby reads aloud, the lock screen and the Dynamic Island show the
+article, how far through it you are, a play and pause button, and the sleep
+timer counting down. It goes away when listening stops. Turn Live Activities
+off for Wallaby in the iPhone's Settings if you don't want it.
+
+### App lock
+
+**Settings → App lock → Lock Wallaby** asks for your fingerprint or face, or
+your phone's PIN, pattern, password or passcode, to open Wallaby: when it
+starts, and when you come back after the time you choose (immediately, or
+after 1, 5 or 15 minutes). While it's on, the recent apps screen and the app
+switcher show no picture of what you were reading. Your phone needs a screen
+lock. The widget, the lock screen player and the Live Activity still show the
+title of what is playing.
+
+### Book passages
+
+To keep a passage from a paper book, choose **Add a book passage** from the
+library's **⋮** / **More** menu (or the **Book passage** shortcut) and
+**Photograph the page**, or choose a photo. Wallaby reads the page's text on
+your phone; nothing is sent anywhere until you add the passage. Trim the text
+to the lines you want, name the book (books you've added to before are
+offered), and optionally give the page and a note. Words broken across lines
+are joined back up.
+
+Each book is one article in your library, holding its passages in the order
+you added them, and each passage is a highlight on it with your note. Book
+passages come back in the daily highlight review, go to Obsidian with your
+other highlights, and Ask cites them by page.
+
+### Saving a copied link
+
+When you come back to Wallaby with a new link copied, a card asks **Save the
+link you copied?** once for that link, and only if it isn't saved already.
+Turn it off in **Settings → Saving**. On Android, Wallaby reads the clipboard
+only when it changed, and on Android 12 and later only when Android says it
+holds a link. On iPhone, Wallaby only checks that the copy looks like a link;
+the link itself is read when you tap **Paste**, so iOS doesn't ask.
+
+### Shortcuts
+
+- **Android**: long-press the app icon for **Continue listening**, **Listen
+  queue**, **Today's briefing**, **Save copied link** and **Book passage**. Select text with a
+  link in it in any app and choose **Save to Wallaby** from the selection
+  menu to save that link.
+- **iPhone**: Siri and the Shortcuts app know **Continue listening**,
+  **Highlight sentence**, **Play today's briefing**, **Save link** (the
+  link you give, or the one you copied) and **Add a book passage**, with no setup: for example "Play my
+  Wallaby queue". Add them to the Action button or to automations, such as
+  playing your queue when the car's Bluetooth connects.
+
 ## Where Android and iOS differ
 
 | | Android | iOS |
 | --- | --- | --- |
 | Playback controls | Notification, lock screen, Bluetooth, Android Auto | Lock screen, Control Center, CarPlay |
-| Saving from other apps | **Share → Save to Wallaby** | **Share → Wallaby** (the share extension) |
+| Saving from other apps | **Share → Save to Wallaby**, the text selection menu, the **Save copied link** shortcut | **Share → Wallaby** (the share extension), the **Save link** shortcut |
+| Highlight sentence | Media notification, lock screen, Android Auto | Siri and Shortcuts, CarPlay |
+| Reading a book page | ML Kit text recognition (bundled Latin-script model) | Vision text recognition |
 | Keeping articles offline | Background work on Wi-Fi with enough battery | Background app refresh on networks that are not metered |
 | Where the token is kept | Android Keystore | iOS Keychain, on this device only |

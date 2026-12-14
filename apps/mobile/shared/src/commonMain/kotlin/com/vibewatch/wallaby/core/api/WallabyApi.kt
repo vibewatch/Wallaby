@@ -93,6 +93,10 @@ class WallabyApi(private val connection: Connection, private val transport: Http
         return get("entries?view=$scope&page=$page&perPage=$perPage$search")
     }
 
+    /** The saved article at [url], or null when it isn't in the library. */
+    @Throws(Exception::class)
+    suspend fun savedEntry(url: String): Entry? = get<EntryPage>("entries?url=${encode(url)}").items.firstOrNull()
+
     /** Several articles with their text, as [entry] gives each, in one request; unknown ids are left out. */
     @Throws(Exception::class)
     suspend fun entriesById(ids: List<String>): List<Entry> =
@@ -291,6 +295,22 @@ class WallabyApi(private val connection: Connection, private val transport: Http
         return json.decodeFromString(Annotation.serializer(), send("POST", "entries/${encode(entryId)}/annotations", body).body)
     }
 
+    // Books
+
+    /** The paper books the reader added passages to, most recent first. */
+    @Throws(Exception::class)
+    suspend fun books(): List<Book> = get<BookList>("books").items
+
+    /**
+     * Adds a passage scanned or typed from a paper book to that book (created with its first
+     * passage) as a highlight. The instance joins the lines and hyphenated words of recognized text.
+     */
+    @Throws(Exception::class)
+    suspend fun addPassage(title: String, author: String, passage: String, note: String, page: Int?): BookPassage {
+        val body = jsonBody(PassageRequest.serializer(), PassageRequest(title.trim(), author.trim().ifEmpty { null }, passage, note.trim().ifEmpty { null }, page))
+        return json.decodeFromString(BookPassage.serializer(), send("POST", "books/passages", body).body)
+    }
+
     // Feeds
 
     /** The reader's RSS and Atom subscriptions, by title. */
@@ -362,21 +382,30 @@ class WallabyApi(private val connection: Connection, private val transport: Http
      * without signing in); the token is never sent, to the instance or to the sites images come from.
      */
     suspend fun image(address: String, maxBytes: Int): String? {
-        val url = when {
+        var url = when {
             address.startsWith("https://") || address.startsWith("http://") -> address
             address.startsWith("/") && !address.startsWith("//") -> connection.baseUrl + address
             else -> return null
         }
         val bytes = okio.Buffer()
-        val response = try {
-            transport.download(url, mapOf("Accept" to "image/*")) { chunk, count ->
-                if (bytes.size + count > maxBytes) throw TooLarge()
-                bytes.write(chunk, 0, count)
+        var response: HttpResponse
+        var hops = 0
+        while (true) {
+            bytes.clear()
+            response = try {
+                transport.download(url, mapOf("Accept" to "image/*")) { chunk, count ->
+                    if (bytes.size + count > maxBytes) throw TooLarge()
+                    bytes.write(chunk, 0, count)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                return null
             }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            return null
+            // The client doesn't follow redirects (the API never needs to); image hosts often do.
+            val next = response.header("Location")?.takeIf { response.status in 300..399 } ?: break
+            if (++hops > 3) return null
+            url = resolve(url, next) ?: return null
         }
         val type = response.header("Content-Type")?.substringBefore(';')?.trim()?.lowercase()
         if (response.status !in 200..299 || type == null || !type.startsWith("image/") || bytes.size == 0L) return null
@@ -385,6 +414,14 @@ class WallabyApi(private val connection: Connection, private val transport: Http
     }
 
     private class TooLarge : Exception()
+
+    /** [location] from a redirect, made absolute against [from]; only to http(s). */
+    private fun resolve(from: String, location: String): String? = when {
+        location.startsWith("https://") || location.startsWith("http://") -> location
+        location.startsWith("//") -> from.substringBefore("//") + location
+        location.startsWith("/") -> from.substringBefore("://") + "://" + from.substringAfter("://").substringBefore("/") + location
+        else -> null
+    }
 
     // Plumbing
 

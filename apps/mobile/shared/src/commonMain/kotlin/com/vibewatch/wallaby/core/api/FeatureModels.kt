@@ -195,6 +195,20 @@ internal data class QuoteAnnotation(val quote: String, val prefix: String? = nul
 internal data class AnnotationText(val text: String)
 
 @Serializable
+internal data class PassageRequest(val title: String, val author: String? = null, val passage: String, val note: String? = null, val page: Int? = null)
+
+/** A paper book passages were added to (`GET /api/books`). */
+@Serializable
+data class Book(val id: String, val title: String, val author: String = "", val passages: Int = 0)
+
+@Serializable
+internal data class BookList(val items: List<Book>)
+
+/** A passage added to [book], as the highlight it became. */
+@Serializable
+data class BookPassage(val book: Book, val annotation: Annotation)
+
+@Serializable
 data class UsageEvent(val kind: String, val entryId: String? = null, val value: Double? = null)
 
 @Serializable

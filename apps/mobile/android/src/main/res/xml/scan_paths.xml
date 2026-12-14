@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Photos of book pages, taken by the camera app for reading their text, then deleted. -->
+<paths>
+    <cache-path name="scans" path="scans/" />
+</paths>

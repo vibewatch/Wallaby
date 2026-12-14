@@ -7,6 +7,10 @@ import { createHash } from "node:crypto";
  */
 const UPLOAD_HOST = "upload.wallaby.invalid";
 const NEWSLETTER_HOST = "newsletter.wallaby.invalid";
+const BOOK_HOST = "book.wallaby.invalid";
+
+/** Every book's address starts with this. */
+export const BOOK_PREFIX = `https://${BOOK_HOST}/`;
 
 function sha256(value: string | Uint8Array): string {
   return createHash("sha256").update(value).digest("hex");
@@ -22,12 +26,18 @@ export function newsletterUrl(messageId: string): string {
   return `https://${NEWSLETTER_HOST}/${sha256(messageId.trim().replace(/^<|>$/g, "").toLowerCase())}`;
 }
 
-export type LocalSource = "upload" | "newsletter";
+/** One entry per book: the same title and author, in any case or spacing, is the same book. */
+export function bookUrl(title: string, author: string): string {
+  const key = (value: string) => value.normalize("NFKC").replace(/\s+/g, " ").trim().toLowerCase();
+  return `${BOOK_PREFIX}${sha256(`${key(title)}\n${key(author)}`)}`;
+}
+
+export type LocalSource = "upload" | "newsletter" | "book";
 
 export function localSourceOf(url: string): LocalSource | null {
   try {
     const { hostname } = new URL(url);
-    return hostname === UPLOAD_HOST ? "upload" : hostname === NEWSLETTER_HOST ? "newsletter" : null;
+    return hostname === UPLOAD_HOST ? "upload" : hostname === NEWSLETTER_HOST ? "newsletter" : hostname === BOOK_HOST ? "book" : null;
   } catch {
     return null;
   }

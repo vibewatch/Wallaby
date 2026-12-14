@@ -81,6 +81,7 @@ fun QueueScreen(graph: AppGraph, onBack: () -> Unit, bottomInset: Dp = 0.dp) {
     }
 
     Scaffold(
+        modifier = Modifier.testTag("queue-screen"),
         topBar = {
             TopAppBar(
                 title = { Text("Listen queue") },

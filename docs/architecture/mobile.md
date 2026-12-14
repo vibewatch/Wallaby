@@ -107,6 +107,23 @@ Android uses the core's JVM build. iOS links it as the static framework
 | Controls | Lock screen, Bluetooth, Android Auto | Lock screen, Control Center, CarPlay |
 | Audio output | `AudioTrack` | `AVAudioEngine` with a time-pitch unit for speed |
 | Interruptions | Audio focus | Pauses for calls and when headphones are unplugged |
+| Highlight sentence | The session's custom command `PlaybackService.HIGHLIGHT`, a media button preference (bookmark icon) | `bookmarkCommand`, and the `HighlightListeningIntent` App Intent |
+| Car | Android Auto browses through the `MediaLibraryService` | `CarPlayScene` (a `CPTemplateApplicationScene`): today's briefing and the queue, and unread, by title and site; it needs Apple's CarPlay audio entitlement, not yet in `project.yml` |
+| App lock | `AppLocks` and `BiometricPrompt` (biometric or device credential) in `MainActivity`, a `FragmentActivity`; `setRecentsScreenshotEnabled(false)`, or `FLAG_SECURE` before Android 13 | `LAContext` `.deviceOwnerAuthentication`; `PrivacyCover` while the scene isn't active |
+| Live Activity | None | `ListeningLiveActivity` in the widget extension, started and updated by `LiveListening` only when what it shows changes |
+| Copied links | `CopiedLinks` reads the clipboard only when its timestamp changed and, on Android 12+, when it is classified as a link | `detectPatterns(for: probableWebURL)`, then a `PasteButton`; no paste prompt |
+| Shortcuts | Static launcher shortcuts (`res/xml/shortcuts.xml`); `PROCESS_TEXT` on `ShareActivity` | `WallabyShortcuts` (`AppShortcutsProvider`): continue listening, highlight, briefing, save link, add a book passage |
+| Book passages | `PassageScreen`; `TextScan` reads the photo with ML Kit's bundled Latin text recognizer; the camera app writes to a `FileProvider` cache file, deleted once read | `PassageScreen`; `TextScan` with `VNRecognizeTextRequest`; `UIImagePickerController` for the camera, `PhotosPicker` for photos |
+
+Both platforms keep the sentence through `Library.highlightListening`, which
+quotes the narrator's current sentence with context from the article's
+paragraphs (the kept ones offline) and returns an existing highlight of the
+same words instead of making a second.
+
+When to lock is shared: `core.security.AppLock` locks from the start of the
+process when the lock is on, and on coming back after the chosen minutes away;
+going away while it is asking doesn't count, so the system's own credential
+screen can't lock it again.
 
 ## Connection and security
 

@@ -1,5 +1,7 @@
+import CarPlay
 import CoreSpotlight
 import MediaPlayer
+import UIKit
 import XCTest
 import WallabyCore
 @testable import Wallaby
@@ -57,6 +59,58 @@ final class SystemTests: XCTestCase {
         opened.userInfo = [CSSearchableItemActivityIdentifier: "e1"]
         XCTAssertEqual(Spotlight.entryId(of: opened), "e1")
         XCTAssertNil(Spotlight.entryId(of: NSUserActivity(activityType: "other")))
+    }
+
+    func testCarPlayListsTheBriefingAndQueueAndPlaysWhatIsChosen() {
+        let ready = Briefing(id: "b1", date: "2026-12-14", status: "ready", reason: nil, minutes: 9, notebookId: nil, artifactId: "a1", entries: [], createdAt: "")
+        XCTAssertEqual(CarPlayLists.briefingItems(ready).map(\.track.title), ["Today’s briefing"])
+        let making = Briefing(id: "b1", date: "2026-12-14", status: "pending", reason: nil, minutes: 0, notebookId: nil, artifactId: nil, entries: [], createdAt: "")
+        XCTAssertTrue(CarPlayLists.briefingItems(making).isEmpty)
+
+        var played: Track?
+        let article = Track.Article(entryId: "e1", title: "Why bees dance", site: "example.com", imageUrl: nil, resumeParagraph: nil, queueItemId: nil)
+        let list = CarPlayLists.queue([CarPlayLists.Playable(article)]) { played = $0 }
+        XCTAssertEqual(list.title, "Listen queue")
+        let row = list.sections[0].items[0] as! CPListItem
+        XCTAssertEqual(row.text, "Why bees dance")
+        XCTAssertEqual(row.detailText, "example.com")
+        let done = expectation(description: "the row says it was handled")
+        row.handler?(row) { done.fulfill() }
+        wait(for: [done], timeout: 1)
+        XCTAssertEqual((played as? Track.Article)?.entryId, "e1")
+        XCTAssertEqual(CarPlayLists.unread([]).emptyViewTitleVariants, ["Nothing unread."])
+    }
+
+    func testTheLiveActivityShowsTheArticleProgressAndSleepTimer() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        let playing = LiveListening.state(of: state(.playing, paragraph: 2), uptime: 100, now: now)
+        XCTAssertEqual(playing, ListeningAttributes.ContentState(title: "How tides work", site: "tides.example", progress: 0.4, playing: true, sleepEndsAt: nil))
+        XCTAssertEqual(LiveListening.state(of: state(.paused), uptime: 100, now: now)?.playing, false)
+        XCTAssertNil(LiveListening.state(of: state(.idle), uptime: 100, now: now))
+        XCTAssertNil(LiveListening.state(of: state(.finished), uptime: 100, now: now))
+
+        // The sleep timer ends on the session's clock (uptime): ten minutes from now.
+        let base = state(.playing)
+        let sleeping = ListenState(track: base.track, narration: base.narration, queue: [], sleep: SleepTimer.Off.shared, sleepEndsAt: KotlinLong(value: 700_000), notice: nil, skipped: [])
+        XCTAssertEqual(LiveListening.state(of: sleeping, uptime: 100, now: now)?.sleepEndsAt, now.addingTimeInterval(600))
+    }
+
+    func testTextScanReadsAPhotographedPage() async throws {
+        // A page as the camera might see it: dark text on paper, a word broken across lines.
+        let size = CGSize(width: 1200, height: 500)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let page = UIGraphicsImageRenderer(size: size, format: format).image { context in
+            UIColor(red: 0.98, green: 0.96, blue: 0.93, alpha: 1).setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            let ink: [NSAttributedString.Key: Any] = [.font: UIFont(name: "Georgia", size: 56) ?? .systemFont(ofSize: 56), .foregroundColor: UIColor(white: 0.12, alpha: 1)]
+            for (line, text) in ["The sea has always chal-", "lenged the minds and", "imaginations of men."].enumerated() {
+                (text as NSString).draw(at: CGPoint(x: 60, y: 80 + CGFloat(line) * 110), withAttributes: ink)
+            }
+        }
+        let read = try await TextScan.read(page)
+        XCTAssertTrue(read.contains("sea has always") && read.contains("imaginations of men"), read)
+        XCTAssertLessThan(try XCTUnwrap(read.range(of: "sea has always")).lowerBound, try XCTUnwrap(read.range(of: "imaginations")).lowerBound, "top to bottom")
     }
 
     func testBackgroundRefreshKeepsTheLibraryForOffline() async throws {

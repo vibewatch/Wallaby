@@ -1,5 +1,8 @@
 package com.vibewatch.wallaby.ui
 
+import com.vibewatch.wallaby.app.AppLocks
+import com.vibewatch.wallaby.app.wallaby
+import com.vibewatch.wallaby.core.security.AppLock
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -81,6 +84,9 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onFeeds: () -> Unit, bot
     var used by remember { mutableLongStateOf(graph.store.usedBytes()) }
     var confirmClear by remember { mutableStateOf(false) }
     var notifyBriefing by remember { mutableStateOf(BackgroundWork.notifyBriefing(context)) }
+    var offerCopied by remember { mutableStateOf(CopiedLinks.enabled(context)) }
+    var lockOn by remember { mutableStateOf(context.wallaby.appLock.enabled) }
+    var lockAfter by remember { mutableIntStateOf(context.wallaby.appLock.afterMinutes) }
     val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     /** Asks for notifications when the briefing would announce itself and Android 13+ has not allowed them yet. */
     fun askForNotifications() {
@@ -152,6 +158,38 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onFeeds: () -> Unit, bot
                             save(PreferenceChanges(review = review.copy(inBriefing = it)))
                         }
                     }
+                }
+            }
+            item { Section("App lock") }
+            item {
+                val lock = context.wallaby.appLock
+                val canLock = AppLocks.available(context)
+                Column {
+                    ToggleRow(
+                        "Lock Wallaby",
+                        if (canLock) "Ask for your fingerprint, face or screen lock to open Wallaby. The recent apps screen shows no picture of it." else "Set a screen lock on this phone first.",
+                        lockOn,
+                        enabled = canLock || lockOn,
+                    ) {
+                        lockOn = it
+                        lock.set(it)
+                        AppLocks.save(context, lock)
+                        (context as? com.vibewatch.wallaby.MainActivity)?.hideFromRecents(it)
+                    }
+                    if (lockOn) {
+                        ChoiceRow("Lock", AppLock.label(lockAfter), AppLock.choices.map(AppLock::label)) { label ->
+                            lockAfter = AppLock.choices.first { AppLock.label(it) == label }
+                            lock.set(true, lockAfter)
+                            AppLocks.save(context, lock)
+                        }
+                    }
+                }
+            }
+            item { Section("Saving") }
+            item {
+                ToggleRow("Offer to save copied links", "When you come back with a new link copied, ask once whether to save it. Wallaby reads the clipboard only when it changed, and on Android 12 and later only when it holds a link.", offerCopied) {
+                    offerCopied = it
+                    CopiedLinks.setEnabled(context, it)
                 }
             }
             item { Section("Subscriptions") }

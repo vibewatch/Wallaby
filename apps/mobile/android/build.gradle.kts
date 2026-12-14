@@ -141,6 +141,9 @@ dependencies {
     implementation("androidx.browser:browser:1.10.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
+    implementation("androidx.biometric:biometric:1.4.0")
+    // Reads book pages for passages, on the phone (the bundled model: no Play services download).
+    implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation("androidx.media3:media3-session:1.11.1")
     implementation("androidx.media3:media3-common:1.11.1")
     implementation("androidx.work:work-runtime-ktx:2.12.0")
@@ -155,5 +158,6 @@ dependencies {
     androidTestImplementation(composeBom)
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     androidTestImplementation("androidx.glance:glance-appwidget-testing:1.2.0")
+    androidTestImplementation("androidx.test.uiautomator:uiautomator:2.4.1")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

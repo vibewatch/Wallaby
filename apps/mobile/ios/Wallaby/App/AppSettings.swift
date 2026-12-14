@@ -52,6 +52,30 @@ final class AppSettings {
         set { defaults.set(newValue, forKey: "offline.unread") }
     }
 
+    /// The app lock: Face ID, Touch ID or the passcode to open Wallaby.
+    var appLock: Bool {
+        get { defaults.bool(forKey: "lock.on") }
+        set { defaults.set(newValue, forKey: "lock.on") }
+    }
+
+    /// Minutes away before the app lock asks again (0: every time).
+    var appLockMinutes: Int {
+        get { defaults.integer(forKey: "lock.after") }
+        set { defaults.set(newValue, forKey: "lock.after") }
+    }
+
+    /// Whether to offer saving a link the reader copied (on by default).
+    var offerCopiedLinks: Bool {
+        get { defaults.object(forKey: "copied.offer") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "copied.offer") }
+    }
+
+    /// The pasteboard's change count when last looked at, so a copy is offered once.
+    var copiedChangeCount: Int {
+        get { defaults.integer(forKey: "copied.changeCount") }
+        set { defaults.set(newValue, forKey: "copied.changeCount") }
+    }
+
     /// Whether to announce the daily briefing (on by default); the choice is this phone's.
     var briefingNotifications: Bool {
         get { defaults.object(forKey: "briefing.notify") as? Bool ?? true }

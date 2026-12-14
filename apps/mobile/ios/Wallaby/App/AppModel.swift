@@ -1,5 +1,7 @@
 import Foundation
+import LocalAuthentication
 import Observation
+import UIKit
 import WallabyCore
 import WidgetKit
 
@@ -36,11 +38,24 @@ final class AppModel {
     var linkError: String?
     /// An article to open straight away, such as one just saved from the share sheet.
     var requestedEntry: String?
+    /// The book passage form, asked for from Shortcuts or Siri.
+    var requestedPassage = false
+    /// A link was just copied: the library offers to save it.
+    var copiedLinkOffered = false
+    /// The app lock is waiting for Face ID, Touch ID or the passcode: the library is hidden.
+    var locked = false
+    @ObservationIgnored private var unlocking = false
+    @ObservationIgnored lazy var lock: AppLock = {
+        let lock = AppLock(now: { KotlinLong(value: Int64(Date().timeIntervalSince1970 * 1000)) }, enabled: settings.appLock, afterMinutes: Int32(settings.appLockMinutes))
+        locked = lock.locked
+        return lock
+    }()
 
     @ObservationIgnored let settings = AppSettings()
     @ObservationIgnored private var watching: Watching?
     @ObservationIgnored private var watchingWidget: Watching?
     @ObservationIgnored private lazy var nowPlaying = NowPlaying(app: self)
+    @ObservationIgnored private lazy var liveListening = LiveListening()
 
     private init() {
         // UI tests start from a fresh install, whatever an earlier test left in the Keychain.
@@ -108,11 +123,73 @@ final class AppModel {
         }
     }
 
+    /// Back in the app: locks if it was away long enough, and asks to unlock.
+    func returned() {
+        locked = lock.returned()
+        if locked { unlock() }
+    }
+
+    func left() {
+        lock.left()
+    }
+
+    /// Asks for Face ID, Touch ID or the passcode; the library shows once it is given.
+    func unlock() {
+        guard locked, graph != nil, !unlocking else { return }
+        unlocking = true
+        LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Unlock Wallaby") { success, _ in
+            Task { @MainActor in
+                self.unlocking = false
+                if success {
+                    self.lock.unlocked()
+                    self.locked = false
+                }
+            }
+        }
+    }
+
+    /// Whether this phone can lock the app: it needs a passcode.
+    var canLock: Bool { LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) }
+
+    func setLock(_ on: Bool, minutes: Int) {
+        settings.appLock = on
+        settings.appLockMinutes = minutes
+        lock.set(on: on, minutes: Int32(minutes))
+        locked = lock.locked
+    }
+
     func becameActive() {
         guard let graph else { return }
         Task {
             _ = try? await graph.library.sync()
             try? await graph.listen.refreshQueue()
+        }
+        lookForCopiedLink()
+    }
+
+    /// Something new was copied that looks like a link: offer to save it. Only the pattern is checked,
+    /// which doesn't read the pasteboard or ask the reader; the link itself comes through a paste button.
+    private func lookForCopiedLink() {
+        let pasteboard = UIPasteboard.general
+        guard settings.offerCopiedLinks, pasteboard.changeCount != settings.copiedChangeCount else { return }
+        settings.copiedChangeCount = pasteboard.changeCount
+        guard pasteboard.hasURLs || pasteboard.hasStrings else { return }
+        pasteboard.detectPatterns(for: [\.probableWebURL]) { [weak self] result in
+            guard case let .success(found) = result, found.contains(\UIPasteboard.DetectedValues.probableWebURL) else { return }
+            Task { @MainActor in self?.copiedLinkOffered = true }
+        }
+    }
+
+    /// Saves the link from the paste button; what to tell the reader.
+    @MainActor
+    func saveCopied(_ urls: [URL]) async -> String {
+        copiedLinkOffered = false
+        guard let graph, let url = urls.first(where: { $0.scheme == "https" || $0.scheme == "http" }) else { return "There's no link to save." }
+        do {
+            let saved = try await graph.api.save(url: url.absoluteString, tags: [])
+            return saved.created ? "Saved “\(saved.entry.displayTitle)”." : "Already in your library."
+        } catch {
+            return error.message
         }
     }
 
@@ -142,6 +219,7 @@ final class AppModel {
         watching = graph.watchListen { [weak self] state in
             self?.listen = state
             self?.nowPlaying.update(state)
+            self?.liveListening.update(state)
         }
         nowPlaying.attach()
         watchingWidget = graph.watchWidget { [weak self] widget in self?.publishWidget(widget.toJson()) }
@@ -160,6 +238,7 @@ final class AppModel {
         watchingWidget?.cancel()
         watchingWidget = nil
         nowPlaying.detach()
+        liveListening.end()
         graph?.close()
         graph = nil
         listen = nil

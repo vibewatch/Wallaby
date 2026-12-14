@@ -182,4 +182,14 @@ class WallabyApiTest {
         val sent = Json.parseToJsonElement(requests.last().body!!).toString()
         assertTrue(sent.contains("\"prefix\":\"" + "x".repeat(26) + "Tides \""))
     }
+
+    @Test fun addsAPassageFromABookLeavingOutWhatWasNotGiven() = runTest {
+        val requests = mutableListOf<Request>()
+        val added = api(201, """{"book":{"id":"b1","title":"The Sea Around Us","author":""},"annotation":{"id":"a1","entryId":"b1","quote":"The sea"}}""", requests)
+            .addPassage(" The Sea Around Us ", " ", "The sea", note = "", page = 12)
+        assertEquals("b1", added.annotation.entryId)
+        assertEquals("POST", requests.last().method)
+        assertTrue(requests.last().url.endsWith("/api/books/passages"))
+        assertEquals("""{"title":"The Sea Around Us","passage":"The sea","page":12}""", requests.last().body)
+    }
 }

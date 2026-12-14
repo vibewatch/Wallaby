@@ -15,9 +15,14 @@ import com.vibewatch.wallaby.core.api.LibraryView
 import com.vibewatch.wallaby.core.api.QueueItem
 import com.vibewatch.wallaby.core.api.WallabyApi
 import com.vibewatch.wallaby.core.api.WallabyException
+import com.vibewatch.wallaby.core.api.sharedLink
 import com.vibewatch.wallaby.core.library.Tags
 import com.vibewatch.wallaby.core.listen.overviewPlans
+import com.vibewatch.wallaby.core.listen.ListenState
+import com.vibewatch.wallaby.core.listen.Track
 import com.vibewatch.wallaby.core.reader.ArticleImages
+import com.vibewatch.wallaby.core.reader.ArticleText
+import com.vibewatch.wallaby.core.speech.NarrationStatus
 import com.vibewatch.wallaby.core.reader.QuoteSelection
 import com.vibewatch.wallaby.core.speech.PlanSource
 import com.vibewatch.wallaby.core.speech.SpeechPlanPage
@@ -94,6 +99,24 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
             highlights = notes.map { note -> listOfNotNull(note.quote, note.text).joinToString(" — ") },
             tags = entry.tags,
         )
+    }
+
+    /**
+     * The link in [copied] (what the reader copied) to offer to save: once per link, and only when it
+     * isn't saved already. Null otherwise, and offline, where it couldn't be saved anyway.
+     */
+    suspend fun copiedLinkToOffer(copied: String?): String? {
+        val link = sharedLink(copied) ?: return null
+        if (store.offeredLink() == link) return null
+        val saved = try {
+            api.savedEntry(link)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return null
+        }
+        store.putOfferedLink(link)
+        return link.takeIf { saved == null }
     }
 
     /** The first page of a view as last seen, with changes made since; null when it was never seen. */
@@ -260,6 +283,25 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
         return offlineOr(change, { keepAnnotations(entryId) { it + local }; local }) {
             api.highlight(entryId, selection.quote, selection.prefix, selection.suffix, text).also { fresh -> keepAnnotations(entryId) { it + fresh } }
         }
+    }
+
+    /**
+     * Keeps the sentence being read aloud as a highlight, for the lock screen, the car and the
+     * headphones: null when no article is being read. Asking again for the same sentence gives back
+     * the highlight already made. Works offline like any highlight.
+     */
+    @Throws(Exception::class)
+    suspend fun highlightListening(state: ListenState): Annotation? {
+        val entryId = (state.track as? Track.Article)?.entryId ?: return null
+        val narration = state.narration
+        val sentence = narration.sentence ?: return null
+        if (narration.status == NarrationStatus.Idle || narration.text.isEmpty()) return null
+        // The article's paragraphs give the quote its context; the one being read stands in without them.
+        val texts = runCatching { paragraphs(entryId) }.getOrNull()?.takeIf { it.getOrNull(narration.paragraph) == narration.text }
+            ?: (List(narration.paragraph) { "" } + narration.text)
+        val selection = ArticleText.selection(texts, narration.paragraph, sentence) ?: return null
+        annotations(entryId).firstOrNull { it.quote == selection.quote }?.let { return it }
+        return highlight(entryId, selection)
     }
 
     /** Sets a highlight's note; offline, the change shows at once and is sent later. */

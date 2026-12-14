@@ -1,5 +1,18 @@
 package com.vibewatch.wallaby.e2e
 
+import androidx.lifecycle.Lifecycle
+import com.vibewatch.wallaby.app.AppLocks
+import org.junit.Assert.assertFalse
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
+import android.content.Intent
+import androidx.core.content.pm.ShortcutManagerCompat
+import com.vibewatch.wallaby.ShareActivity
+import android.os.Bundle
+import androidx.media3.session.SessionResult
+import com.vibewatch.wallaby.core.listen.Track
+import org.junit.Assert.assertTrue
 import android.content.ComponentName
 import android.content.Context
 import androidx.compose.ui.semantics.SemanticsActions
@@ -21,6 +34,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
@@ -193,6 +207,21 @@ class LiveServerTest {
             var session: Pair<Boolean, String?>? = null
             InstrumentationRegistry.getInstrumentation().runOnMainSync { session = controller.playWhenReady to controller.mediaMetadata.title?.toString() }
             assertEquals(true to upNext, session)
+
+            // Highlight sentence, as the notification, lock screen and car offer it, keeps what is being read.
+            var offered = false
+            InstrumentationRegistry.getInstrumentation().runOnMainSync { offered = controller.mediaButtonPreferences.any { it.sessionCommand == PlaybackService.HIGHLIGHT } }
+            assertTrue("the session offers Highlight sentence", offered)
+            compose.waitUntil(30_000) { graph.listen.state.narration.sentence != null }
+            val reading = graph.listen.state.narration
+            val pending = arrayOfNulls<com.google.common.util.concurrent.ListenableFuture<SessionResult>>(1)
+            InstrumentationRegistry.getInstrumentation().runOnMainSync { pending[0] = controller.sendCustomCommand(PlaybackService.HIGHLIGHT, Bundle.EMPTY) }
+            val result = pending[0]!!.get(30, TimeUnit.SECONDS)
+            assertEquals(SessionResult.RESULT_SUCCESS, result.resultCode)
+            val highlightId = result.extras.getString(PlaybackService.HIGHLIGHT_ID)
+            val entryId = (graph.listen.state.track as Track.Article).entryId
+            val saved = runBlocking { graph.api.annotations(entryId) }.first { it.id == highlightId }
+            assertTrue("“${saved.quote}” is from paragraph ${reading.paragraph}", saved.quote.isNotBlank() && reading.text.contains(saved.quote))
         } finally {
             InstrumentationRegistry.getInstrumentation().runOnMainSync { controller.release() }
         }
@@ -200,6 +229,99 @@ class LiveServerTest {
         runBlocking { ListenWidgetUpdates.toggle(context) }
         compose.waitUntil(10_000) { graph.listen.state.narration.status == NarrationStatus.Paused && !ListenWidgetUpdates.widget.value.playing }
         InstrumentationRegistry.getInstrumentation().runOnMainSync { graph.listen.stop() }
+    }
+
+    /** The launcher shortcuts, and Save to Wallaby on text selected in another app. */
+    @Test fun shortcutsAndSelectedTextSaveAndOpen() {
+        connectWithToken()
+        waitFor(hasText("Why bees dance"))
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val shortcuts = ShortcutManagerCompat.getShortcuts(context, ShortcutManagerCompat.FLAG_MATCH_MANIFEST).map { it.id }.toSet()
+        assertEquals(setOf("listen", "queue", "briefing", "save-copied", "passage"), shortcuts)
+
+        // The queue shortcut opens the queue over the library.
+        scenario!!.onActivity { it.startActivity(Intent(MainActivity.ACTION_QUEUE).setClass(it, MainActivity::class.java)) }
+        waitFor(hasTestTag("queue-screen"))
+
+        // Selected text with a link in it: offered Save to Wallaby, which saves the link.
+        val selecting = Intent(Intent.ACTION_PROCESS_TEXT).setType("text/plain")
+        assertTrue(context.packageManager.queryIntentActivities(selecting, 0).any { it.activityInfo.name == ShareActivity::class.java.name })
+        val url = runBlocking { context.wallaby.graph!!.library.entries(LibraryView.Unread).items.first { it.title == "Why bees dance" }.url }
+        val share = ActivityScenario.launch<ShareActivity>(Intent(selecting).setClass(context, ShareActivity::class.java).putExtra(Intent.EXTRA_PROCESS_TEXT, "Worth reading: $url, really"))
+        try {
+            // The card closes itself a few seconds after a save, and only then (a problem stays on
+            // screen). Step the test's frame clock meanwhile, which runs the card's composition.
+            val deadline = System.currentTimeMillis() + 30_000
+            while (share.state != Lifecycle.State.DESTROYED && System.currentTimeMillis() < deadline) {
+                compose.mainClock.advanceTimeByFrame()
+                Thread.sleep(50)
+            }
+            assertEquals("the card saved the link and closed itself", Lifecycle.State.DESTROYED, share.state)
+            // Already saved: it is still the same article.
+            assertEquals("Why bees dance", runBlocking { context.wallaby.graph!!.api.savedEntry(url) }?.title)
+        } finally {
+            share.close()
+        }
+    }
+
+    /** A page photographed from a paper book: its text read on the phone, added to the book as a highlight. */
+    @Test fun addsAPassageFromAPhotographedPage() {
+        connectWithToken()
+        waitFor(hasText("Why bees dance"))
+        // A page as the camera might see it: dark text on paper, a word broken across lines.
+        val page = android.graphics.Bitmap.createBitmap(1200, 500, android.graphics.Bitmap.Config.ARGB_8888)
+        android.graphics.Canvas(page).apply {
+            drawColor(android.graphics.Color.rgb(250, 246, 236))
+            val ink = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.rgb(30, 30, 30); textSize = 56f; typeface = android.graphics.Typeface.SERIF }
+            listOf("The sea has always chal-", "lenged the minds and", "imaginations of men.").forEachIndexed { line, text -> drawText(text, 60f, 140f + line * 110f, ink) }
+        }
+        val read = runBlocking { com.vibewatch.wallaby.scan.TextScan.read(page) }
+        assertTrue("read “$read”", read.contains("sea has always") && read.contains("imaginations of men"))
+
+        // The launcher shortcut opens the form; the recognized text goes in, then the book's name.
+        scenario!!.onActivity { it.startActivity(Intent(MainActivity.ACTION_PASSAGE).setClass(it, MainActivity::class.java)) }
+        waitFor(hasTestTag("passage-screen"))
+        compose.onNodeWithTag("passage").performTextInput(read)
+        compose.onNodeWithTag("book-title").performTextInput("The Sea Around Us")
+        compose.onNodeWithText("Add passage").performScrollTo().performClick()
+        val api = InstrumentationRegistry.getInstrumentation().targetContext.wallaby.graph!!.api
+        compose.waitUntil(30_000) { runBlocking { api.books() }.any { it.title == "The Sea Around Us" && it.passages == 1 } }
+        val book = runBlocking { api.books() }.first { it.title == "The Sea Around Us" }
+        val highlight = runBlocking { api.annotations(book.id) }.single()
+        assertTrue("joined “${highlight.quote}”", highlight.quote.contains("challenged the minds and imaginations of men"))
+        // The book opens in the reader in place of the form.
+        waitFor(hasContentDescription("Show the page").or(hasContentDescription("Show as text, to highlight")))
+        assertEquals(0, compose.onAllNodes(hasTestTag("passage-screen")).fetchSemanticsNodes().size)
+    }
+
+    /** The app lock hides the library on coming back, and the phone's screen lock opens it. */
+    @Test fun appLockAsksForTheScreenLock() {
+        connectWithToken()
+        waitFor(hasText("Why bees dance"))
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val device = UiDevice.getInstance(instrumentation)
+        val lock = context.wallaby.appLock
+        device.executeShellCommand("locksettings set-pin 1357")
+        try {
+            assertTrue("a screen lock is set", AppLocks.available(context))
+            instrumentation.runOnMainSync { lock.set(true, 0); AppLocks.save(context, lock) }
+            scenario!!.moveToState(Lifecycle.State.CREATED)
+            scenario!!.moveToState(Lifecycle.State.RESUMED)
+            assertTrue("locked on coming back", lock.locked)
+            // The system asks for the PIN at once, over the locked screen; the library isn't shown.
+            val asked = device.wait(Until.hasObject(By.focused(true).pkg(java.util.regex.Pattern.compile("^(?!${context.packageName}$).*"))), 15_000)
+            val shown = device.findObjects(By.textContains("")).mapNotNull { it.text }.filter { it.isNotBlank() }
+            assertTrue("the system asks for the screen lock; the screen shows: $shown", asked)
+            assertFalse("the library is hidden: $shown", "Why bees dance" in shown)
+            device.executeShellCommand("input text 1357")
+            device.executeShellCommand("input keyevent 66")
+            assertTrue("unlocked", device.wait(Until.hasObject(By.text("Why bees dance")), 20_000))
+            assertFalse(lock.locked)
+        } finally {
+            instrumentation.runOnMainSync { lock.set(false); AppLocks.save(context, lock) }
+            device.executeShellCommand("locksettings clear --old 1357")
+        }
     }
 
     private fun connectWithToken() {
@@ -211,11 +333,15 @@ class LiveServerTest {
     }
 
     private fun waitFor(matcher: SemanticsMatcher, timeout: Long = 30_000) {
-        // A slow emulator can keep Compose busy past Espresso's idle timeout: keep polling through it.
+        // A slow emulator can keep Compose busy past Espresso's idle timeout, and an activity taking a
+        // new intent has no screen for a moment: keep polling through both.
         compose.waitUntil(timeout) {
             try {
                 compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
             } catch (_: ComposeNotIdleException) {
+                false
+            } catch (error: IllegalStateException) {
+                if (error.message?.startsWith("No compose hierarchies found") != true) throw error
                 false
             }
         }

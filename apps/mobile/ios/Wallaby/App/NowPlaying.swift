@@ -40,6 +40,15 @@ final class NowPlaying {
         center.skipForwardCommand.addTarget { [weak self] _ in self?.session?.nextParagraph(); return .success }
         center.skipBackwardCommand.preferredIntervals = [15]
         center.skipBackwardCommand.addTarget { [weak self] _ in self?.session?.previousParagraph(); return .success }
+        // Highlight sentence, where the system offers it (CarPlay, and the lock screen on some iOS versions).
+        center.bookmarkCommand.localizedTitle = "Highlight sentence"
+        center.bookmarkCommand.localizedShortTitle = "Highlight"
+        center.bookmarkCommand.isEnabled = true
+        center.bookmarkCommand.addTarget { [weak self] _ in
+            guard let app = self?.app else { return .commandFailed }
+            Task { _ = try? await app.highlightListening() }
+            return .success
+        }
         center.changePlaybackRateCommand.supportedPlaybackRates = NarratorKt.narrationSpeeds.map { NSNumber(value: $0.floatValue) }
         center.changePlaybackRateCommand.addTarget { [weak self] event in
             guard let event = event as? MPChangePlaybackRateCommandEvent else { return .commandFailed }
@@ -64,7 +73,7 @@ final class NowPlaying {
         guard attached else { return }
         attached = false
         let center = MPRemoteCommandCenter.shared()
-        for command in [center.playCommand, center.pauseCommand, center.togglePlayPauseCommand, center.nextTrackCommand, center.previousTrackCommand, center.skipForwardCommand, center.skipBackwardCommand, center.changePlaybackRateCommand] {
+        for command in [center.playCommand, center.pauseCommand, center.togglePlayPauseCommand, center.nextTrackCommand, center.previousTrackCommand, center.skipForwardCommand, center.skipBackwardCommand, center.changePlaybackRateCommand, center.bookmarkCommand] {
             command.removeTarget(nil)
         }
         observers.forEach(NotificationCenter.default.removeObserver)

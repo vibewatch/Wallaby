@@ -54,6 +54,18 @@ targets:
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         ITSAppUsesNonExemptEncryption: false
+        NSFaceIDUsageDescription: Wallaby uses Face ID to unlock when App lock is on.
+        NSCameraUsageDescription: Wallaby reads the text of a book page you photograph, on this phone, to add the passage to your library.
+        # What is being read, on the lock screen and in the Dynamic Island.
+        NSSupportsLiveActivities: true
+        # The car's screen (CarPlayScene); SwiftUI makes the phone's own window scene.
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: true
+          UISceneConfigurations:
+            CPTemplateApplicationSceneSessionRoleApplication:
+              - UISceneClassName: CPTemplateApplicationScene
+                UISceneConfigurationName: CarPlay
+                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).CarPlayScene
         WallabyKeychainGroup: $(AppIdentifierPrefix)com.vibewatch.wallaby.shared
     entitlements:
       path: Wallaby/Wallaby.entitlements

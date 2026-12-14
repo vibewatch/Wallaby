@@ -73,8 +73,24 @@ import com.vibewatch.wallaby.core.api.LibraryTag
 import com.vibewatch.wallaby.core.library.Tags
 import com.vibewatch.wallaby.ui.TagPicker
 
-/** "Share → Wallaby" from any app: saves the shared link or PDF and gets out of the way. */
+/** The launcher shortcut that saves the link on the clipboard. */
+const val ACTION_SAVE_COPIED = "com.vibewatch.wallaby.action.SAVE_COPIED"
+
+/**
+ * "Share → Wallaby" from any app: saves the shared link or PDF and gets out of the way. Also "Save to
+ * Wallaby" on selected text (the link in it), and the launcher shortcut that saves the copied link.
+ */
 class ShareActivity : ComponentActivity() {
+    // Android only lets an app read the clipboard once its window has focus.
+    private val copiedLink = kotlinx.coroutines.CompletableDeferred<String?>()
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus || copiedLink.isCompleted) return
+        val clip = getSystemService(android.content.ClipboardManager::class.java)?.primaryClip
+        copiedLink.complete(clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()?.let(::sharedLink))
+    }
+
     private sealed interface Outcome {
         data object Saving : Outcome
         data class Saved(val entry: Entry, val existing: Boolean) : Outcome
@@ -84,12 +100,16 @@ class ShareActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val pdf = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.takeIf { intent.type == "application/pdf" }
-        val link = sharedLink(intent.getStringExtra(Intent.EXTRA_TEXT)) ?: sharedLink(intent.dataString)
+        val copied = intent.action == ACTION_SAVE_COPIED
+        val given = sharedLink(intent.getStringExtra(Intent.EXTRA_TEXT))
+            ?: sharedLink(intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString())
+            ?: sharedLink(intent.dataString)
         val graph = wallaby.graph
         val connection = graph?.connection
         setContent {
             WallabyTheme {
                 var outcome by remember { mutableStateOf<Outcome>(Outcome.Saving) }
+                var link by remember { mutableStateOf(given) }
                 var held by remember { mutableStateOf(false) }
                 var chosen by remember { mutableStateOf<List<String>>(emptyList()) }
                 var allTags by remember { mutableStateOf<List<LibraryTag>>(emptyList()) }
@@ -127,20 +147,23 @@ class ShareActivity : ComponentActivity() {
                     }
                 }
                 LaunchedEffect(Unit) {
+                    if (copied) link = copiedLink.await()
+                    val link = link
                     outcome = when {
                         graph == null -> Outcome.Problem("Not connected yet", "Connect Wallaby to your instance first, then share again.", connect = true)
                         pdf != null -> runCatching { uploadPdf(graph.api, pdf) }.fold(
                             onSuccess = { Outcome.Saved(it.entry, existing = !it.created) },
                             onFailure = { Outcome.Problem("Couldn’t save", it.message ?: "The PDF could not be saved.") },
                         )
-                        link == null -> Outcome.Problem("No link to save", "There is no web address in what was shared.")
+                        link == null -> Outcome.Problem("No link to save", if (copied) "There is no web address on the clipboard." else "There is no web address in what was shared.")
                         else -> runCatching { graph.api.save(link) }.fold(
                             onSuccess = { Outcome.Saved(it.entry, existing = !it.created) },
                             onFailure = { Outcome.Problem("Couldn’t save", it.message ?: "The link could not be saved.") },
                         )
                     }
-                    // Dismiss on its own after a moment, unless the reader has touched the card.
-                    if (outcome is Outcome.Saved) { delay(6_000); if (!held) finish() }
+                    // Dismiss on its own after a moment, unless the reader has touched the card. Timed
+                    // by the activity, not the composition, so it is six seconds of wall time.
+                    if (outcome is Outcome.Saved) lifecycleScope.launch { delay(6_000); if (!held) finish() }
                 }
                 // A tap outside the card dismisses it, once the save is no longer in flight.
                 Box(
@@ -174,9 +197,10 @@ class ShareActivity : ComponentActivity() {
                                     suggestionLimit = 6,
                                     modifier = Modifier.onFocusChanged { if (it.hasFocus) held = true },
                                 )
-                                if (link != null && pdf == null) {
+                                val shown = link
+                                if (shown != null && pdf == null) {
                                     following?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                                        ?: androidx.compose.material3.TextButton(onClick = { follow(link) }, enabled = !followBusy) {
+                                        ?: androidx.compose.material3.TextButton(onClick = { follow(shown) }, enabled = !followBusy) {
                                             Icon(Icons.Rounded.RssFeed, null, Modifier.size(18.dp))
                                             Text("  Follow this site")
                                         }

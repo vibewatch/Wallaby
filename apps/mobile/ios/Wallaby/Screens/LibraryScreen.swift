@@ -124,6 +124,7 @@ struct LibraryScreen: View {
                 Button { path.append(.queue) } label: { Label("Listen queue", systemImage: "list.bullet.below.rectangle") }
                 Button { adding = true } label: { Label("Save a link", systemImage: "plus") }
                 Menu {
+                    Button { path.append(.passage) } label: { Label("Add a book passage", systemImage: "camera.viewfinder") }
                     Button { path.append(.settings) } label: { Label("Settings", systemImage: "gearshape") }
                     Button(role: .destructive) { confirmDisconnect = true } label: { Label("Disconnect", systemImage: "rectangle.portrait.and.arrow.right") }
                 } label: { Label("More", systemImage: "ellipsis.circle") }

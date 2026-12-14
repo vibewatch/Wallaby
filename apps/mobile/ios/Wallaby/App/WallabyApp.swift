@@ -36,14 +36,16 @@ struct WallabyApp: App {
         WindowGroup {
             RootView()
                 .environment(app)
+                // With the app lock on, the app switcher shows a cover, not what was being read.
+                .overlay { if app.settings.appLock && phase != .active { PrivacyCover() } }
                 .onOpenURL { app.handle(url: $0) }
                 .onContinueUserActivity(CSSearchableItemActionType) { activity in
                     if let id = Spotlight.entryId(of: activity) { app.requestedEntry = id }
                 }
         }
         .onChange(of: phase) { _, now in
-            if now == .background { BackgroundRefresh.schedule(); app.refreshWidget() }
-            if now == .active { app.becameActive() }
+            if now == .background { BackgroundRefresh.schedule(); app.refreshWidget(); app.left() }
+            if now == .active { app.returned(); app.becameActive() }
         }
     }
 }
@@ -57,7 +59,9 @@ struct RootView: View {
     var body: some View {
         @Bindable var app = app
         Group {
-            if app.graph != nil && !introSeen {
+            if app.graph != nil && app.locked {
+                LockedView()
+            } else if app.graph != nil && !introSeen {
                 IntroView { introSeen = true }
             } else if let graph = app.graph {
                 MainView(graph: graph)
@@ -74,5 +78,33 @@ struct RootView: View {
                 secondaryButton: .cancel { app.pendingLink = nil }
             )
         }
+    }
+}
+
+/// Instead of the library while the app lock waits for Face ID, Touch ID or the passcode.
+struct LockedView: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "lock.fill").font(.system(size: 44)).foregroundStyle(.tint)
+            Text("Wallaby is locked").font(.title2.weight(.semibold))
+            Text("Unlock with Face ID, Touch ID or your passcode.").foregroundStyle(.secondary)
+            Button("Unlock") { app.unlock() }.buttonStyle(.borderedProminent)
+        }
+        .padding(32)
+        .onAppear { app.unlock() }
+        .accessibilityIdentifier("locked")
+    }
+}
+
+/// What the app switcher shows of Wallaby while the app lock is on.
+struct PrivacyCover: View {
+    var body: some View {
+        ZStack {
+            Rectangle().fill(.background)
+            Image(systemName: "lock.fill").font(.system(size: 44)).foregroundStyle(.secondary)
+        }
+        .ignoresSafeArea()
     }
 }

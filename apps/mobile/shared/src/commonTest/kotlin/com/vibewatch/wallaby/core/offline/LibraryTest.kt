@@ -90,6 +90,10 @@ class LibraryTest {
             val payload = body?.bytes?.decodeToString()?.let { Json.parseToJsonElement(it).jsonObject } ?: JsonObject(emptyMap())
             val parts = path.split("/")
             when {
+                method == "GET" && path == "entries" && query["url"] != null -> {
+                    val found = articles.values.filter { "https%3A%2F%2Fexample.com%2F${it.id}" == query["url"] }
+                    HttpResponse(200, """{"items":[${found.joinToString(",") { entryJson(it, false) }}],"page":1,"perPage":1,"total":${found.size}}""")
+                }
                 method == "GET" && path == "entries" && query["ids"] != null -> {
                     val list = query.getValue("ids").split(",").mapNotNull { articles[it] }
                     HttpResponse(200, """{"items":[${list.joinToString(",") { entryJson(it, query["include"] == "content") }}],"page":1,"perPage":${list.size},"total":${list.size}}""")
@@ -483,6 +487,55 @@ class LibraryTest {
         assertEquals("Nothing about insects here.", searchable.text)
         assertEquals(listOf("Nothing about insects — waggle dance notes"), searchable.highlights)
         assertEquals("example.com", searchable.site)
+    }
+
+    @Test fun highlightsTheSentenceBeingReadOnceOnlineOrOffline() = runTest {
+        val server = Server()
+        server.paragraphs["e2"] = listOf("Bees dance.", "They point at the sun. Then they waggle.")
+        val library = Library(server.api, store())
+        library.prefetch("af_heart", unread = 5, withVoice = false)
+        fun reading(sentence: IntRange?, status: com.vibewatch.wallaby.core.speech.NarrationStatus = com.vibewatch.wallaby.core.speech.NarrationStatus.Playing) =
+            com.vibewatch.wallaby.core.listen.ListenState(
+                track = com.vibewatch.wallaby.core.listen.Track.Article("e2", "Title e2"),
+                narration = com.vibewatch.wallaby.core.speech.NarrationState(status = status, paragraph = 1, paragraphCount = 2, text = "They point at the sun. Then they waggle.", sentence = sentence),
+            )
+
+        val first = library.highlightListening(reading(23..39))!!
+        assertEquals("Then they waggle.", first.quote)
+        assertEquals("Then they waggle.", server.notes.single().quote)
+        // Pressed twice for the same sentence: still one highlight.
+        assertEquals(first.id, library.highlightListening(reading(23..39))?.id)
+        assertEquals(1, server.notes.size)
+
+        // Offline: kept and sent later, with its context from the kept paragraphs.
+        server.online = false
+        val offline = library.highlightListening(reading(0..21, com.vibewatch.wallaby.core.speech.NarrationStatus.Paused))!!
+        assertTrue(offline.id.startsWith("local-"))
+        val sent = library.store.changes().single() as Change.AddAnnotation
+        assertEquals("Bees dance.\n", sent.prefix)
+        server.online = true
+        library.sync()
+        assertEquals(listOf("Then they waggle.", "They point at the sun."), server.notes.map { it.quote })
+
+        // Nothing being read, or an overview: nothing to highlight.
+        assertNull(library.highlightListening(reading(null)))
+        assertNull(library.highlightListening(reading(0..5, com.vibewatch.wallaby.core.speech.NarrationStatus.Idle)))
+        assertNull(library.highlightListening(com.vibewatch.wallaby.core.listen.ListenState()))
+    }
+
+    @Test fun offersACopiedLinkOnceAndOnlyWhenItIsNotSaved() = runTest {
+        val server = Server()
+        val library = Library(server.api, store())
+        assertNull(library.copiedLinkToOffer("no link here"))
+        assertNull(library.copiedLinkToOffer(null))
+        assertNull(library.copiedLinkToOffer("Read https://example.com/e1 later"), "already saved")
+        assertEquals("https://new.example/story", library.copiedLinkToOffer("Look: https://new.example/story."))
+        assertNull(library.copiedLinkToOffer("https://new.example/story"), "offered once")
+        // Offline it can't be saved, so it isn't offered, and is offered when back.
+        server.online = false
+        assertNull(library.copiedLinkToOffer("https://other.example/a"))
+        server.online = true
+        assertEquals("https://other.example/a", library.copiedLinkToOffer("https://other.example/a"))
     }
 
     private class CountingFileSystem(delegate: okio.FileSystem) : okio.ForwardingFileSystem(delegate) {

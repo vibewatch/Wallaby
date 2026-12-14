@@ -19,6 +19,9 @@ struct SettingsScreen: View {
     @State private var saving = false
     @State private var confirmClear = false
     @State private var notifyBriefing = AppModel.shared.settings.briefingNotifications
+    @State private var offerCopied = AppModel.shared.settings.offerCopiedLinks
+    @State private var lockOn = AppModel.shared.settings.appLock
+    @State private var lockAfter = AppModel.shared.settings.appLockMinutes
 
     var body: some View {
         Form {
@@ -37,6 +40,28 @@ struct SettingsScreen: View {
                 }
                 briefingSection(preferences.briefing)
                 reviewSection(preferences.review)
+                Section {
+                    Toggle(isOn: Binding(get: { lockOn }, set: { lockOn = $0; app.setLock($0, minutes: lockAfter) })) {
+                        VStack(alignment: .leading) {
+                            Text("Lock Wallaby")
+                            Text(app.canLock || lockOn ? "Ask for Face ID, Touch ID or your passcode to open Wallaby. The app switcher shows no picture of it." : "Set a passcode on this iPhone first.").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .disabled(!app.canLock && !lockOn)
+                    if lockOn {
+                        Picker("Lock", selection: Binding(get: { lockAfter }, set: { lockAfter = $0; app.setLock(true, minutes: $0) })) {
+                            ForEach(AppLock.Companion.shared.choices.map { Int(truncating: $0) }, id: \.self) { Text(AppLock.Companion.shared.label(minutes: Int32($0))).tag($0) }
+                        }
+                    }
+                } header: { Text("App lock") }
+                Section {
+                    Toggle(isOn: Binding(get: { offerCopied }, set: { offerCopied = $0; app.settings.offerCopiedLinks = $0 })) {
+                        VStack(alignment: .leading) {
+                            Text("Offer to save copied links")
+                            Text("When you come back with a new link copied, ask once whether to save it. Wallaby doesn't read what you copied unless you tap Paste.").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                } header: { Text("Saving") }
                 Section {
                     NavigationLink(value: Route.feeds) { Text("Sites you follow") }
                 } header: {
