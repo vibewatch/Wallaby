@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 
-import hoodiecrow from "hoodiecrow-imap";
+import imapkit from "imapkit";
 import { ImapFlow } from "imapflow";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -20,7 +20,7 @@ let directory: string;
 let db: typeof import("@/lib/db").db;
 let inboxes: typeof import("@/lib/newsletters/inbox");
 let userId: string;
-let server: ReturnType<typeof hoodiecrow> | undefined;
+let server: ReturnType<typeof imapkit> | undefined;
 
 function mail({ id, from, subject, html }: { id?: string; from: string; subject: string; html: string }): string {
   return [
@@ -50,7 +50,7 @@ const issue = (number: number) => `<html><body>
 </body></html>`;
 
 async function startServer(messages: string[]) {
-  server = hoodiecrow({
+  server = imapkit({
     plugins: ["ID", "ENABLE", "IDLE", "UIDPLUS", "MOVE", "NAMESPACE", "SPECIAL-USE"],
     users: { "reader@example.test": { password: "mailbox-secret" } },
     storage: { INBOX: { messages: messages.map((raw) => ({ raw })) }, "": { separator: "/", folders: {} } },

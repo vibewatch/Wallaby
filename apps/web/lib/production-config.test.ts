@@ -20,7 +20,6 @@ describe("production configuration", () => {
     expect(validateProductionEnvironment(studio)).toEqual({ warnings: [] });
     expect(validateProductionEnvironment({ ...studio, STRIPE_SECRET_KEY: "sk_test_x" }).warnings).toEqual([expect.stringMatching(/test-mode/)]);
     expect(() => validateProductionEnvironment({ ...studio, STRIPE_WEBHOOK_SECRET: "" })).toThrow(/provided together/);
-    expect(validateProductionEnvironment({ ...studio, AZURE_SPEECH_REGION: "eastus2" }).warnings).toEqual([expect.stringMatching(/no longer used/)]);
     expect(() => validateProductionEnvironment({ ...studio, WALLABY_IMAGE_ENDPOINT: "http://images.example" })).toThrow(/HTTPS/);
     expect(() => validateProductionEnvironment({ ...studio, WALLABY_IMAGE_SIZE: "big" })).toThrow(/1536x1024/);
     expect(validateProductionEnvironment({ ...studio, ANTHROPIC_API_KEY: "" }).warnings).toEqual([expect.stringMatching(/WALLABY_AI_PROVIDER/)]);

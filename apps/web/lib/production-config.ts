@@ -119,9 +119,6 @@ function validateStudio(env: Environment, issues: string[], warnings: string[]):
     if (!value(env, "AUTH_URL")) warnings.push("Set AUTH_URL so Stripe checkout returns readers to the public address");
   }
   validateTextProvider(env, issues);
-  if (value(env, "AZURE_SPEECH_REGION") || value(env, "AZURE_SPEECH_KEY") || value(env, "AZURE_SPEECH_RESOURCE_ID")) {
-    warnings.push("Azure Speech is no longer used: the natural voice runs in the reader's browser. Remove the AZURE_SPEECH_* settings");
-  }
   const imageEndpoint = value(env, "WALLABY_IMAGE_ENDPOINT");
   if (imageEndpoint) {
     let url: URL | null = null;
