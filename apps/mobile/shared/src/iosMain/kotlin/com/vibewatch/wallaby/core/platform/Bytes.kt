@@ -25,6 +25,8 @@ object NativeBytes {
 
     fun longData(values: LongArray): NSData = values.usePinned { NSData.create(bytes = it.addressOf(0), length = (values.size * Long.SIZE_BYTES).convert()) }
 
+    fun floatData(values: FloatArray): NSData = values.usePinned { NSData.create(bytes = it.addressOf(0), length = (values.size * Float.SIZE_BYTES).convert()) }
+
     fun floats(data: NSData): FloatArray = FloatArray(data.length.toInt() / Float.SIZE_BYTES).also { array ->
         if (array.isNotEmpty()) array.usePinned { memcpy(it.addressOf(0), data.bytes, (array.size * Float.SIZE_BYTES).convert()) }
     }

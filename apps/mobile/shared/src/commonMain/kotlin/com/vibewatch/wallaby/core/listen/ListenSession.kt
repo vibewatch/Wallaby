@@ -247,7 +247,7 @@ class ListenSession(
                 // A queued article in another language: say so and move on.
                 val next = state.upNext!!
                 play(next)
-                flow.update { it.copy(skipped = it.skipped + track.key, notice = "Skipped “${track.title}”: the natural voice speaks English.") }
+                flow.update { it.copy(skipped = it.skipped + track.key, notice = "Skipped “${track.title}”: the natural voice speaks English and Chinese.") }
             }
         }
     }

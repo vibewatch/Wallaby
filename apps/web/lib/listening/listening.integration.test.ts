@@ -312,7 +312,7 @@ describe.skipIf(!voiceInstalled)("speech plan cache", () => {
   it("plans a Chinese article for the Chinese model, names its files, and refuses other languages", async () => {
     const userId = session.userId = await newUser("plus");
     const entryId = await newEntry(userId, "<p>你好，世界！我有3本书。</p><p>银行还要开门。</p>", { language: "zh-CN" });
-    const response = await speechRoute.GET(get(`/api/entries/${entryId}/speech?voice=zm_010`), context(entryId));
+    const response = await speechRoute.GET(get(`/api/entries/${entryId}/speech?voice=bm_fable,zm_010`), context(entryId));
     expect(response.status).toBe(200);
     const body = await response.json() as Record<string, unknown> & { paragraphs: { chunks: { inputs: number[][] }[] }[] };
     expect(body).toMatchObject({

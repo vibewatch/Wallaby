@@ -59,7 +59,7 @@ class PrefetchWorker(context: Context, parameters: WorkerParameters) : Coroutine
         if (!graph.offlineSettings.enabled) return Result.success()
         return try {
             graph.store.limitBytes = graph.offlineSettings.limitMb * 1024L * 1024L
-            graph.library.prefetch(NarrationVoice.of(graph.listenSettings.voice).id, unread = graph.offlineSettings.unread)
+            graph.library.prefetch(NarrationVoice.preference(graph.listenSettings.voice), unread = graph.offlineSettings.unread)
             Result.success()
         } catch (error: WallabyException) {
             if (error.unreachable) Result.retry() else Result.failure()

@@ -6,8 +6,24 @@ import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 
-/** The voice model these plans are for; the server names the one its plans were made with. */
+/** The English voice model, shipped in the app; the server names the one its plans were made with. */
 const val VOICE_MODEL = "paradee-8m-v1.3"
+
+/** The Chinese voice model (Kokoro-82M v1.1-zh, int8), downloaded on first use. */
+const val CHINESE_VOICE_MODEL = "kokoro-82m-v1.1-zh-int8"
+
+/** The models this app can run. */
+val SPEECH_MODELS = setOf(VOICE_MODEL, CHINESE_VOICE_MODEL)
+
+/** `en` or `zh` when the natural voice speaks an article's language, as the server decides; null otherwise. */
+fun speechLanguageOf(language: String?): String? {
+    val tag = language?.trim()?.lowercase().orEmpty()
+    return when {
+        tag.isEmpty() || tag.startsWith("en") -> "en"
+        tag == "zh" || tag.startsWith("zh-") || tag.startsWith("zh_") || tag == "cmn" || tag.startsWith("cmn-") -> "zh"
+        else -> null
+    }
+}
 
 /**
  * One spoken word: its UTF-16 offsets in the paragraph, the first and last model token it is
@@ -47,6 +63,14 @@ class PlannedParagraph(val index: Int, val text: String, val chunks: List<Planne
 @Serializable
 data class Voice(val id: String, val index: Int)
 
+/** A file the device fetches from the instance before it can speak: a path there, its size, and its SHA-256. */
+@Serializable
+class ModelFile(val url: String, val sha256: String, val bytes: Long)
+
+/** The files of a downloaded model: the network and the chosen voice's style table. */
+@Serializable
+class ModelDownload(val model: ModelFile, val voice: ModelFile)
+
 /** A page of an article's speech plan, from `GET /api/entries/{id}/speech` (docs/API.md). */
 @Serializable
 class SpeechPlanPage(
@@ -56,6 +80,10 @@ class SpeechPlanPage(
     val paragraphCount: Int,
     val from: Int = 0,
     val paragraphs: List<PlannedParagraph>,
+    /** `en` or `zh`: which voices apply. */
+    val language: String = "en",
+    /** Set when the model is not part of the app. */
+    val download: ModelDownload? = null,
 )
 
 internal object PlannedWordSerializer : KSerializer<PlannedWord> {

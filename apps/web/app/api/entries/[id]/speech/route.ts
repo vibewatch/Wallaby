@@ -19,7 +19,7 @@ function wholeNumber(value: string | null, fallback: number): number | null {
  * Speech plans for an entry's paragraphs, for clients that run the natural voice on the device
  * themselves: model inputs and word-to-token alignment, but no audio. English articles are planned
  * for Paradee-8M, Chinese ones (`zh*`) for Kokoro v1.1-zh, whose files the response names in
- * `download` with their SHA-256. `?voice=af_heart&from=0&count=4`, or `?all=1` for the whole
+ * `download` with their SHA-256. `?voice=af_heart,zf_001&from=0&count=4`, or `?all=1` for the whole
  * article. Plans are cached, and the ETag lets a client that already has this plan skip the body.
  * Free with the plans that include the natural voice.
  */
@@ -52,7 +52,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   }
 
   const planner = await speechPlanner(language);
-  const voice = planner.voice(query.get("voice"));
+  // `voice` may list one voice per language (`af_heart,zf_001`); the first this model has wins.
+  const requested = (query.get("voice") ?? "").split(",").map((id) => id.trim());
+  const voice = planner.voice(requested.find((id) => planner.voices.includes(id)));
   const text = articleText(entry.content ?? "");
   const etag = speechPlanTag(text.contentHash, voice.id, all ? "all" : `${from}+${count}`, planner.model);
   // Not kept by browsers or proxies; the apps keep plans themselves and ask again with If-None-Match.

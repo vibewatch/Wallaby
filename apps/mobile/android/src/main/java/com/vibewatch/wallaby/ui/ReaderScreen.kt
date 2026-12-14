@@ -264,8 +264,8 @@ fun ReaderScreen(
                         ListenPanel(
                             state = listen,
                             session = graph.listen,
-                            onVoice = { graph.narrator.setVoice(it); graph.listenSettings.save(it.id, listen.narration.speed) },
-                            onSpeed = { graph.narrator.setSpeed(it); graph.listenSettings.save(listen.narration.voice.id, it) },
+                            onVoice = { graph.narrator.setVoice(it); graph.listenSettings.save(graph.narrator.state.voicePreference, listen.narration.speed) },
+                            onSpeed = { graph.narrator.setSpeed(it); graph.listenSettings.save(graph.narrator.state.voicePreference, it) },
                             onClose = graph.listen::stop,
                             onFollow = if (following) null else ({ following = true }),
                             modifier = Modifier.align(Alignment.BottomCenter),

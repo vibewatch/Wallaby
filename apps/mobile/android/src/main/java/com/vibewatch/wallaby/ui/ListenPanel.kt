@@ -102,7 +102,7 @@ fun ListenPanel(
             state.notice?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             SpokenText(narration)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                VoicePicker(narration.voice, onVoice)
+                VoicePicker(narration.currentVoice, NarrationVoice.forLanguage(narration.language), onVoice)
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = session::previousParagraph, enabled = narration.paragraph > 0) { Icon(Icons.Rounded.SkipPrevious, "Previous paragraph") }
@@ -224,7 +224,7 @@ private fun SpokenText(state: NarrationState) {
 }
 
 @Composable
-private fun VoicePicker(voice: NarrationVoice, onVoice: (NarrationVoice) -> Unit) {
+private fun VoicePicker(voice: NarrationVoice, options: List<NarrationVoice>, onVoice: (NarrationVoice) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         TextButton(onClick = { open = true }, modifier = Modifier.semantics { contentDescription = "Voice ${voice.label}" }) {
@@ -232,7 +232,8 @@ private fun VoicePicker(voice: NarrationVoice, onVoice: (NarrationVoice) -> Unit
             Text(" ${voice.label}", style = MaterialTheme.typography.titleSmall)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            NarrationVoice.entries.forEach { option ->
+            // The voices for the language being read (English or Chinese).
+            options.forEach { option ->
                 DropdownMenuItem(
                     text = {
                         Column {

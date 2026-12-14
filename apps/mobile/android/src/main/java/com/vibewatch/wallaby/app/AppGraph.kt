@@ -12,6 +12,8 @@ import com.vibewatch.wallaby.core.offline.OfflineStore
 import com.vibewatch.wallaby.core.speech.NarrationVoice
 import com.vibewatch.wallaby.core.speech.Narrator
 import com.vibewatch.wallaby.core.speech.PlanSource
+import com.vibewatch.wallaby.core.speech.SpeechModelFiles
+import com.vibewatch.wallaby.core.speech.SpeechModels
 import com.vibewatch.wallaby.data.KeystoreSealer
 import com.vibewatch.wallaby.data.ListenSettings
 import com.vibewatch.wallaby.data.OfflineSettings
@@ -44,13 +46,25 @@ class AppGraph(context: Context, val connection: Connection, onRejected: () -> U
     /** The reader's settings on the instance, once loaded. */
     val preferences: StateFlow<Preferences?> get() = mutablePreferences
 
+    /** Downloaded voice models (the Chinese voice), kept apart from the offline library and its limit. */
+    private val modelFiles = SpeechModelFiles(FileSystem.SYSTEM, appContext.filesDir.toOkioPath() / "speech-models") { url, onBytes ->
+        api.download(url, onBytes)
+    }
+    private val models = SpeechModels(
+        modelFiles,
+        FileSystem.SYSTEM,
+        english = { VoiceModel.get(appContext) },
+        chinese = { path -> VoiceModel.chinese(path) },
+    )
+
     val narrator = Narrator(
         scope,
         PlanSource { _, _ -> error("Nothing is open") },
-        model = { VoiceModel.get(appContext) },
+        model = { choice -> models.load(choice) },
         player = AudioTrackPlayer(),
         voice = NarrationVoice.of(listenSettings.voice),
         speed = listenSettings.speed,
+        chineseVoice = NarrationVoice.of(listenSettings.voice, "zh"),
     )
     val backend = LibraryListenBackend(library, scope) { mutablePreferences.value ?: loadPreferences() }
     val listen = ListenSession(scope, narrator, backend) { SystemClock.elapsedRealtime() }

@@ -1,7 +1,8 @@
 import Foundation
 import WallabyCore
 
-/// ONNX Runtime running Paradee-8M through the C runner, for the shared narration code.
+/// ONNX Runtime running a voice model through the C runner, for the shared narration code:
+/// Paradee-8M (English, bundled) or Kokoro v1.1-zh (Chinese, downloaded by the shared code).
 final class VoiceEngine: NSObject, OnnxEngine {
     private let engine: OpaquePointer?
     private let lock = NSLock()
@@ -12,7 +13,8 @@ final class VoiceEngine: NSObject, OnnxEngine {
         return error
     }
 
-    init(model: Data) {
+    /// [prepared] is true for a model used as it is (Kokoro); Paradee first gets its durations output.
+    init(model: Data, prepared: Bool = false) {
         let threads = Int32(min(4, max(1, ProcessInfo.processInfo.activeProcessorCount)))
         let size = 512
         var message = [CChar](repeating: 0, count: size)
@@ -20,8 +22,8 @@ final class VoiceEngine: NSObject, OnnxEngine {
             engine = nil
             error = "The voice is missing from this build."
         } else {
-            let prepared = OnnxSpeechModel.Companion.shared.prepare(model: model)
-            engine = prepared.withUnsafeBytes { raw in
+            let graph = prepared ? model : OnnxSpeechModel.Companion.shared.prepare(model: model)
+            engine = graph.withUnsafeBytes { raw in
                 paradee_engine_create(raw.baseAddress, raw.count, threads, &message, size)
             }
             error = engine == nil ? VoiceEngine.text(message) : nil
@@ -59,6 +61,35 @@ final class VoiceEngine: NSObject, OnnxEngine {
         )
     }
 
+    func speak(inputIds: Data, tokenCount: Int32, style: Data, speed: Float) -> OnnxOutput? {
+        guard let engine else { return nil }
+        var waveform: UnsafeMutablePointer<Float>?
+        var durations: UnsafeMutablePointer<Float>?
+        var waveformCount = 0
+        var durationsCount = 0
+        let size = 512
+        var message = [CChar](repeating: 0, count: size)
+        let status = inputIds.withUnsafeBytes { ids in
+            style.withUnsafeBytes { vector in
+                paradee_engine_run_style(engine, ids.bindMemory(to: Int64.self).baseAddress, Int(tokenCount),
+                                         vector.bindMemory(to: Float.self).baseAddress, speed,
+                                         &waveform, &waveformCount, &durations, &durationsCount, &message, size)
+            }
+        }
+        guard status == 0, let waveform, let durations else {
+            lock.lock(); error = VoiceEngine.text(message); lock.unlock()
+            return nil
+        }
+        defer {
+            paradee_free(waveform)
+            paradee_free(durations)
+        }
+        return OnnxOutput(
+            waveform: Data(bytes: waveform, count: waveformCount * MemoryLayout<Float>.size),
+            durations: Data(bytes: durations, count: durationsCount * MemoryLayout<Float>.size)
+        )
+    }
+
     private static func text(_ characters: [CChar]) -> String {
         characters.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
     }
@@ -75,8 +106,16 @@ enum VoiceModel {
         return OnnxSpeechModel(engine: VoiceEngine(model: data))
     }
 
-    /// The loader the shared graph calls off the main thread.
-    nonisolated static func loader() -> () -> SpeechModel {
-        { VoiceModel.load() }
+    /// The loader the shared graph calls off the main thread: the bundled English model for nil,
+    /// or the downloaded Chinese model at a path (already checked against its SHA-256).
+    nonisolated static func loader() -> (String?) -> OnnxEngine {
+        { path in
+            guard let path else {
+                let data = url().flatMap { try? Data(contentsOf: $0, options: .mappedIfSafe) } ?? Data()
+                return VoiceEngine(model: data)
+            }
+            let data = (try? Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe)) ?? Data()
+            return VoiceEngine(model: data, prepared: true)
+        }
     }
 }

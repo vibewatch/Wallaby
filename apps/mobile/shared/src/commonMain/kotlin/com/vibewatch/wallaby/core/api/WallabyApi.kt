@@ -13,6 +13,7 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpMethod
 import io.ktor.http.content.ByteArrayContent
 import io.ktor.http.encodeURLParameter
+import io.ktor.utils.io.readAvailable
 import io.ktor.utils.io.readUTF8Line
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
@@ -51,6 +52,14 @@ fun interface HttpTransport {
         if (response.status in 200..299) response.body.lineSequence().filter { it.isNotBlank() }.forEach { onLine(it) }
         return response
     }
+
+    /**
+     * Fetches a large binary file a chunk at a time, handing each to [onBytes] (the first `count`
+     * bytes of the array). The response's body is only read for an error.
+     */
+    @Throws(Exception::class)
+    suspend fun download(url: String, headers: Map<String, String>, onBytes: suspend (ByteArray, Int) -> Unit): HttpResponse =
+        throw UnsupportedOperationException("This connection cannot download files.")
 }
 
 /** A failure with a message written for the reader. [status] is 0 when the instance could not be reached. */
@@ -285,6 +294,28 @@ class WallabyApi(private val connection: Connection, private val transport: Http
         events.chunked(50).forEach { send("POST", "usage", jsonBody(UsageReport.serializer(), UsageReport(it))) }
     }
 
+    /**
+     * Downloads a file the instance serves, such as a speech model named in a plan's `download`
+     * (`/api/speech-models/…`), a chunk at a time. Only paths on this instance: the token goes nowhere else.
+     */
+    @Throws(Exception::class)
+    suspend fun download(url: String, onBytes: suspend (ByteArray, Int) -> Unit) {
+        require(url.startsWith("/api/") && ".." !in url) { "Not a file on this instance: $url" }
+        val headers = mapOf("Authorization" to "Bearer ${connection.token}", "Accept" to "application/octet-stream")
+        val response = try {
+            transport.download("${connection.baseUrl}$url", headers, onBytes)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: WallabyException) {
+            throw error
+        } catch (error: Exception) {
+            throw WallabyException("Could not download the voice from your Wallaby instance. Check your connection.", cause = error)
+        }
+        if (response.status in 200..299) return
+        if (response.status == 401) onRejected?.invoke()
+        throw failure(response)
+    }
+
     // Plumbing
 
     internal suspend inline fun <reified T> get(path: String): T = json.decodeFromString(send("GET", path, null).body)
@@ -380,6 +411,27 @@ class KtorTransport(private val client: HttpClient = defaultClient) : HttpTransp
             while (true) {
                 val line = channel.readUTF8Line() ?: break
                 if (line.isNotBlank()) onLine(line)
+            }
+            HttpResponse(response.status.value, "", responseHeaders)
+        }
+
+    override suspend fun download(url: String, headers: Map<String, String>, onBytes: suspend (ByteArray, Int) -> Unit): HttpResponse =
+        client.prepareRequest(url) {
+            configure("GET", headers, null)
+            // A 127 MB model on a slow connection: bounded by the time between bytes, not the whole download.
+            timeout {
+                requestTimeoutMillis = 60 * 60_000L
+                socketTimeoutMillis = 60_000L
+            }
+        }.execute { response ->
+            val responseHeaders = response.headers.entries().associate { it.key to it.value.joinToString(",") }
+            if (response.status.value !in 200..299) return@execute HttpResponse(response.status.value, response.bodyAsText(), responseHeaders)
+            val channel = response.bodyAsChannel()
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val count = channel.readAvailable(buffer, 0, buffer.size)
+                if (count == -1) break
+                if (count > 0) onBytes(buffer, count)
             }
             HttpResponse(response.status.value, "", responseHeaders)
         }

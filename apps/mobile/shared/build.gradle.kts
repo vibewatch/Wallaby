@@ -60,4 +60,7 @@ tasks.withType<JavaCompile>().configureEach { options.release.set(17) }
 tasks.withType<Test>().configureEach {
     dependsOn(":android:fetchVoice")
     systemProperty("wallaby.voice", rootProject.layout.projectDirectory.dir("android/build/generated/voice/paradee").asFile.absolutePath)
+    // The Chinese voice is a 127 MB download the build does not fetch; KokoroModelTest runs when
+    // WALLABY_KOKORO_DIR names a directory with model_int8.onnx and zf_001.bin, and is skipped otherwise.
+    systemProperty("wallaby.kokoro", providers.environmentVariable("WALLABY_KOKORO_DIR").orNull ?: "")
 }

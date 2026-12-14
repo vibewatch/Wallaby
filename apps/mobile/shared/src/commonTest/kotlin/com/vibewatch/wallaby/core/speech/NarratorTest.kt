@@ -53,7 +53,8 @@ class NarratorTest {
         narrator.start(0)
         advanceUntilIdle()
         assertEquals(listOf(9_600, 9_600, 9_600), player.played)
-        assertEquals(listOf("af_heart" to 0, "af_heart" to 2), requests)
+        // The plans are asked for with one voice per language, English first.
+        assertEquals(listOf("af_heart,zf_001" to 0, "af_heart,zf_001" to 2), requests)
         assertEquals(NarrationStatus.Finished, narrator.state.status)
         assertEquals(3, narrator.state.paragraphCount)
     }
@@ -91,7 +92,7 @@ class NarratorTest {
         advanceUntilIdle()
         assertEquals(NarrationVoice.Fable, narrator.state.voice)
         assertEquals(1, narrator.state.paragraph)
-        assertEquals("bm_fable" to 1, requests.last())
+        assertEquals("bm_fable,zf_001" to 1, requests.last())
         narrator.previous()
         advanceUntilIdle()
         assertEquals("Word 0.", narrator.state.text)
@@ -114,5 +115,53 @@ class NarratorTest {
         empty.start(0)
         advanceUntilIdle()
         assertEquals("This article has nothing to read aloud.", empty.state.message)
+    }
+
+    @Test fun readsChineseWithTheChineseModelAndVoice() = runTest {
+        val download = ModelDownload(ModelFile("/api/speech-models/m/model.onnx", "a".repeat(64), 10), ModelFile("/api/speech-models/m/voices/zm_010.bin", "b".repeat(64), 10))
+        val requests = mutableListOf<String>()
+        val choices = mutableListOf<ModelChoice>()
+        val plans = PlanSource { voice, from ->
+            requests += voice
+            val chinese = NarrationVoice.of(voice, "zh")
+            val base = page(voice, from, model = CHINESE_VOICE_MODEL)
+            SpeechPlanPage(base.model, Voice(chinese.id, NarrationVoice.forLanguage("zh").indexOf(chinese)), 24_000, base.paragraphCount, from, base.paragraphs, "zh", download)
+        }
+        val player = FakePlayer().apply { gate = CompletableDeferred() }
+        val narrator = Narrator(this, plans, { choice -> choices += choice; model }, player, compute = StandardTestDispatcher(testScheduler), chineseVoice = NarrationVoice.ChineseMale2)
+        narrator.start(0)
+        advanceUntilIdle()
+        assertEquals("af_heart,zm_010", requests.first())
+        assertEquals("zh", narrator.state.language)
+        assertEquals(NarrationVoice.ChineseMale2, narrator.state.currentVoice)
+        assertEquals(CHINESE_VOICE_MODEL, choices.first().model)
+        assertEquals(Voice("zm_010", 4), choices.first().voice)
+        assertEquals(download, choices.first().download)
+
+        // An English voice is kept for later without remaking the Chinese speech.
+        val asked = requests.size
+        narrator.setVoice(NarrationVoice.Puck)
+        advanceUntilIdle()
+        assertEquals(asked, requests.size)
+        assertEquals("am_puck,zm_010", narrator.state.voicePreference)
+        // A Chinese voice remakes it.
+        narrator.setVoice(NarrationVoice.ChineseFemale2)
+        advanceUntilIdle()
+        assertEquals("am_puck,zf_002", requests.last())
+        narrator.release()
+    }
+
+    @Test fun savesOneVoicePerLanguage() {
+        assertEquals(NarrationVoice.Heart, NarrationVoice.of(null))
+        assertEquals(NarrationVoice.ChineseFemale1, NarrationVoice.of(null, "zh"))
+        assertEquals(NarrationVoice.Fable, NarrationVoice.of("bm_fable"))
+        assertEquals(NarrationVoice.ChineseFemale1, NarrationVoice.of("bm_fable", "zh"))
+        assertEquals(NarrationVoice.ChineseMale3, NarrationVoice.of("af_heart,zm_011", "zh"))
+        assertEquals("bm_fable,zf_001", NarrationVoice.preference("bm_fable"))
+        assertEquals("af_heart,zm_009", NarrationVoice.preference("zm_009"))
+        assertEquals(listOf("zf_001", "zf_002", "zf_003", "zm_009", "zm_010", "zm_011"), NarrationVoice.forLanguage("zh").map { it.id })
+        assertEquals("zh", speechLanguageOf("zh-CN"))
+        assertEquals("en", speechLanguageOf(null))
+        assertEquals(null, speechLanguageOf("fr"))
     }
 }
