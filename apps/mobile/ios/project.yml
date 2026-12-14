@@ -1,0 +1,147 @@
+# The iOS app, generated with XcodeGen: `xcodegen generate` in this directory. The shared Kotlin
+# core (../shared) is built into WallabyCore.framework by Gradle from a build phase, and ONNX
+# Runtime comes from Vendor/ (scripts/fetch-onnxruntime.sh).
+name: Wallaby
+options:
+  bundleIdPrefix: com.vibewatch
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+  developmentLanguage: en
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    # Gradle writes outside the sandbox Xcode gives scripts.
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+    DEAD_CODE_STRIPPING: YES
+    KOTLIN_FRAMEWORKS: $(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)
+
+targets:
+  Wallaby:
+    type: application
+    platform: iOS
+    sources:
+      - path: Wallaby
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.vibewatch.wallaby
+        PRODUCT_NAME: Wallaby
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_OBJC_BRIDGING_HEADER: Wallaby/Wallaby-Bridging-Header.h
+        FRAMEWORK_SEARCH_PATHS: $(inherited) $(KOTLIN_FRAMEWORKS)
+        # WallabyCore and ONNX Runtime are static; ONNX Runtime is C++, with a Core ML provider that uses SQLite.
+        OTHER_LDFLAGS: $(inherited) -framework WallabyCore -lc++ -lsqlite3 -framework CoreML
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGN_ENTITLEMENTS: Wallaby/Wallaby.entitlements
+    info:
+      path: Wallaby/Info.plist
+      properties:
+        CFBundleDisplayName: Wallaby
+        UILaunchScreen: {}
+        UIApplicationSupportsIndirectInputEvents: true
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        # Listening carries on with the screen off; the offline library refreshes in the background.
+        UIBackgroundModes: [audio, fetch]
+        BGTaskSchedulerPermittedIdentifiers: [com.vibewatch.wallaby.refresh]
+        CFBundleURLTypes:
+          - CFBundleURLName: com.vibewatch.wallaby
+            CFBundleURLSchemes: [wallaby]
+        # Plain HTTP only for an instance on the local network, as on Android.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        ITSAppUsesNonExemptEncryption: false
+        WallabyKeychainGroup: $(AppIdentifierPrefix)com.vibewatch.wallaby.shared
+    entitlements:
+      path: Wallaby/Wallaby.entitlements
+      properties:
+        keychain-access-groups: [$(AppIdentifierPrefix)com.vibewatch.wallaby.shared]
+    dependencies:
+      - framework: Vendor/onnxruntime.xcframework
+        embed: false
+      - target: WallabyShare
+    preBuildScripts:
+      - name: Build the shared core
+        basedOnDependencyAnalysis: false
+        script: |
+          set -e
+          cd "$SRCROOT/.."
+          ./gradlew --console=plain :shared:embedAndSignAppleFrameworkForXcode :android:fetchVoice
+    postCompileScripts:
+      - name: Bundle the voice
+        basedOnDependencyAnalysis: false
+        script: |
+          set -e
+          target="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/paradee"
+          mkdir -p "$target"
+          cp "$SRCROOT/../android/build/generated/voice/paradee/paradee_int8.onnx" "$SRCROOT/../android/build/generated/voice/paradee/LICENSE" "$target/"
+
+  WallabyShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Share
+      - path: Wallaby/Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.vibewatch.wallaby.share
+        PRODUCT_NAME: WallabyShare
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_ENTITLEMENTS: Share/Share.entitlements
+    info:
+      path: Share/Info.plist
+      properties:
+        CFBundleDisplayName: Wallaby
+        WallabyKeychainGroup: $(AppIdentifierPrefix)com.vibewatch.wallaby.shared
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+              NSExtensionActivationSupportsText: true
+              NSExtensionActivationSupportsFileWithMaxCount: 1
+    entitlements:
+      path: Share/Share.entitlements
+      properties:
+        keychain-access-groups: [$(AppIdentifierPrefix)com.vibewatch.wallaby.shared]
+
+  WallabyTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: WallabyTests
+    dependencies:
+      - target: Wallaby
+    settings:
+      base:
+        FRAMEWORK_SEARCH_PATHS: $(inherited) $(KOTLIN_FRAMEWORKS)
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/Wallaby.app/Wallaby
+        BUNDLE_LOADER: $(TEST_HOST)
+        GENERATE_INFOPLIST_FILE: YES
+
+  WallabyUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: WallabyUITests
+    dependencies:
+      - target: Wallaby
+    settings:
+      base:
+        TEST_TARGET_NAME: Wallaby
+        GENERATE_INFOPLIST_FILE: YES
+
+schemes:
+  Wallaby:
+    build:
+      targets:
+        Wallaby: all
+    test:
+      gatherCoverageData: false
+      targets:
+        - WallabyTests
+        - WallabyUITests

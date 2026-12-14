@@ -46,9 +46,8 @@ class ParadeeModel(modelBytes: ByteArray, threads: Int = 2) : SpeechModel, AutoC
         return FloatArray(buffer.remaining()).also(buffer::get)
     }
 
-    companion object {
-        const val WAVEFORM = "waveform"
-        /** Paradee's per-token durations, 600 samples (25 ms) per frame. */
-        const val DURATIONS = "/Clip_output_0"
+    private companion object {
+        const val WAVEFORM = Paradee.WAVEFORM
+        const val DURATIONS = Paradee.DURATIONS
     }
 }

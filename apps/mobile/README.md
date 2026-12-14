@@ -1,9 +1,21 @@
-# Wallaby for Android
+# Wallaby for Android and iOS
 
-A native client for your own Wallaby instance: browse the library, read saved
-articles, star and archive them, and save links from any app's **Share** menu.
-It talks to the [JSON API](../../docs/API.md) with a personal API token and has no
-server of its own.
+Native clients for your own Wallaby instance: browse the library, read saved
+articles, listen to them, star and archive them, and save links and PDFs from any
+app's **Share** menu. They talk to the [JSON API](../../docs/API.md) with a personal
+API token and have no server of their own.
+
+## Layout
+
+- `shared/` — the core both apps run, in Kotlin Multiplatform: the API client,
+  the offline library, the reader document, the listen session and queue, and
+  the natural voice's planning and timing. Android uses its JVM build; iOS links
+  it as the static framework `WallabyCore`.
+- `android/` — the Android app, Jetpack Compose and Media3.
+- `ios/` — the iOS app, SwiftUI, generated with XcodeGen from `ios/project.yml`.
+
+The feature list below describes both apps; where they differ, the iOS section
+says so.
 
 - Unread, Starred, Archive, and All views with search, pull to refresh, and paging,
   article thumbnails, and a **Continue reading** card for the article you left
@@ -69,7 +81,58 @@ ONNX Runtime for Android includes a telemetry client that reports to Microsoft.
 The app removes it from its manifest and turns telemetry off, so it still
 contacts nothing but your instance.
 
-## Build
+## iOS
+
+The iOS app (iOS 17 and newer) has the same screens on the shared core:
+connect (address and token, or the `wallaby://connect` QR link, confirmed
+first), the library with its views, search, offline banner, and long-press
+actions, the reader, Listen with the sleep timer and the queue, Settings, and
+Studio. Differences from Android:
+
+- Listening shows on the lock screen, in Control Center, and in CarPlay's Now
+  Playing through `MPNowPlayingInfoCenter`, and keeps playing in the background.
+  It pauses for calls and when headphones are unplugged.
+- The reader is a `WKWebView` with JavaScript turned off; while an article is read
+  aloud, the spoken sentence is found with the web view's own find-in-page.
+- The connection lives in the Keychain (after first unlock, this device only), in
+  an access group the **Share** extension shares. The extension saves links and
+  PDFs up to 25 MB with plain `URLSession`, so it does not load the Kotlin runtime.
+- The offline library is in Application Support with file protection until first
+  unlock, excluded from backups. Background app refresh syncs changes, keeps
+  articles offline, and announces the daily briefing.
+- The natural voice runs on ONNX Runtime's C API (`ios/Wallaby/Speech/ParadeeEngine.c`),
+  with telemetry turned off (`ORT_DISABLE_TELEMETRY` and `DisableTelemetryEvents`);
+  playback is AVAudioEngine with a time-pitch unit for speed.
+
+### Build iOS
+
+Requires macOS with Xcode 26, JDK 17, and [XcodeGen](https://github.com/yonaskolb/XcodeGen)
+(`brew install xcodegen`). The Android SDK is not needed.
+
+```sh
+cd apps/mobile
+ios/scripts/fetch-onnxruntime.sh        # ONNX Runtime 1.32.0 for iOS, into ios/Vendor (checked by SHA-256)
+./gradlew :shared:iosSimulatorArm64Test # the shared tests on the iOS simulator
+cd ios && xcodegen generate && open Wallaby.xcodeproj
+```
+
+ONNX Runtime comes from Microsoft's official NuGet package
+`Microsoft.ML.OnnxRuntime`, whose `runtimes/ios/native` folder holds the
+xcframework; both the package and the xcframework are pinned by SHA-256. Its
+CocoaPods download host serves a certificate for another domain, so it is not
+used.
+
+Xcode's first build phase runs Gradle to build `WallabyCore` and fetch the voice
+model, and a later phase copies the model into the app. Tests run with
+`xcodebuild test -scheme Wallaby -destination 'platform=iOS Simulator,name=iPhone 17'`:
+unit tests speak with the bundled voice and check the core from Swift, and a UI
+test checks a fresh install opens on the connect screen. CI runs both on every
+push, in the `ios` job.
+
+To run on a phone, set your team in the project's signing settings. The app and
+its extension share the Keychain group `com.vibewatch.wallaby.shared`.
+
+## Build Android
 
 Requires JDK 17 and the Android SDK with platform `android-37.1`
 (`sdkmanager "platforms;android-37.1"`). Point Gradle at the SDK with

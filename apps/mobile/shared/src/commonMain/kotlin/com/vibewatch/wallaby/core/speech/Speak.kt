@@ -5,6 +5,7 @@ class Synthesis(val samples: FloatArray, val durations: FloatArray)
 
 /** Turns one row of token ids into speech; [ParadeeModel] on the device, a fake in tests. */
 fun interface SpeechModel {
+    @Throws(Exception::class)
     fun synthesize(inputIds: LongArray, voice: Int, speed: Float): Synthesis
 }
 

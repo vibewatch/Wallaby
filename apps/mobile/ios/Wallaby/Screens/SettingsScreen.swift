@@ -1,0 +1,159 @@
+import SwiftUI
+import WallabyCore
+
+private let languages: [(String, String)] = [
+    ("zh-CN", "Chinese (Simplified)"), ("zh-TW", "Chinese (Traditional)"), ("ja", "Japanese"), ("ko", "Korean"),
+    ("es", "Spanish"), ("fr", "French"), ("de", "German"), ("pt", "Portuguese"), ("en", "English"),
+]
+private let briefingTimes = ["05:30", "06:00", "06:30", "07:00", "07:30", "08:00", "09:00"]
+
+/// The reader's settings on the instance (shared with the web) and this phone's offline library.
+struct SettingsScreen: View {
+    let graph: WallabyGraph
+    @Environment(AppModel.self) private var app
+    @State private var preferences: Preferences?
+    @State private var error: String?
+    @State private var offlineEnabled = AppModel.shared.settings.offlineEnabled
+    @State private var limit = AppModel.shared.settings.offlineLimitMb
+    @State private var used: Int64 = 0
+    @State private var saving = false
+    @State private var confirmClear = false
+
+    var body: some View {
+        Form {
+            if let error {
+                Section { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
+            }
+            if let preferences {
+                Section("Listening") {
+                    Toggle(isOn: Binding(get: { preferences.autoArchiveListened }, set: { save(PreferenceChanges(autoArchiveListened: KotlinBoolean(bool: $0), briefing: nil, usageMetrics: nil, translationLanguage: nil)) })) {
+                        VStack(alignment: .leading) {
+                            Text("Archive articles when finished")
+                            Text("After the voice reads an article to the end.").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                briefingSection(preferences.briefing)
+                Section("Studio") {
+                    Picker("Translate into", selection: Binding(get: { preferences.translationLanguage }, set: { save(PreferenceChanges(autoArchiveListened: nil, briefing: nil, usageMetrics: nil, translationLanguage: $0)) })) {
+                        ForEach(languages, id: \.0) { code, name in Text(name).tag(code) }
+                    }
+                }
+                Section("Privacy") {
+                    Toggle(isOn: Binding(get: { preferences.usageMetrics }, set: { save(PreferenceChanges(autoArchiveListened: nil, briefing: nil, usageMetrics: KotlinBoolean(bool: $0), translationLanguage: nil)) })) {
+                        VStack(alignment: .leading) {
+                            Text("Share usage counts with my instance")
+                            Text("Minutes listened and features used, never article text. Only your instance’s administrator sees totals.").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            } else if error == nil {
+                Section { ProgressView() }
+            }
+            offlineSection
+        }
+        .navigationTitle("Settings")
+        .confirmationDialog("Clear offline data?", isPresented: $confirmClear, titleVisibility: .visible) {
+            Button("Clear", role: .destructive) {
+                // Changes not yet sent are kept and still go out.
+                let pending = graph.store.changes()
+                graph.store.clear()
+                graph.store.putChanges(changes: pending)
+                used = graph.store.usedBytes()
+            }
+        } message: {
+            Text("Articles and voice saved on this phone are removed. Your library on the instance is not changed.")
+        }
+        .task {
+            used = graph.store.usedBytes()
+            do {
+                preferences = try await graph.api.preferences()
+            } catch {
+                self.error = error.message
+            }
+        }
+    }
+
+    private func briefingSection(_ briefing: BriefingSettings) -> some View {
+        Section {
+            Toggle(isOn: Binding(get: { briefing.enabled }, set: { update(briefing, enabled: $0) })) {
+                VStack(alignment: .leading) {
+                    Text("Make a briefing each morning")
+                    Text("A two-voice audio overview of your recent saves, first in your listen queue. Uses Studio credits.").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            if briefing.enabled {
+                Picker("Time", selection: Binding(get: { briefing.time }, set: { update(briefing, time: $0) })) {
+                    ForEach(Array(Set(briefingTimes + [briefing.time])).sorted(), id: \.self) { Text($0).tag($0) }
+                }
+                Picker("Length", selection: Binding(get: { Int(briefing.length) }, set: { update(briefing, length: $0) })) {
+                    ForEach([5, 10, 15], id: \.self) { Text("\($0) min").tag($0) }
+                }
+                Picker("From", selection: Binding(get: { briefing.source.kind == "unread" }, set: { update(briefing, unread: $0) })) {
+                    Text("Yesterday’s saves").tag(false)
+                    Text("Newest unread").tag(true)
+                }
+            }
+        } header: { Text("Daily briefing") }
+    }
+
+    private var offlineSection: some View {
+        Section {
+            Toggle(isOn: $offlineEnabled) {
+                VStack(alignment: .leading) {
+                    Text("Keep articles for offline")
+                    Text("In the background: your listen queue, then the newest unread and starred articles, with their voice.").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .onChange(of: offlineEnabled) { _, now in
+                app.settings.offlineEnabled = now
+                if now { saveNow() }
+            }
+            Picker("Storage limit", selection: $limit) {
+                ForEach(AppSettings.offlineLimits, id: \.self) { Text("\($0) MB").tag($0) }
+            }
+            .onChange(of: limit) { _, now in
+                app.settings.offlineLimitMb = now
+                graph.store.limitBytes = Int64(now) * 1024 * 1024
+                graph.store.evict(keep: [])
+                used = graph.store.usedBytes()
+            }
+            LabeledContent("Using", value: ByteCountFormatter.string(fromByteCount: used, countStyle: .file))
+            Button(saving ? "Saving…" : "Save now") { saveNow() }.disabled(saving)
+            Button("Clear", role: .destructive) { confirmClear = true }
+        } header: { Text("Offline") }
+    }
+
+    private func saveNow() {
+        saving = true
+        graph.prefetch(voice: app.settings.voice ?? NarrationVoice.heart.id, unread: Int32(app.settings.offlineUnread), withVoice: true) { _ in
+            saving = false
+            used = graph.store.usedBytes()
+        }
+    }
+
+    private func update(_ briefing: BriefingSettings, enabled: Bool? = nil, time: String? = nil, length: Int? = nil, unread: Bool? = nil) {
+        let source = unread.map { $0 ? BriefingSource(kind: "unread", tag: nil, limit: KotlinInt(int: 10)) : BriefingSource(kind: "recent", tag: nil, limit: nil) } ?? briefing.source
+        let changed = BriefingSettings(
+            enabled: enabled ?? briefing.enabled,
+            time: time ?? briefing.time,
+            timezone: TimeZone.current.identifier,
+            source: source,
+            length: length.map { Int32($0) } ?? briefing.length
+        )
+        save(PreferenceChanges(autoArchiveListened: nil, briefing: changed, usageMetrics: nil, translationLanguage: nil))
+    }
+
+    private func save(_ changes: PreferenceChanges) {
+        Task {
+            do {
+                let saved = try await graph.api.updatePreferences(changes: changes)
+                preferences = saved
+                graph.preferencesChanged(preferences: saved)
+                error = nil
+            } catch {
+                self.error = error.message
+            }
+        }
+    }
+}
