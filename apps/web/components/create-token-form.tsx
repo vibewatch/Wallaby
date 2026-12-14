@@ -16,8 +16,8 @@ export function CreateTokenForm() {
       {state.token ? <div className="token-secret"><strong>Copy this token now. It will not be shown again.</strong><code>{state.token}</code>
         {state.connectQr ? <figure className="token-qr">
           {/* eslint-disable-next-line @next/next/no-img-element -- an inline data URL, not an optimizable asset */}
-          <img src={state.connectQr} alt="QR code that connects the Wallaby Android app with this token" width={200} height={200} />
-          <figcaption>Using the Android app? Scan this with your phone&apos;s camera to connect in one step.</figcaption>
+          <img src={state.connectQr} alt="QR code that connects the Wallaby app on your phone with this token" width={200} height={200} />
+          <figcaption>Using the Android or iOS app? Scan this with your phone&apos;s camera to connect in one step.</figcaption>
         </figure> : null}
       </div> : null}
     </div>

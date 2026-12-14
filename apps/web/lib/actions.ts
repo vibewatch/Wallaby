@@ -623,7 +623,7 @@ export async function createApiToken(_state: TokenState, formData: FormData): Pr
 }
 
 /**
- * A QR code the Android app understands: wallaby://connect?url=…&token=…. The
+ * A QR code the Android and iOS apps understand: wallaby://connect?url=…&token=…. The
  * address is the configured public origin, never one taken from the request.
  * It is shown once, beside the token it encodes.
  */
