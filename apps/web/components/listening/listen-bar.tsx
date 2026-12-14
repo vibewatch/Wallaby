@@ -90,7 +90,7 @@ export function ListenBar() {
             </select>
           </label>
         </div>
-        {status ? <p className="listen-status" aria-live="polite">{status}{sleepNote}</p> : null}
+        {status ? <p className="listen-status">{status}{sleepNote}</p> : null}
         {mode === "browser" && naturalAccess.available && !naturalAccess.included && !listening.naturalBlocked ? <p className="listen-status"><Link href="/entries/plans">A natural voice</Link> comes with Wallaby {naturalAccess.planName}.</p> : null}
         {listening.notice ? <p className="listen-status listen-notice" role="status">{listening.notice}</p> : null}
         {listening.error ? <p className="studio-error" role="alert">{listening.error}</p> : null}

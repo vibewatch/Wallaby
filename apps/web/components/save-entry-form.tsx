@@ -80,7 +80,7 @@ export function SaveEntryForm({ className, defaultUrl, defaultTags, tagSuggestio
       <label className="pdf-upload-field" aria-disabled={pending || undefined}>
         {upload.pending ? <LoaderCircle size={14} className="spin" aria-hidden /> : <FileUp size={14} aria-hidden />}
         <span>{upload.pending ? "Reading the PDF…" : <>Or drop a PDF here, or <u>choose one</u></>}</span>
-        <input type="file" accept="application/pdf,.pdf" aria-label="Upload a PDF" disabled={pending} onChange={(event) => { send(event.target.files?.[0]); event.target.value = ""; }} />
+        <input type="file" name="file" accept="application/pdf,.pdf" aria-label="Upload a PDF" disabled={pending} onChange={(event) => { send(event.target.files?.[0]); event.target.value = ""; }} />
       </label>
       {error ? <p className="form-error" id={errorId} role="alert">{error}</p> : null}
     </form>

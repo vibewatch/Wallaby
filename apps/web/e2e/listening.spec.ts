@@ -60,9 +60,9 @@ test("articles added to the queue play one after another", async ({ page }) => {
   await saveArticle(page, second, [`The moon rises ${unique}.`, `The moon sets ${unique}.`]);
 
   await page.goto("/entries?view=unread");
-  await page.getByRole("button", { name: `Add “${first}” to queue` }).click();
+  await page.getByRole("button", { name: `Add to queue: ${first}` }).click();
   await expect(page.getByText("Added to your listen queue.")).toBeVisible();
-  await page.getByRole("button", { name: `Add “${second}” to queue` }).click();
+  await page.getByRole("button", { name: `Add to queue: ${second}` }).click();
   await expect(page.getByText("Added to your listen queue.")).toBeVisible();
 
   await page.goto("/entries/queue");
@@ -123,7 +123,7 @@ test("narration keeps playing between the library and the article, with lock-scr
     .toEqual(expect.arrayContaining(["nexttrack", "pause", "play", "previoustrack"]));
   const cancelsBefore = await page.evaluate(() => (window as unknown as { cancels: number }).cancels);
 
-  await page.getByRole("link", { name: "Library" }).first().click();
+  await page.getByRole("link", { name: "Library", exact: true }).first().click();
   await expect(page).toHaveURL(/\/entries(\?|$)/);
   // The same page, still speaking, now as a mini player with the article's title.
   expect(await page.evaluate(() => (window as unknown as { sameDocument?: boolean }).sameDocument)).toBe(true);

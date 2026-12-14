@@ -501,6 +501,7 @@ export function ListeningProvider({ children, naturalAccess, autoArchiveListened
 
   useEffect(() => { trackEndedRef.current = () => void trackEnded(); }, [trackEnded]);
 
+
   const pause = useCallback(() => {
     const audio = audioRef.current;
     if (modeRef.current === "natural" && audio && spokenRef.current) audio.pause();
@@ -676,6 +677,28 @@ export function ListeningProvider({ children, naturalAccess, autoArchiveListened
       : !naturalAccess.available ? "The natural voice is not installed on this server"
         : !naturalAccess.included ? `The natural voice comes with Wallaby ${naturalAccess.planName}` : "A neural voice that runs on this device";
 
+  // What screen readers hear: state changes only (started, paused, resumed, stopped, voice switched,
+  // the natural voice preparing), never each paragraph or word.
+  const [announcement, setAnnouncement] = useState("");
+  const spokenMode = mode === "natural" && !naturalBlocked ? "natural" : "browser";
+  const heard = useRef<{ track: string | null; started: boolean; playing: boolean; mode: string; preparing: boolean }>({ track: null, started: false, playing: false, mode: spokenMode, preparing: false });
+  useEffect(() => {
+    const before = heard.current;
+    const key = track ? `${track.kind}:${track.id}` : null;
+    const sameTrack = before.track === key;
+    const started = sameTrack && before.started;
+    const preparing = spokenMode === "natural" && loading !== null;
+    const voice = spokenMode === "natural" ? "the natural voice" : "the browser voice";
+    let message: string | null = null;
+    if (!key && before.track) message = "Stopped reading aloud.";
+    else if (key && preparing && !(sameTrack && before.preparing)) message = "Preparing the natural voice. Reading starts when it is ready.";
+    else if (key && sameTrack && spokenMode !== before.mode) message = `Switched to ${voice}.`;
+    else if (key && playing && !(sameTrack && before.playing)) message = started ? "Reading resumed." : `Reading aloud with ${voice}.`;
+    else if (key && !playing && sameTrack && before.playing) message = "Reading paused.";
+    heard.current = { track: key, started: started || playing, playing, mode: spokenMode, preparing };
+    if (message) setAnnouncement(message);
+  }, [loading, playing, spokenMode, track]);
+
   const value = useMemo<ListeningContext>(() => ({
     track, current, total: track ? trackTexts(track).length : 0, playing, loading, error, notice,
     mode: mode === "natural" && !naturalBlocked ? "natural" : "browser",
@@ -686,6 +709,7 @@ export function ListeningProvider({ children, naturalAccess, autoArchiveListened
   return (
     <Context.Provider value={value}>
       {children}
+      <p className="visually-hidden" role="status" aria-live="polite">{announcement}</p>
       <audio
         ref={audioRef}
         className="listen-audio"

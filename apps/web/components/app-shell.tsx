@@ -55,7 +55,7 @@ export function AppShell({ children, user, theme, counts, tags, tagCount, listen
                       <Icon size={17} /><span>{label}</span><small>{counts[key as keyof typeof counts]}</small>
                     </NavLink>
                   ))}
-                  <NavLink href="/entries/queue" label="Listen queue"><Headphones size={17} /><span>Listen queue</span><small>{listening.queued}</small></NavLink>
+                  <NavLink href="/entries/queue"><Headphones size={17} /><span>Listen queue</span><small>{listening.queued}</small></NavLink>
                   <NavLink href="/entries?focus=search" label="Search"><Search size={17} /><span>Search</span></NavLink>
                   <NavLink href="/entries/import" label="Import & export"><Import size={17} /><span>Import & export</span></NavLink>
                 </nav>

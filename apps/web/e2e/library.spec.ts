@@ -79,7 +79,7 @@ test("the reader steps through the list it was opened from and can move on after
     await expect(pager.getByRole("link", { name: /Previous/ })).toContainText(`Alpha ${tag}`);
     await expect(pager.getByRole("link", { name: /Next/ })).toContainText(`Charlie ${tag}`);
 
-    await page.getByRole("link", { name: "Library" }).click();
+    await page.getByRole("link", { name: "Library", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`${listPath.replace(/[?]/g, "\\?")}$`));
 
     // The preference lives in Settings; choosing "next" there makes archiving move on.

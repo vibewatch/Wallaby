@@ -30,7 +30,7 @@ export function QueueButton({ entryId, artifactId, language = null, title, iconO
   }
 
   return (
-    <button type="button" onClick={add} disabled={busy} className={iconOnly ? undefined : "listen-button quiet"} aria-label={`Add “${title}” to queue`} title="Add to queue">
+    <button type="button" onClick={add} disabled={busy} className={iconOnly ? undefined : "listen-button quiet"} aria-label={`Add to queue: ${title}`} title="Add to queue">
       <ListPlus size={iconOnly ? 17 : 14} />{iconOnly ? null : " Add to queue"}
     </button>
   );

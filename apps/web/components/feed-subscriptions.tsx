@@ -101,7 +101,7 @@ export function FeedSubscriptions({ initial }: { initial: FeedJson[] }) {
       <div className="rule-actions">
         {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- a file download, not a page */}
         <a className="secondary-button" href="/api/feeds/opml"><Download size={13} /> Export OPML</a>
-        <label className="secondary-button opml-import"><Upload size={13} /><span>{busy === "opml" ? "Importing…" : "Import OPML"}</span><input type="file" accept=".opml,.xml,text/x-opml,text/xml,application/xml" aria-label="Import OPML" disabled={busy !== null} onChange={(event) => { void importOpml(event.target.files?.[0]); event.target.value = ""; }} /></label>
+        <label className="secondary-button opml-import"><Upload size={13} /><span>{busy === "opml" ? "Importing…" : "Import OPML"}</span><input type="file" name="opml" accept=".opml,.xml,text/x-opml,text/xml,application/xml" aria-label="Import OPML" disabled={busy !== null} onChange={(event) => { void importOpml(event.target.files?.[0]); event.target.value = ""; }} /></label>
       </div>
     </div>
   );
