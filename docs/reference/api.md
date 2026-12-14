@@ -248,7 +248,7 @@ An annotation is:
 
 ### Sync and export
 
-- `GET /api/annotations?since=2026-12-01T00:00:00.000Z` returns highlights created or edited after `since` (all of them without it), oldest change first, each with its `entry` (entry JSON without content): `{ "items": [annotation & { "entry" }], "next": "…" }`. Pass `next` as the following `since`; a page holds at most 500 changes, and a script that repeats the call until `items` is empty has seen everything. Deleted highlights are not reported.
+- `GET /api/annotations?since=2026-12-01T00:00:00.000Z` returns highlights created or edited after `since` (all of them without it), oldest change first, each with its `entry` (entry JSON without content), and the highlights deleted after `since`: `{ "items": [annotation & { "entry" }], "deleted": [{ "id": "…", "entryId": "…", "deletedAt": "…" }], "next": "…" }`. Pass `next` as the following `since`; a page holds at most 500 changes, and a script that repeats the call until `items` is empty has seen everything. Deletions are kept for 90 days, so a client away longer should start again without `since`. Answering a highlight review is not an edit. Highlights that go with a deleted article are not reported as deleted.
 - `GET /api/entries/:id/annotations/export.md` downloads the article's highlights as Markdown: YAML front matter (title, URL, author, tags, saved date, Wallaby link), then each highlight as a block quote with its note and a link back to it in Wallaby (`/entries/:id#annotation-:annotationId`). The file drops straight into an Obsidian vault.
 - `GET /api/annotations/export.zip` downloads every article with highlights, one Markdown file each.
 

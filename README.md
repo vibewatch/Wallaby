@@ -45,7 +45,7 @@ it for real.
 
 | For | Start with |
 | --- | --- |
-| Readers | [Web](docs/user-guide/web.md), [Studio](docs/user-guide/studio.md), [mobile apps](docs/user-guide/mobile-apps.md), [browser extension](docs/user-guide/browser-extension.md), [accessibility](docs/user-guide/accessibility.md) |
+| Readers | [Web](docs/user-guide/web.md), [Studio](docs/user-guide/studio.md), [mobile apps](docs/user-guide/mobile-apps.md), [browser extension](docs/user-guide/browser-extension.md), [Obsidian plugin](docs/user-guide/obsidian.md), [accessibility](docs/user-guide/accessibility.md) |
 | Developers | [Architecture overview](docs/architecture/overview.md), [design decisions](docs/design/decisions.md), [API reference](docs/reference/api.md) |
 | Operators | [Production](docs/operations/production.md), [AI and billing](docs/operations/ai-and-billing.md), [operator commands](docs/operations/commands.md) |
 | Contributors | [Setup](docs/development/setup.md), [testing](docs/development/testing.md), [documentation](docs/development/documentation.md) |
@@ -58,6 +58,7 @@ The full index is [docs/README.md](docs/README.md).
 | --- | --- |
 | `apps/web/` | The Next.js server, the worker, and operator scripts |
 | `apps/extension/` | The Chrome and Firefox companion |
+| `apps/obsidian/` | The Obsidian plugin that syncs highlights into a vault |
 | `apps/mobile/` | The Android and iOS apps on a shared Kotlin Multiplatform core |
 | `packages/` | The extraction engine, its site rules, and shared code |
 | `deploy/` | The VM deployment |

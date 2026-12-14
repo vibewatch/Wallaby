@@ -95,8 +95,10 @@ place is saved as you read, so another device opens at the same spot.
   article's name to open it at the highlight. Choose how many a day, turn it
   off, or have the daily briefing close with one or two of them, under
   **Settings → Listening → Highlight review**.
-- **Export highlights as Markdown** for Obsidian and other note-taking apps.
-  Edit the template under **Settings → Highlights export**.
+- **Export highlights as Markdown** for Obsidian and other note-taking apps,
+  or keep them in an Obsidian vault with the
+  [Obsidian plugin](obsidian.md). Edit the template under
+  **Settings → Highlights export**.
 - The toolbar stars, archives, fetches the article again, shares a public
   link, opens the original, and deletes.
 - **Edit title** and the tag field under the title change them in place.

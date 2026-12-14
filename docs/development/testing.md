@@ -93,6 +93,15 @@ tests. A manual screen-reader audit is still to be done.
 - **Android release build.** `android-release.yml` runs `VoiceModelTest`
   against the minified release build, to catch R8 rules that break the voice.
 
+## The Obsidian plugin
+
+- **Unit tests** (`apps/obsidian/tests`) cover merging an export into a note
+  (the managed region, the front matter, missing markers), the sync's paging,
+  deletions, and cursor, and the instance address.
+- **In Obsidian.** There is no automated run in the app. Before a release,
+  load `dist/` into a throwaway vault in Obsidian desktop, sync against a
+  seeded server, write around the region, delete a highlight, and sync again.
+
 ## AI prompts
 
 `scripts/prompt-evaluation/evaluate.ts` runs every Studio task through the

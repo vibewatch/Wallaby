@@ -1,0 +1,162 @@
+import { Notice, Plugin, PluginSettingTab, Setting, TFile, normalizePath, requestUrl, type App } from "obsidian";
+
+import { instanceBase } from "./instance";
+import { syncHighlights, type ChangePage, type NoteStore, type SyncState, type WallabyClient } from "./sync";
+
+interface Settings {
+  /** The instance's address, e.g. `https://read.example.com`. */
+  url: string;
+  /** An API token from Settings → Account in Wallaby. */
+  token: string;
+  /** The vault folder the notes go in. */
+  folder: string;
+}
+
+interface Data {
+  settings: Settings;
+  state: SyncState;
+}
+
+const defaults: Settings = { url: "", token: "", folder: "Wallaby" };
+const syncEveryMinutes = 30;
+const requestTimeoutMs = 60_000;
+
+/** The API of the reader's instance; requests go nowhere else. */
+export function instanceClient(settings: Settings): WallabyClient {
+  const address = instanceBase(settings.url);
+  if ("problem" in address) throw new Error(`${address.problem[0]!.toUpperCase()}${address.problem.slice(1)}.`);
+  const { base } = address;
+  // `requestUrl` has no timeout; a request that never answers would hold every later sync.
+  const get = (path: string) => {
+    let timer = 0;
+    return Promise.race([
+      requestUrl({ url: `${base}${path}`, headers: { authorization: `Bearer ${settings.token.trim()}` }, throw: false }),
+      new Promise<never>((_, reject) => { timer = window.setTimeout(() => reject(new Error("Wallaby didn't answer within a minute")), requestTimeoutMs); }),
+    ]).finally(() => window.clearTimeout(timer));
+  };
+  const failed = (status: number) => new Error(status === 401 ? "Wallaby didn't accept the token" : `Wallaby answered ${status}`);
+  return {
+    async changes(since) {
+      const response = await get(`/api/annotations${since ? `?since=${encodeURIComponent(since)}` : ""}`);
+      if (response.status !== 200) throw failed(response.status);
+      return response.json as ChangePage;
+    },
+    async markdown(entryId) {
+      const response = await get(`/api/entries/${encodeURIComponent(entryId)}/annotations/export.md`);
+      if (response.status === 404) return null;
+      if (response.status !== 200) throw failed(response.status);
+      return response.text;
+    },
+  };
+}
+
+function vaultStore(app: App): NoteStore {
+  return {
+    async read(path) {
+      const file = app.vault.getAbstractFileByPath(normalizePath(path));
+      return file instanceof TFile ? app.vault.read(file) : null;
+    },
+    async write(path, content) {
+      const target = normalizePath(path);
+      const file = app.vault.getAbstractFileByPath(target);
+      if (file instanceof TFile) {
+        await app.vault.modify(file, content);
+        return;
+      }
+      const folder = target.split("/").slice(0, -1).join("/");
+      if (folder && !app.vault.getAbstractFileByPath(folder)) await app.vault.createFolder(folder);
+      await app.vault.create(target, content);
+    },
+  };
+}
+
+export default class WallabyPlugin extends Plugin {
+  data: Data = { settings: { ...defaults }, state: { cursor: null, notes: {} } };
+  private running: Promise<void> | null = null;
+
+  async onload() {
+    const saved = (await this.loadData()) as Partial<Data> | null;
+    this.data = {
+      settings: { ...defaults, ...saved?.settings },
+      state: { cursor: saved?.state?.cursor ?? null, notes: { ...saved?.state?.notes } },
+    };
+    this.addSettingTab(new WallabySettingTab(this.app, this));
+    this.addCommand({ id: "sync-highlights", name: "Sync highlights now", callback: () => void this.sync(true) });
+    // A note the reader moves or renames keeps being updated where it now is.
+    this.registerEvent(this.app.vault.on("rename", (file, oldPath) => {
+      const notes = this.data.state.notes;
+      const entryId = Object.keys(notes).find((id) => notes[id] === oldPath);
+      if (entryId && file instanceof TFile) {
+        notes[entryId] = file.path;
+        void this.saveData(this.data);
+      }
+    }));
+    this.app.workspace.onLayoutReady(() => void this.sync(false));
+    this.registerInterval(window.setInterval(() => void this.sync(false), syncEveryMinutes * 60_000));
+  }
+
+  configured() {
+    return Boolean(this.data.settings.url.trim() && this.data.settings.token.trim());
+  }
+
+  /** Syncs once; a sync asked for while one runs waits for it. `manual` reports the result. */
+  async sync(manual: boolean) {
+    if (!this.configured()) {
+      if (manual) new Notice("Wallaby: add your instance's address and an API token in the plugin's settings.");
+      return;
+    }
+    if (this.running) return this.running;
+    this.running = (async () => {
+      try {
+        const result = await syncHighlights(instanceClient(this.data.settings), vaultStore(this.app), this.data.settings.folder, this.data.state);
+        this.data.state = result.state;
+        await this.saveData(this.data);
+        if (manual || result.written.length) new Notice(result.written.length ? `Wallaby: updated ${result.written.length} ${result.written.length === 1 ? "note" : "notes"}.` : "Wallaby: your notes are up to date.");
+      } catch (error) {
+        new Notice(`Wallaby: couldn't sync. ${error instanceof Error ? error.message : String(error)}`);
+      } finally {
+        this.running = null;
+      }
+    })();
+    return this.running;
+  }
+
+  /** Saves settings; another instance or token starts over with a full sync. */
+  async saveSettings(changes: Partial<Settings>) {
+    const before = this.data.settings;
+    this.data.settings = { ...before, ...changes };
+    if (changes.url !== undefined && changes.url.trim() !== before.url.trim()) this.data.state = { cursor: null, notes: {} };
+    await this.saveData(this.data);
+  }
+}
+
+class WallabySettingTab extends PluginSettingTab {
+  constructor(app: App, private readonly plugin: WallabyPlugin) {
+    super(app, plugin);
+  }
+
+  display() {
+    const { containerEl } = this;
+    const settings = this.plugin.data.settings;
+    containerEl.empty();
+    new Setting(containerEl)
+      .setName("Instance address")
+      .setDesc("Where you read with Wallaby, such as https://read.example.com.")
+      .addText((text) => text.setPlaceholder("https://read.example.com").setValue(settings.url).onChange((url) => this.plugin.saveSettings({ url })));
+    new Setting(containerEl)
+      .setName("API token")
+      .setDesc("Create one in Wallaby under Settings → API access.")
+      .addText((text) => {
+        text.inputEl.type = "password";
+        text.setValue(settings.token).onChange((token) => this.plugin.saveSettings({ token }));
+      });
+    new Setting(containerEl)
+      .setName("Folder")
+      .setDesc("One note per article with highlights. Wallaby writes only between the %% wallaby:begin %% and %% wallaby:end %% lines; what you write around them stays.")
+      .addText((text) => text.setPlaceholder("Wallaby").setValue(settings.folder).onChange((folder) => this.plugin.saveSettings({ folder: folder.trim() || "Wallaby" })));
+    new Setting(containerEl)
+      .setName("Sync")
+      .setDesc(`Highlights sync when Obsidian starts and every ${syncEveryMinutes} minutes. The notes use your template from Settings → Highlights export in Wallaby.`)
+      .addButton((button) => button.setButtonText("Sync now").setCta().onClick(() => void this.plugin.sync(true)));
+  }
+}

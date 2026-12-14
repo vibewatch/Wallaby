@@ -79,6 +79,20 @@ mail server on a private network.
 - **No analytics** and no remote code. Disconnecting removes the token and the
   host permission.
 
+## The Obsidian plugin
+
+- **Requests** go only to the instance in its settings, through Obsidian's
+  `requestUrl`, and only read: the highlight changes and each article's
+  Markdown export.
+- **Plain HTTP** is accepted only for `localhost`, `127.0.0.1`, and `::1`, as
+  for the companion.
+- **The token** sits in the vault's `.obsidian/plugins/wallaby/data.json`,
+  which Obsidian doesn't encrypt; the user guide says to keep that file out of
+  shared vaults. A read-only token scope doesn't exist yet, so the token can do
+  anything the reader can through the API.
+- **Writes** stay inside the plugin's folder and the notes it made, and only
+  between its markers and in the properties its template writes.
+
 ## Privacy
 
 - Product metrics stay on the instance, without article content, and readers

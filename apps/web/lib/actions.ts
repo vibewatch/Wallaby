@@ -37,6 +37,7 @@ import { signInRevocations, verifyPasswordCredentials } from "@/lib/password-aut
 import { isPasswordResetAvailable, requestPasswordReset, resetPassword } from "@/lib/password-reset";
 import { administratorIssues } from "@/lib/administrator";
 import { createAnnotation } from "@/lib/annotations";
+import { deleteAnnotations } from "@/lib/annotation-sync";
 import { recordUsageEvent } from "@/lib/usage";
 import { setUsageMetrics } from "@/lib/usage-preferences";
 import { defaultAnnotationTemplate, templateProblems } from "@/lib/annotation-markdown";
@@ -497,7 +498,7 @@ export async function updateAnnotation(entryId: string, annotationId: string, fo
 
 export async function deleteAnnotation(entryId: string, annotationId: string) {
   const user = await requireUser();
-  await db.annotation.deleteMany({ where: { id: annotationId, entryId, userId: user.id } });
+  await deleteAnnotations(user.id, { id: annotationId, entryId });
   revalidatePath(`/entries/${entryId}`);
 }
 
@@ -816,7 +817,7 @@ export async function resetAccountData(_state: AccountActionState, formData: For
   }).safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: "Choose a reset scope and enter the current password." };
   if (!(await validCurrentPassword(user.id, parsed.data.currentPassword))) return { error: "The current password is incorrect." };
-  if (parsed.data.scope === "annotations") await db.annotation.deleteMany({ where: { userId: user.id } });
+  if (parsed.data.scope === "annotations") await deleteAnnotations(user.id, {});
   if (parsed.data.scope === "tags") await db.tag.deleteMany({ where: { userId: user.id } });
   if (parsed.data.scope === "tagging-rules") await db.taggingRule.deleteMany({ where: { userId: user.id } });
   if (parsed.data.scope === "archived") {

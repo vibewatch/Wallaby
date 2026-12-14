@@ -14,6 +14,7 @@ For readers.
 | [Studio](user-guide/studio.md) | Summaries, questions, Ask my library, notebooks, translation, audio overviews, the daily briefing, plans and credits |
 | [Mobile apps](user-guide/mobile-apps.md) | The Android and iOS apps: connecting, offline reading and listening, Studio, settings |
 | [Browser extension](user-guide/browser-extension.md) | Saving pages and links from Chrome and Firefox |
+| [Obsidian plugin](user-guide/obsidian.md) | Syncing highlights into an Obsidian vault, one note per article |
 | [Accessibility](user-guide/accessibility.md) | Reading options, the keyboard, screen readers, and known limits |
 
 ## Architecture
@@ -65,6 +66,7 @@ For contributors.
 | [API](reference/api.md) | Every endpoint of the JSON API |
 
 Building the web app is covered in [Setup](development/setup.md). The
-[mobile apps](../apps/mobile/README.md) and the
-[browser extension](../apps/extension/README.md) each have a README for their
+[mobile apps](../apps/mobile/README.md), the
+[browser extension](../apps/extension/README.md), and the
+[Obsidian plugin](../apps/obsidian/README.md) each have a README for their
 own builds.

@@ -49,6 +49,7 @@ COPY package*.json ./
 # Workspace manifests are required so `npm ci` can resolve the local packages.
 COPY apps/web/package.json apps/web/
 COPY apps/extension/package.json apps/extension/
+COPY apps/obsidian/package.json apps/obsidian/
 COPY packages/extractor/package.json packages/extractor/
 COPY packages/extractor-site-config/package.json packages/extractor-site-config/
 COPY packages/shared/package.json packages/shared/

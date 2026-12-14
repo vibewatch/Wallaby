@@ -10,6 +10,7 @@
   "workspaces": [
     "apps/web",
     "apps/extension",
+    "apps/obsidian",
     "packages/*"
   ],
   "overrides": {
@@ -23,7 +24,7 @@
     "build": "npm run build -w @wallaby/web",
     "start": "npm run start -w @wallaby/web",
     "lint": "eslint .",
-    "typecheck": "tsc -p apps/web && tsc -p apps/extension && tsc -p packages/extractor && tsc -p packages/shared",
+    "typecheck": "tsc -p apps/web && tsc -p apps/extension && tsc -p packages/extractor && tsc -p packages/shared && tsc -p apps/obsidian",
     "test": "vitest run",
     "test:e2e": "npm run test:e2e -w @wallaby/web",
     "test:site-configs": "npm run test:site-configs -w @wallaby/web",
@@ -37,7 +38,7 @@
     "db:generate": "npm run db:generate -w @wallaby/web --",
     "db:setup": "npm run db:setup -w @wallaby/web",
     "db:validate": "npm run db:validate -w @wallaby/web",
-    "verify": "npm run db:generate && npm run tts:assets -w @wallaby/web && npm run lint && npm run typecheck && npm run test && npm run test:site-configs && npm run extension:build && npm run extension:lint && npm run build",
+    "verify": "npm run db:generate && npm run tts:assets -w @wallaby/web && npm run lint && npm run typecheck && npm run test && npm run test:site-configs && npm run extension:build && npm run extension:lint && npm run obsidian:build && npm run build",
     "release": "npm run verify && npm run test:e2e && npm audit --omit=dev --audit-level=moderate && npm run db:validate && npm run test:container && npm run test:postgresql",
     "config:validate": "npm run config:validate -w @wallaby/web --",
     "users:bootstrap": "npm run users:bootstrap -w @wallaby/web --",
@@ -57,7 +58,8 @@
     "db:seed": "npm run db:seed -w @wallaby/web --",
     "site-configs:refresh": "npm run site-configs:refresh -w @wallaby/web --",
     "site-configs:live": "npm run site-configs:live -w @wallaby/web --",
-    "site-configs:retire": "npm run site-configs:retire -w @wallaby/web --"
+    "site-configs:retire": "npm run site-configs:retire -w @wallaby/web --",
+    "obsidian:build": "npm run build -w @wallaby/obsidian"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",

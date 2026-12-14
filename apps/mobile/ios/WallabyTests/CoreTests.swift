@@ -21,7 +21,7 @@ final class CoreTests: XCTestCase {
             id: "e1", url: "https://example.com/a", title: "A tidy article", summary: nil, domain: "example.com",
             readingTime: 3, previewImage: nil, archived: false, starred: false, tags: ["notes"], readingProgress: 0,
             extractionFailed: false, createdAt: "", content: "<p>Hello <script>alert(1)</script></p>", snapshot: nil,
-            authors: [], publishedAt: nil, language: "en", listenParagraph: nil
+            authors: [], publishedAt: nil, language: "en", listenParagraph: nil, video: nil
         )
         let html = ReaderDocumentKt.readerDocument(entry: entry, dark: true, style: ClientsKt.defaultReaderStyle())
         XCTAssertTrue(html.contains("A tidy article"))

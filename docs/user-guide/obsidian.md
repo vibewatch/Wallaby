@@ -1,0 +1,67 @@
+# Using the Obsidian plugin
+
+The plugin keeps your highlights in your Obsidian vault: one note per article
+with highlights, brought up to date when you add, edit, or delete a highlight
+in Wallaby. It works in Obsidian 1.5 and newer, on the desktop and on phones.
+Building and installing it is covered in [its README](../../apps/obsidian/README.md).
+
+## Connect it once
+
+1. In Wallaby on the web, open **Settings → API access** and create a token
+   for Obsidian. It is shown only once.
+2. In Obsidian, open **Settings → Community plugins**, turn on **Wallaby**, and
+   open its settings.
+3. Enter your instance's address (such as `https://read.example.com`) and the
+   token. Choose the folder for the notes; it is `Wallaby` unless you change
+   it.
+4. Choose **Sync now**.
+
+The plugin syncs when Obsidian starts and every 30 minutes. To sync at any
+other time, run **Wallaby: Sync highlights now** from the command palette.
+
+## What a note looks like
+
+Each note uses your template from **Settings → Highlights export** in Wallaby,
+the same one the Markdown export uses. Its properties (title, URL, tags, and
+the others your template writes) are at the top, and the highlights sit
+between two lines Obsidian doesn't show in reading view:
+
+```markdown
+---
+title: "How tides work"
+url: "https://example.com/tides"
+---
+
+My own thoughts, kept.
+
+%% wallaby:begin %%
+# How tides work
+
+> The moon pulls on the oceans.
+
+[Open in Wallaby](https://read.example.com/entries/…#annotation-…)
+%% wallaby:end %%
+
+## More of my notes, also kept
+```
+
+- **Write anywhere outside the two lines.** A sync replaces only what is
+  between them, and leaves your text and your own properties alone. Properties
+  your template writes are updated, so edit those in Wallaby.
+- **Move or rename the note** as you like; the plugin keeps updating it.
+- **If you delete the lines,** the next sync adds the highlights at the end of
+  the note again. If you delete the note, the next change to that article's
+  highlights writes a new one.
+- **Deleting an article in Wallaby** leaves its note as it is.
+- **Deleted highlights** come out of the note at the next sync, if the
+  plugin syncs within 90 days. After a longer break, remove the plugin's data
+  (turn it off, delete `.obsidian/plugins/wallaby/data.json`, and turn it on
+  again) to rebuild every note.
+
+## What it sends
+
+The plugin talks only to the instance you entered, with your token. It reads
+your highlights and their articles' exports, and never changes anything in
+Wallaby. The token is kept in the vault's `.obsidian/plugins/wallaby/data.json`,
+so leave that file out of anything you share; revoke the token in Wallaby if
+it leaks.

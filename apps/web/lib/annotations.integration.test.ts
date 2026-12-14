@@ -51,7 +51,7 @@ function post(entryId: string, body: unknown) {
 
 async function since(value?: string) {
   const response = await annotationList.GET(new Request(`https://read.example/api/annotations${value ? `?since=${encodeURIComponent(value)}` : ""}`));
-  return { status: response.status, body: await response.json() as { items: { id: string; text: string; entry: { id: string; title: string } }[]; next: string } };
+  return { status: response.status, body: await response.json() as { items: { id: string; text: string; entry: { id: string; title: string } }[]; deleted?: { id: string; entryId: string; deletedAt: string }[]; next: string } };
 }
 
 beforeAll(async () => {
@@ -149,7 +149,7 @@ describe("incremental sync", () => {
     expect(everything.body.items[0]!.entry).toMatchObject({ id: entryId, title: "Tides" });
     expect(everything.body.next).toBe(first.updatedAt);
 
-    expect((await since(everything.body.next)).body).toEqual({ items: [], next: everything.body.next });
+    expect((await since(everything.body.next)).body).toEqual({ items: [], deleted: [], next: everything.body.next });
 
     await new Promise((settle) => setTimeout(settle, 5));
     const second = await (await post(entryId, { quote: "A spring tide", text: "Two" })).json();
@@ -159,6 +159,48 @@ describe("incremental sync", () => {
     const changed = await since(everything.body.next);
     expect(changed.body.items.map(({ id, text }) => [id, text])).toEqual([[second.id, "Two"], [first.id, "One, edited"]]);
     expect(new Date(changed.body.next).getTime()).toBeGreaterThan(new Date(everything.body.next).getTime());
+  });
+
+  it("reports deleted highlights after `since`, and not a review as an edit", async () => {
+    signedIn.userId = await newUser();
+    const entryId = await newEntry(signedIn.userId);
+    const kept = await (await post(entryId, { quote: "Twice a day" })).json();
+    const doomed = await (await post(entryId, { quote: "A spring tide" })).json();
+    const start = (await since()).body.next;
+    expect((await since()).body.deleted).toEqual([]);
+
+    await new Promise((settle) => setTimeout(settle, 5));
+    const { recordReview } = await import("@/lib/review");
+    await recordReview(signedIn.userId, kept.id, "remembered");
+    expect((await since(start)).body.items).toEqual([]);
+
+    const removed = await annotationItem.DELETE(new Request(`https://read.example/api/annotations/${doomed.id}`, { method: "DELETE" }), { params: Promise.resolve({ id: doomed.id }) });
+    expect(removed.status).toBe(204);
+    const after = await since(start);
+    expect(after.body.items).toEqual([]);
+    expect(after.body.deleted).toEqual([{ id: doomed.id, entryId, deletedAt: expect.any(String) }]);
+    expect(after.body.next).toBe(after.body.deleted![0]!.deletedAt);
+    expect((await since(after.body.next)).body.deleted).toEqual([]);
+  });
+
+  it("keeps deletions within a page's end when there is more to come, and forgets old ones", async () => {
+    const userId = await newUser();
+    const entryId = await newEntry(userId);
+    const sync = await import("@/lib/annotation-sync");
+    const at = (seconds: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, seconds));
+    for (const [index, seconds] of [2, 4].entries()) {
+      await db.annotation.create({ data: { userId, entryId, text: `n${index}`, quote: "", ranges: [], createdAt: at(seconds), updatedAt: at(seconds) } });
+    }
+    const gone = await db.annotation.create({ data: { userId, entryId, text: "gone", quote: "", ranges: [], createdAt: at(1), updatedAt: at(1) } });
+    expect(await sync.deleteAnnotations(userId, { id: gone.id }, at(3))).toBe(1);
+    const page = await sync.annotationsChangedSince(userId, at(0), 1);
+    expect([page.items.map(({ text }) => text), page.deleted, page.next]).toEqual([["n0"], [], at(2).toISOString()]);
+    const rest = await sync.annotationsChangedSince(userId, new Date(page.next), 1);
+    expect([rest.items.map(({ text }) => text), rest.deleted.map(({ id }) => id), rest.next]).toEqual([["n1"], [gone.id], at(4).toISOString()]);
+
+    const later = await db.annotation.create({ data: { userId, entryId, text: "later", quote: "", ranges: [] } });
+    await sync.deleteAnnotations(userId, { id: later.id }, new Date(at(3).getTime() + 91 * 86_400_000));
+    expect(await db.annotationDeletion.findMany({ where: { userId }, select: { id: true } })).toEqual([{ id: later.id }]);
   });
 
   it("does not return another user's highlights and rejects a bad date", async () => {

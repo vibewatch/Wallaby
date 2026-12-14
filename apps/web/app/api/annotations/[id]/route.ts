@@ -1,6 +1,7 @@
 import { authenticateApiRequest, unauthorized } from "@/lib/api-auth";
 import { invalidRequest, notFound, readJson } from "@/lib/api";
 import { annotationChanges } from "@/lib/annotation-input";
+import { deleteAnnotations } from "@/lib/annotation-sync";
 import { db } from "@/lib/db";
 import { serializeAnnotation } from "@/lib/entry-serializer";
 
@@ -23,6 +24,5 @@ export async function DELETE(request: Request, context: RouteContext) {
   const userId = await authenticateApiRequest(request);
   if (!userId) return unauthorized();
   const { id } = await context.params;
-  const deleted = await db.annotation.deleteMany({ where: { id, userId } });
-  return deleted.count ? new Response(null, { status: 204 }) : notFound("Annotation");
+  return (await deleteAnnotations(userId, { id })) ? new Response(null, { status: 204 }) : notFound("Annotation");
 }

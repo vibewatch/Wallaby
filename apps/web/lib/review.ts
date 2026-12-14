@@ -97,10 +97,11 @@ export class ReviewNotFoundError extends Error {
 
 /** Records the reader's answer for one of their highlights and schedules it. */
 export async function recordReview(userId: string, annotationId: string, result: ReviewResult, now = new Date()) {
-  const annotation = await db.annotation.findFirst({ where: { id: annotationId, userId }, select: { reviewInterval: true } });
+  const annotation = await db.annotation.findFirst({ where: { id: annotationId, userId }, select: { reviewInterval: true, updatedAt: true } });
   if (!annotation) throw new ReviewNotFoundError();
   const next = nextReview(annotation.reviewInterval, result, now);
-  const updated = await db.annotation.update({ where: { id: annotationId }, data: { ...next, reviewedAt: now } });
+  // Reviewing isn't editing: keep `updatedAt`, so note-taking sync doesn't rewrite the highlight.
+  const updated = await db.annotation.update({ where: { id: annotationId }, data: { ...next, reviewedAt: now, updatedAt: annotation.updatedAt } });
   return { id: updated.id, reviewInterval: updated.reviewInterval, reviewDueAt: dueAt(updated).toISOString() };
 }
 

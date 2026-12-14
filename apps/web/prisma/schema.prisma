@@ -34,6 +34,7 @@ model User {
   entries             Entry[]
   tags                Tag[]
   annotations         Annotation[]
+  annotationDeletions AnnotationDeletion[]
   preference          UserPreference?
   siteCredentials     SiteCredential[]
   taggingRules        TaggingRule[]
@@ -173,28 +174,40 @@ model Tag {
 }
 
 model Annotation {
-  id        String   @id @default(cuid())
-  userId    String
-  entryId   String
-  text      String
-  quote     String
-  ranges    Json
+  id             String    @id @default(cuid())
+  userId         String
+  entryId        String
+  text           String
+  quote          String
+  ranges         Json
   /// Where the quote sits in the article's readable paragraphs: `[{ paragraph, start, end }]`, UTF-16 offsets.
-  anchors   Json     @default("[]")
-  color     String   @default("yellow")
+  anchors        Json      @default("[]")
+  color          String    @default("yellow")
   /// Highlight review: when it is next due (a week after it was made when unset), the days
   /// between reviews it is at, and when the reader last reviewed it.
   reviewDueAt    DateTime?
   reviewInterval Int       @default(0)
   reviewedAt     DateTime?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  entry     Entry    @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  entry          Entry     @relation(fields: [entryId], references: [id], onDelete: Cascade)
 
   @@index([entryId])
   @@index([userId, updatedAt])
   @@index([userId, reviewDueAt])
+}
+
+/// A deleted highlight, so note-taking sync (`GET /api/annotations?since=`) can remove it too. Kept 90 days.
+model AnnotationDeletion {
+  /// The deleted annotation's id.
+  id        String   @id
+  userId    String
+  entryId   String
+  deletedAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, deletedAt])
 }
 
 model UserPreference {

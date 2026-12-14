@@ -61,6 +61,8 @@ lists every suite and what it covers.
 
 - **Browser companion:** `npm run extension:build` writes `apps/extension/dist/`;
   see [its README](../../apps/extension/README.md).
+- **Obsidian plugin:** `npm run obsidian:build` writes `apps/obsidian/dist/`;
+  see [its README](../../apps/obsidian/README.md).
 - **Android and iOS:** `npm run mobile:build`, or Gradle and Xcode in
   `apps/mobile`; see [its README](../../apps/mobile/README.md).
 

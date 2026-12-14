@@ -63,6 +63,7 @@ are a Gradle and Xcode build in `apps/mobile`, outside the npm workspaces.
 | --- | --- |
 | `apps/web/` | The Next.js server (`@wallaby/web`): pages, server actions, the JSON API, the worker, and operator scripts |
 | `apps/extension/` | The Chrome and Firefox companion (`@wallaby/extension`) |
+| `apps/obsidian/` | The Obsidian plugin that syncs highlights into a vault (`@wallaby/obsidian`) |
 | `apps/mobile/shared/` | The Kotlin Multiplatform core both phone apps use |
 | `apps/mobile/android/` | The Android app: Jetpack Compose, Media3 |
 | `apps/mobile/ios/` | The iOS app: SwiftUI, generated with XcodeGen |
