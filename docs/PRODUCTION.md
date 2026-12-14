@@ -51,7 +51,7 @@ so native dependencies match the browser-supported glibc runtime. It installs
 only Chromium's headless shell, which matches the extractor's current launch
 mode. Do not copy Debian-built native modules into the Alpine profile.
 
-See [image research](IMAGE_SIZE_RESEARCH.md) for primary sources and measurement
+See [image research](research/image-size.md) for primary sources and measurement
 definitions. To prove a particular locally built image without rebuilding it:
 
 ```bash
