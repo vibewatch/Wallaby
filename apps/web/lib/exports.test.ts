@@ -55,6 +55,8 @@ const entry: ExportEntry = {
   readingProgressAt: null,
   originalPath: null,
   originalName: null,
+  listenParagraph: null,
+  listenedAt: null,
   createdAt: new Date("2024-01-01T00:00:00Z"),
   updatedAt: new Date("2024-01-01T00:00:00Z"),
   tags: [{ id: "tag-1", userId: "user-1", label: "research", slug: "research", createdAt: new Date(), updatedAt: new Date() }],

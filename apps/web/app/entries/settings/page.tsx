@@ -1,4 +1,4 @@
-import { Braces, ChartNoAxesColumn, Download, Highlighter, KeyRound, LockKeyhole, Mail, Newspaper, Play, Route, Rss, Save, SlidersHorizontal, Sparkles, Tags, Trash2, Upload } from "lucide-react";
+import { Braces, ChartNoAxesColumn, Download, Headphones, Highlighter, KeyRound, LockKeyhole, Mail, Newspaper, Play, Route, Rss, Save, SlidersHorizontal, Sparkles, Tags, Trash2, Upload } from "lucide-react";
 import type { Metadata } from "next";
 
 import Link from "next/link";
@@ -8,6 +8,7 @@ import { ActionForm } from "@/components/action-form";
 import { CreateTokenForm } from "@/components/create-token-form";
 import { FeedSubscriptions } from "@/components/feed-subscriptions";
 import { NewsletterInboxSettings } from "@/components/newsletter-inbox-settings";
+import { ListeningSettings } from "@/components/listening/listening-settings";
 import { TwoFactorSettings } from "@/components/two-factor-settings";
 import { defaultAnnotationTemplate, templatePlaceholders } from "@/lib/annotation-markdown";
 import { deleteIgnoreOriginRule, deleteSiteCredential, deleteTag, deleteTaggingRule, importTaggingRules, renameTag, resetTaggingRules, revokeApiToken, revokeFeedToken, rotateFeedToken, runTaggingRules, saveAnnotationTemplate, saveUsageMetrics, saveIgnoreOriginRule, saveSiteCredential, saveTaggingRule, updateFeedLimit, updateIgnoreOriginRule, updatePreferences, updateTaggingRule } from "@/lib/actions";
@@ -17,6 +18,7 @@ import { db } from "@/lib/db";
 import { serializeFeed } from "@/lib/feeds/subscriptions";
 import { serializeInbox } from "@/lib/newsletters/inbox";
 import { isCredentialEncryptionConfigured } from "@/lib/secret-box";
+import { readPreferences } from "@/lib/user-preferences";
 import { isTwoFactorEmailConfigured, isTwoFactorEncryptionConfigured, isTwoFactorMethod } from "@/lib/two-factor";
 import { languageName, translationLanguage, translationLanguageChoices } from "@/lib/translation-language";
 
@@ -104,6 +106,10 @@ export default async function SettingsPage() {
             <div className="inline-actions"><button className="primary-button" name="intent" value="save">Save template</button><button className="secondary-button" name="intent" value="reset">Reset to default</button></div>
           </ActionForm>
         </div>
+      </section>
+      <section className="settings-section" id="listening">
+        <div className="settings-label"><Headphones size={18} /><div><h2>Listening</h2><p>The listen queue and your daily briefing.</p></div></div>
+        <ListeningSettings initial={readPreferences(preference)} briefingIncluded={plan.plan.features.includes("briefing")} />
       </section>
       <section className="settings-section">
         <div className="settings-label"><Route size={18} /><div><h2>Redirect origins</h2><p>Choose redirect sources that should not be retained as article origins.</p></div></div>

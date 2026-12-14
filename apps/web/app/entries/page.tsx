@@ -5,10 +5,13 @@ import Link from "next/link";
 import { AddEntry } from "@/components/add-entry";
 import { ActionForm } from "@/components/action-form";
 import { EntryCard } from "@/components/entry-card";
+import { BriefingCard } from "@/components/listening/briefing-card";
 import { TagInput } from "@/components/tag-input";
 import { SortSelect } from "@/components/sort-select";
 import { bulkUpdateEntries, saveLibraryLayout } from "@/lib/actions";
 import { requireUser } from "@/lib/auth-user";
+import { localDateTime, readBriefing } from "@/lib/briefing-settings";
+import { latestBriefing } from "@/lib/briefings";
 import { db } from "@/lib/db";
 import { tagSuggestions } from "@/lib/entries";
 import { advancedFilterNames, parseEntryFilters } from "@/lib/entry-filters";
@@ -58,17 +61,21 @@ export default async function EntriesPage({ searchParams }: { searchParams: Sear
   const isFiltered = Boolean(query || tag || hasAdvancedFilters || view === "same-domain");
   const layout = parseLibraryLayout(preference?.libraryLayout);
 
-  const [{ entries, total }, selectedTag, languageRows, tagLabels, resumeEntry] = await Promise.all([
+  const home = view === "unread" && !isFiltered && page === 1;
+  const [{ entries, total }, selectedTag, languageRows, tagLabels, resumeEntry, briefing] = await Promise.all([
     findEntryPage({ where, ranked: sort === "relevance" ? ranked : null, orderBy: entryOrderBy(sort), page, pageSize, includeContent: Boolean(query) }),
     tag ? db.tag.findFirst({ where: { userId: user.id, slug: tag } }) : null,
     db.entry.findMany({ where: { userId: user.id, language: { not: null } }, distinct: ["language"], select: { language: true }, orderBy: { language: "asc" } }),
     tagSuggestions(user.id),
-    view === "unread" && !isFiltered && page === 1 ? db.entry.findFirst({
+    home ? db.entry.findFirst({
       where: { userId: user.id, archived: false, readingProgress: { gte: PROGRESS_STARTED, lt: PROGRESS_FINISHED } },
       orderBy: { readingProgressAt: "desc" },
       select: { id: true, title: true, domainName: true, readingProgress: true },
     }) : null,
+    home ? latestBriefing(user.id) : null,
   ]);
+  // Only today's briefing, in the reader's own time zone, belongs at the top.
+  const todaysBriefing = briefing && preference && briefing.date === localDateTime(new Date(), readBriefing(preference).timezone).date ? briefing : null;
   const label = selectedTag
     ? { title: `#${selectedTag.label}`, subtitle: "Entries filed with this tag." }
     : view === "same-domain" && sourceEntry?.domainName
@@ -96,6 +103,7 @@ export default async function EntriesPage({ searchParams }: { searchParams: Sear
         <div><p className="eyebrow">Your personal reading space</p><h1>{label.title}<span className="heading-count" aria-hidden="true">{total}</span></h1><p>{label.subtitle}</p></div>
         <AddEntry tagSuggestions={tagLabels} />
       </header>
+      {todaysBriefing ? <BriefingCard briefing={todaysBriefing} /> : null}
       {resumeEntry ? <Link className="continue-reading" href={entryHref(resumeEntry.id, list)}>
         {/* Named by its text: "Continue reading <title> <site> · N% read". */}
         <span className="continue-icon" aria-hidden="true"><BookOpenText size={25} strokeWidth={1.5} /></span>

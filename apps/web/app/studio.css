@@ -141,6 +141,45 @@
 .listen-status { margin: 0; overflow: hidden; color: var(--muted); font-size: .66rem; text-overflow: ellipsis; white-space: nowrap; }
 .listen-status a { color: var(--forest); font-weight: 700; }
 .listen-meta .studio-error { margin: 0; padding: 4px 8px; }
+.listen-button.quiet { color: var(--muted); background: var(--sunken); }
+.listen-button.quiet:hover { color: var(--forest-dark); }
+.listen-resume { margin-left: auto; display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.listen-resume .listen-button { margin-left: 0; }
+.article-byline .listen-button.quiet { margin-left: 0; }
+.listen-title { margin: 0; overflow: hidden; font-size: .74rem; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.listen-title a { color: var(--ink); }
+.listen-title a:hover { color: var(--forest); }
+.listen-sleep { display: inline-flex; align-items: center; gap: 3px; color: var(--muted); }
+.listen-notice { color: var(--forest-dark); white-space: normal; }
+.listen-progress { height: 3px; overflow: hidden; background: var(--line); border-radius: 2px; }
+.listen-progress span { height: 100%; display: block; background: var(--forest); transform-origin: left; transition: transform .3s; }
+/* Away from the article the bar is a mini player: title and controls first. */
+.listen-bar.mini .listen-modes { display: none; }
+.queue-actions { margin-bottom: 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.queue-actions .text-danger { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; background: none; border: 0; }
+.queue-list { margin: 0; padding: 0; display: grid; gap: 6px; list-style: none; }
+.queue-list li { padding: 10px 12px; display: flex; align-items: center; gap: 10px; background: var(--white); border: 1px solid var(--line); border-radius: 9px; }
+.queue-list li.dragging { opacity: .5; }
+.queue-list li.playing { border-color: var(--forest); background: var(--forest-soft); }
+.queue-grip { flex: none; color: var(--quiet); cursor: grab; }
+.queue-item-body { min-width: 0; flex: 1; display: grid; gap: 2px; }
+.queue-item-body a, .queue-item-body strong { overflow: hidden; color: var(--ink); font-size: .86rem; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+.queue-item-body small { color: var(--muted); font-size: .66rem; }
+.queue-item-actions { display: flex; align-items: center; gap: 2px; }
+.queue-item-actions button { width: 32px; height: 32px; display: grid; place-items: center; color: var(--muted); background: none; border: 0; border-radius: 50%; }
+.queue-item-actions button:hover:not(:disabled) { color: var(--forest-dark); background: var(--sunken); }
+.queue-item-actions button:disabled { opacity: .35; }
+.queue-now { margin-right: 6px; display: inline-flex; align-items: center; gap: 4px; color: var(--forest-dark); font-size: .66rem; font-weight: 700; }
+.briefing-card { margin-bottom: 16px; padding: 14px 16px; display: flex; align-items: center; gap: 14px; background: var(--forest-soft); border: 1px solid color-mix(in srgb, var(--forest) 25%, var(--line)); border-radius: 9px; }
+.briefing-card.quiet { background: var(--white); }
+.briefing-card > div { min-width: 0; flex: 1; }
+.briefing-card .eyebrow { font-size: .55rem; letter-spacing: .12em; }
+.briefing-card h2 { margin: 0 0 6px; font-size: 1.05rem; font-weight: 650; letter-spacing: -.03em; }
+.briefing-card p:last-child { margin: 0; overflow: hidden; color: var(--muted); font-size: .7rem; text-overflow: ellipsis; }
+.briefing-card .continue-action { background: none; border: 0; cursor: pointer; }
+.listening-settings fieldset { grid-column: 1 / -1; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; border: 0; }
+.listening-settings fieldset > .rule-help, .listening-settings fieldset > .settings-toggle { grid-column: 1 / -1; }
+.listening-settings legend { margin-bottom: 6px; font-size: .85rem; font-weight: 700; }
 .reader-article .is-readable { cursor: pointer; }
 ::highlight(wallaby-spoken-word) { color: var(--ink); background-color: color-mix(in srgb, var(--forest) 30%, transparent); text-decoration: underline 2px var(--forest); }
 .reader-article .is-reading { background: color-mix(in srgb, var(--highlight) 45%, transparent); border-radius: 3px; box-shadow: 0 0 0 6px color-mix(in srgb, var(--highlight) 45%, transparent), -10px 0 0 6px var(--forest); transition: background .25s, box-shadow .25s; }

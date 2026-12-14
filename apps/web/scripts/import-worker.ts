@@ -1,8 +1,10 @@
 import { runAiWorker } from "../lib/ai/artifacts";
+import { runBriefingScheduler } from "../lib/briefings";
 import { db } from "../lib/db";
 import { runFeedWorker } from "../lib/feeds/subscriptions";
 import { runImportWorker } from "../lib/import-queue";
 import { runNewsletterWorker } from "../lib/newsletters/inbox";
+import { runSpeechWarmer } from "../lib/listening/warm";
 import { pruneExpiredRecords } from "../lib/maintenance";
 import { validateProductionEnvironment } from "../lib/production-config";
 
@@ -39,14 +41,18 @@ async function main(): Promise<void> {
   }
   try {
     // Imports, Wallaby Studio's queued work (documents, audio overview scripts, illustrations),
-    // feed checks, and newsletter mailboxes share the worker. New feed items join the import queue.
-    const [processed, generated, feeds, mailboxes] = await Promise.all([
+    // feed checks, newsletter mailboxes, daily briefings, and speech plans for queued articles share
+    // the worker. New feed items join the import queue.
+    const [processed, generated, feeds, mailboxes, briefings, plans] = await Promise.all([
       runImportWorker({ once, signal: controller.signal }),
       runAiWorker({ once, signal: controller.signal }),
       runFeedWorker({ once, signal: controller.signal }),
       runNewsletterWorker({ once, signal: controller.signal }),
+      runBriefingScheduler({ once, signal: controller.signal }),
+      runSpeechWarmer({ once, signal: controller.signal }),
     ]);
-    if (once) console.info(`Processed ${processed} import job${processed === 1 ? "" : "s"} and ${generated} Studio item${generated === 1 ? "" : "s"}, and checked ${feeds} feed${feeds === 1 ? "" : "s"} and ${mailboxes} newsletter mailbox${mailboxes === 1 ? "" : "es"}.`);
+    const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
+    if (once) console.info(`Processed ${count(processed, "import job")}, ${count(generated, "Studio item")}, ${count(briefings, "briefing")}, and ${count(plans, "speech plan")}; checked ${count(feeds, "feed")} and ${count(mailboxes, "newsletter mailbox")}.`);
   } finally {
     clearInterval(timer);
     await db.$disconnect();

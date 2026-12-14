@@ -55,6 +55,8 @@ model User {
   aiArtifacts         AiArtifact[]
   feedSubscriptions   FeedSubscription[]
   newsletterInbox     NewsletterInbox?
+  listenQueue         ListenQueueItem[]
+  briefings           Briefing[]
 }
 
 model Account {
@@ -129,16 +131,21 @@ model Entry {
   /// An uploaded file kept as it was sent (relative to the media root), with its original name.
   originalPath      String?
   originalName      String?
+  /// The paragraph (a `articleParagraphs` index) listening reached last, on any device; it may move back.
+  listenParagraph   Int?
+  listenedAt        DateTime?
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
-  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user            User              @relation(fields: [userId], references: [id], onDelete: Cascade)
   tags            Tag[]
   annotations     Annotation[]
   images          EntryImage[]
   notebookSources NotebookSource[]
   aiThreads       AiThread[]
   aiArtifacts     AiArtifact[]
+  speechPlans     SpeechPlanCache[]
+  queueItems      ListenQueueItem[]
 
   @@unique([userId, urlHash])
   @@index([userId, archived, createdAt])
@@ -182,37 +189,49 @@ model Annotation {
 }
 
 model UserPreference {
-  id                 String  @id @default(cuid())
-  userId             String  @unique
-  itemsPerPage       Int     @default(20)
-  language           String  @default("en")
-  feedToken          String? @unique
-  feedLimit          Int     @default(50)
-  readingSpeed       Float   @default(200)
-  actionMarkAsRead   Boolean @default(false)
+  id                  String  @id @default(cuid())
+  userId              String  @unique
+  itemsPerPage        Int     @default(20)
+  language            String  @default("en")
+  feedToken           String? @unique
+  feedLimit           Int     @default(50)
+  readingSpeed        Float   @default(200)
+  actionMarkAsRead    Boolean @default(false)
   /// Where the reader goes after archiving: "stay", "next" entry in the list, or back to the "list".
-  afterArchive       String  @default("stay")
-  listMode           Boolean @default(false)
+  afterArchive        String  @default("stay")
+  listMode            Boolean @default(false)
   /// How the library arranges entry cards: a single-column "list" or a multi-column "grid".
-  libraryLayout      String  @default("list")
-  displayThumbnails  Boolean @default(true)
-  theme              String  @default("auto")
-  font               String  @default("sans")
-  fontSize           Float   @default(1)
-  lineHeight         Float   @default(1.75)
-  maxWidth           Int     @default(760)
-  customCss          String?
+  libraryLayout       String  @default("list")
+  displayThumbnails   Boolean @default(true)
+  theme               String  @default("auto")
+  font                String  @default("sans")
+  fontSize            Float   @default(1)
+  lineHeight          Float   @default(1.75)
+  maxWidth            Int     @default(760)
+  customCss           String?
   /// Extra space between letters in the reader, in em.
-  letterSpacing      Float   @default(0)
+  letterSpacing       Float   @default(0)
   /// A background tint behind the article: "none", "cream", "blue", "green", or "grey".
-  readerTint         String  @default("none")
+  readerTint          String  @default("none")
   /// The user's Markdown template for highlight exports; null uses the built-in one.
-  annotationTemplate String?
+  annotationTemplate  String?
   /// Whether Wallaby records this user's anonymous usage events for the administrator's metrics.
-  usageMetrics       Boolean @default(true)
+  usageMetrics        Boolean @default(true)
   /// Target language of parallel translations (a BCP 47 tag); unset follows `language`, or "zh-CN" for English.
   translationLanguage String?
-  user               User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Archive an article once it has been listened to the end.
+  autoArchiveListened Boolean @default(false)
+  /// The daily briefing: an audio overview of new reading, made at `briefingTime` in `briefingTimezone`.
+  briefingEnabled     Boolean @default(false)
+  /// "HH:MM", 24-hour.
+  briefingTime        String  @default("07:00")
+  /// An IANA time zone.
+  briefingTimezone    String  @default("UTC")
+  /// `{ "kind": "recent" | "tag" | "unread", "tag"?, "limit"? }`; recent saves when unset.
+  briefingSource      Json?
+  /// Minutes: 5, 10, or 15.
+  briefingLength      Int     @default(10)
+  user                User    @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model SiteCredential {
@@ -467,16 +486,19 @@ model AiUsage {
 
 /// A research space: a titled set of the reader's saved articles and PDFs.
 model Notebook {
-  id          String           @id @default(cuid())
-  userId      String
-  title       String
-  description String?
-  createdAt   DateTime         @default(now())
-  updatedAt   DateTime         @updatedAt
-  user        User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  sources     NotebookSource[]
-  threads     AiThread[]
-  artifacts   AiArtifact[]
+  id            String           @id @default(cuid())
+  userId        String
+  title         String
+  description   String?
+  /// Made by Wallaby for a daily briefing, and removed after a week.
+  autoGenerated Boolean          @default(false)
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+  user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sources       NotebookSource[]
+  threads       AiThread[]
+  artifacts     AiArtifact[]
+  briefings     Briefing[]
 
   @@index([userId, updatedAt])
 }
@@ -527,7 +549,7 @@ model AiMessage {
 
 /// Something generated for an entry or a notebook, and its job state.
 model AiArtifact {
-  id          String    @id @default(cuid())
+  id          String            @id @default(cuid())
   userId      String
   entryId     String?
   notebookId  String?
@@ -536,25 +558,29 @@ model AiArtifact {
   /// For translations: the target language (a BCP 47 tag), part of what makes one cached copy.
   language    String?
   /// `queued`, `running`, `ready`, or `failed`.
-  status      String    @default("queued")
+  status      String            @default("queued")
   title       String?
   /// The generated document as JSON, in the shape of its kind.
   content     Json?
+  /// Generation parameters, such as an audio overview's `{ "minutes": 10 }`.
+  options     Json?
   /// Relative to the media root, for audio and images.
   mediaPath   String?
   mediaType   String?
   mediaBytes  Int?
   durationMs  Int?
   error       String?
-  credits     Int       @default(0)
-  attempts    Int       @default(0)
+  credits     Int               @default(0)
+  attempts    Int               @default(0)
   lockedAt    DateTime?
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
   completedAt DateTime?
-  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  entry       Entry?    @relation(fields: [entryId], references: [id], onDelete: Cascade)
-  notebook    Notebook? @relation(fields: [notebookId], references: [id], onDelete: Cascade)
+  user        User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  entry       Entry?            @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  notebook    Notebook?         @relation(fields: [notebookId], references: [id], onDelete: Cascade)
+  queueItems  ListenQueueItem[]
+  briefings   Briefing[]
 
   @@index([userId, entryId, kind])
   @@index([userId, notebookId, kind])
@@ -659,4 +685,67 @@ model NewsletterInbox {
   user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([nextCheckAt])
+}
+
+/// A speech plan for a whole article, made once per voice, model, and article text. Paragraphs not
+/// yet asked for are null. `plan` is gzipped JSON.
+model SpeechPlanCache {
+  id             String   @id @default(cuid())
+  entryId        String
+  voice          String
+  model          String
+  /// SHA-256 of the article's paragraphs; a refetched article with new text gets a new plan.
+  contentHash    String
+  paragraphCount Int
+  plan           Bytes
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  entry          Entry    @relation(fields: [entryId], references: [id], onDelete: Cascade)
+
+  @@unique([entryId, voice, model])
+}
+
+/// One article or audio overview waiting in the reader's listen queue. Positions leave gaps so a
+/// move usually rewrites one row.
+model ListenQueueItem {
+  id         String      @id @default(cuid())
+  userId     String
+  entryId    String?
+  artifactId String?
+  position   Int
+  addedAt    DateTime    @default(now())
+  /// When the worker made the article's speech plan ahead of listening.
+  warmedAt   DateTime?
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  entry      Entry?      @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  artifact   AiArtifact? @relation(fields: [artifactId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, entryId])
+  @@unique([userId, artifactId])
+  @@index([userId, position])
+}
+
+/// A day's briefing for one reader: made at most once per local date.
+model Briefing {
+  id         String      @id @default(cuid())
+  userId     String
+  /// The reader's local date, YYYY-MM-DD.
+  date       String
+  /// `queued`, `running`, `ready`, `failed`, or `skipped`.
+  status     String      @default("queued")
+  /// Why it was skipped or failed: `no_new_articles`, `credits`, `plan`, `unavailable`, or an error message.
+  reason     String?
+  minutes    Int
+  notebookId String?
+  artifactId String?
+  /// The articles it covers, as `[{ "id", "title" }]`.
+  entries    Json
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  notebook   Notebook?   @relation(fields: [notebookId], references: [id], onDelete: SetNull)
+  artifact   AiArtifact? @relation(fields: [artifactId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, date])
+  @@index([status])
 }

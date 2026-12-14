@@ -36,7 +36,7 @@ test("reader finds Studio, gathers a notebook, and listens with the browser's vo
     (window as unknown as { spoken: string[] }).spoken = [];
     Object.defineProperty(window, "speechSynthesis", { value: fake, configurable: true });
   });
-  await page.getByRole("button", { name: "Listen" }).click();
+  await page.getByRole("button", { name: "Listen", exact: true }).click();
   await expect(page.getByRole("region", { name: "Read aloud" })).toBeVisible();
   await expect(page.locator(".article-content .is-reading")).toHaveText("First");
   await page.getByRole("button", { name: "Next paragraph" }).click();
@@ -76,7 +76,7 @@ test("subscribers hear the natural voice on their own device, word by word", asy
     });
 
     await page.goto(`/entries/${id}`);
-    await page.getByRole("button", { name: "Listen" }).click();
+    await page.getByRole("button", { name: "Listen", exact: true }).click();
     await page.getByRole("radio", { name: "Natural voice" }).click();
     await expect(page.getByLabel("Natural voice")).toHaveValue("af_heart");
     await page.getByRole("button", { name: "Play" }).click();
@@ -89,7 +89,7 @@ test("subscribers hear the natural voice on their own device, word by word", asy
       const range = highlight ? [...highlight][0] : null;
       return range ? range.toString() : "";
     }), { timeout: 30_000 }).toMatch(/^(The|tide|comes|in|twice|a|day)$/);
-    await expect.poll(() => page.locator(".listen-bar audio").evaluate((audio: HTMLAudioElement) => audio.currentTime), { timeout: 30_000 }).toBeGreaterThan(0);
+    await expect.poll(() => page.locator("audio.listen-audio").evaluate((audio: HTMLAudioElement) => audio.currentTime), { timeout: 30_000 }).toBeGreaterThan(0);
 
     // It moves on to the next paragraph by itself, and the choice is remembered.
     await expect(page.locator(".article-content .is-reading")).toHaveText("The moon pulls the sea.", { timeout: 60_000 });
@@ -129,6 +129,10 @@ test("apps that run the voice themselves get a speech plan for each paragraph", 
     const response = await api.get(`/api/entries/${id}/speech?voice=bm_fable&from=1&count=1`);
     expect(response.status()).toBe(200);
     expect(response.headers()["cache-control"]).toContain("no-store");
+    // Apps keep the plan themselves and ask again with its ETag.
+    const etag = response.headers()["etag"]!;
+    expect(etag).toMatch(/^"[0-9a-f]{32}"$/);
+    expect((await api.get(`/api/entries/${id}/speech?voice=bm_fable&from=1&count=1`, { headers: { "if-none-match": etag } })).status()).toBe(304);
     const plan = await response.json() as {
       model: string; voice: { id: string; index: number }; sampleRate: number; paragraphCount: number; from: number;
       paragraphs: { index: number; text: string; chunks: { start: number; end: number; inputs: number[][]; aligned: boolean; words: number[][]; edges: number[] }[] }[];
