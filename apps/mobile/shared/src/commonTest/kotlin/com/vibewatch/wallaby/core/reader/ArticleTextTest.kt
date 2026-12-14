@@ -12,7 +12,8 @@ class ArticleTextTest {
     @Test fun placesHighlightsAndTranslationsOnTheirParagraphs() {
         val annotations = listOf(
             Annotation("a1", "e1", "why", "the ocean", listOf(AnnotationAnchor(1, 26, 35))),
-            Annotation("a2", "e1", null, "rise", listOf(AnnotationAnchor(0, 6, 10), AnnotationAnchor(9, 0, 3))),
+            // The instance sends a highlight without a note with an empty one.
+            Annotation("a2", "e1", "", "rise", listOf(AnnotationAnchor(0, 6, 10), AnnotationAnchor(9, 0, 3))),
         )
         val paragraphs = ArticleText.paragraphs(texts, annotations, listOf("潮起潮落。", "月亮牵引海洋。", "水手们知道。"))
         assertEquals(listOf(Highlight("a2", 6 until 10, null)), paragraphs[0].highlights)

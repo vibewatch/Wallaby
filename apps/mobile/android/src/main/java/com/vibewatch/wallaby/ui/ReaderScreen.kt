@@ -332,7 +332,7 @@ fun ReaderScreen(
     }
 
     editing?.let { annotation ->
-        var note by remember(annotation.id) { mutableStateOf(annotation.text.orEmpty()) }
+        var note by remember(annotation.id) { mutableStateOf(annotation.note.orEmpty()) }
         AlertDialog(
             onDismissRequest = { editing = null },
             title = { Text("Note") },
@@ -410,10 +410,10 @@ private fun HighlightsSheet(annotations: List<Annotation>, onDismiss: () -> Unit
                 items(annotations, key = { it.id }) { annotation ->
                     ListItem(
                         headlineContent = { Text("“${annotation.quote}”", maxLines = 3, overflow = TextOverflow.Ellipsis, fontFamily = FontFamily.Serif) },
-                        supportingContent = annotation.text?.let { note -> { Text(note) } },
+                        supportingContent = annotation.note?.let { note -> { Text(note) } },
                         trailingContent = {
                             Row {
-                                IconButton(onClick = { onEdit(annotation) }) { Icon(Icons.Rounded.EditNote, if (annotation.text == null) "Add a note" else "Edit the note") }
+                                IconButton(onClick = { onEdit(annotation) }) { Icon(Icons.Rounded.EditNote, if (annotation.note == null) "Add a note" else "Edit the note") }
                                 IconButton(onClick = { onDelete(annotation) }) { Icon(Icons.Rounded.DeleteOutline, "Remove highlight") }
                             }
                         },

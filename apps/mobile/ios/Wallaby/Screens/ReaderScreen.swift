@@ -217,18 +217,18 @@ struct ReaderScreen: View {
                         } label: {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("“\(annotation.quote)”").font(.system(.body, design: .serif)).lineLimit(3)
-                                if let note = annotation.text { Text(note).font(.callout).foregroundStyle(.secondary) }
+                                if let note = annotation.note { Text(note).font(.callout).foregroundStyle(.secondary) }
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                         }
                         // Borderless, so the row's two buttons are tapped separately.
                         .buttonStyle(.borderless)
                         .foregroundStyle(.primary)
-                        Button { noteText = annotation.text ?? ""; editing = annotation } label: {
-                            Image(systemName: annotation.text == nil ? "square.and.pencil" : "pencil")
+                        Button { noteText = annotation.note ?? ""; editing = annotation } label: {
+                            Image(systemName: annotation.note == nil ? "square.and.pencil" : "pencil")
                         }
                         .buttonStyle(.borderless)
-                        .accessibilityLabel(annotation.text == nil ? "Add a note" : "Edit the note")
+                        .accessibilityLabel(annotation.note == nil ? "Add a note" : "Edit the note")
                     }
                     .swipeActions {
                         Button(role: .destructive) { removeHighlight(annotation) } label: { Label("Remove highlight", systemImage: "trash") }

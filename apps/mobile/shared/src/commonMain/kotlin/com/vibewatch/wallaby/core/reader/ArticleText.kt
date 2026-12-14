@@ -29,7 +29,7 @@ object ArticleText {
 
     fun paragraphs(texts: List<String>, annotations: List<Annotation> = emptyList(), translation: List<String>? = null): List<TextParagraph> {
         val byParagraph = annotations.flatMap { annotation ->
-            annotation.anchors.map { anchor -> anchor.paragraph to Highlight(annotation.id, anchor.start until anchor.end, annotation.text) }
+            annotation.anchors.map { anchor -> anchor.paragraph to Highlight(annotation.id, anchor.start until anchor.end, annotation.note) }
         }.groupBy({ it.first }, { it.second })
         return texts.mapIndexed { index, text ->
             val highlights = byParagraph[index].orEmpty()

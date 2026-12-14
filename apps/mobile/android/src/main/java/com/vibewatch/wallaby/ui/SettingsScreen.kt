@@ -1,5 +1,11 @@
 package com.vibewatch.wallaby.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.clickable
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
@@ -73,6 +79,14 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onFeeds: () -> Unit, bot
     var limit by remember { mutableIntStateOf(offline.limitMb) }
     var used by remember { mutableLongStateOf(graph.store.usedBytes()) }
     var confirmClear by remember { mutableStateOf(false) }
+    var notifyBriefing by remember { mutableStateOf(BackgroundWork.notifyBriefing(context)) }
+    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    /** Asks for notifications when the briefing would announce itself and Android 13+ has not allowed them yet. */
+    fun askForNotifications() {
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
     BackHandler(onBack = onBack)
     LaunchedEffect(graph) { graph.loadPreferences() }
 
@@ -108,8 +122,14 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onFeeds: () -> Unit, bot
                 Column {
                     ToggleRow("Make a briefing each morning", "A two-voice audio overview of your recent saves, first in your listen queue. Uses Studio credits.", briefing.enabled, enabled = preferences != null) {
                         save(PreferenceChanges(briefing = briefing.copy(enabled = it, timezone = TimeZone.getDefault().id)))
+                        if (it && notifyBriefing) askForNotifications()
                     }
                     if (briefing.enabled) {
+                        ToggleRow("Notify me", "When it’s ready, or why there isn’t one today.", notifyBriefing) {
+                            notifyBriefing = it
+                            BackgroundWork.setNotifyBriefing(context, it)
+                            if (it) askForNotifications()
+                        }
                         ChoiceRow("Time", briefing.time, listOf("05:30", "06:00", "06:30", "07:00", "07:30", "08:00", "09:00")) { save(PreferenceChanges(briefing = briefing.copy(time = it, timezone = TimeZone.getDefault().id))) }
                         ChoiceRow("Length", "${briefing.length} min", listOf("5 min", "10 min", "15 min")) { save(PreferenceChanges(briefing = briefing.copy(length = it.removeSuffix(" min").toInt()))) }
                         ChoiceRow("From", sourceLabel(briefing.source), listOf("Yesterday’s saves", "Newest unread")) {

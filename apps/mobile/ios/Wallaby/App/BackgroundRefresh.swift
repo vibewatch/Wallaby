@@ -19,10 +19,27 @@ enum BackgroundRefresh {
         }
     }
 
+    /// About hourly, and soon after the briefing's time when that comes first. iOS decides when it
+    /// actually runs, so the notification can come later than the briefing.
     static func schedule() {
         let request = BGAppRefreshTaskRequest(identifier: identifier)
-        request.earliestBeginDate = Date(timeIntervalSinceNow: 60 * 60)
+        let hourly = Date(timeIntervalSinceNow: 60 * 60)
+        request.earliestBeginDate = min(hourly, nextBriefingCheck() ?? hourly)
         try? BGTaskScheduler.shared.submit(request)
+    }
+
+    /// Ten minutes after the next briefing time, from the settings kept on the phone.
+    static func nextBriefingCheck(now: Date = Date()) -> Date? {
+        guard let time = AppModel.shared.settings.briefingTime else { return nil }
+        let parts = time.split(separator: ":").compactMap { Int($0) }
+        guard parts.count == 2 else { return nil }
+        return Calendar.current.nextDate(after: now, matching: DateComponents(hour: parts[0], minute: parts[1]), matchingPolicy: .nextTime)
+            .map { $0.addingTimeInterval(10 * 60) }
+    }
+
+    /// Notifications for the briefing are asked for when it is turned on, not at first launch.
+    static func requestNotifications() {
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
     }
 
     static func cancel() {
@@ -34,6 +51,9 @@ enum BackgroundRefresh {
         let app = AppModel.shared
         guard let graph = app.graph else { return }
         _ = try? await graph.library.sync()
+        if let preferences = try? await graph.loadPreferences() {
+            app.settings.briefingTime = preferences.briefing.enabled ? preferences.briefing.time : nil
+        }
         await announceBriefing(graph: graph, settings: app.settings)
         guard app.settings.offlineEnabled else { return }
         await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
@@ -43,15 +63,21 @@ enum BackgroundRefresh {
         }
     }
 
+    /// Says once that today's briefing is ready, or why there is none (see `BriefingNotices`).
     @MainActor
     private static func announceBriefing(graph: WallabyGraph, settings: AppSettings) async {
-        guard let briefing = try? await graph.api.latestBriefing(), briefing.status == "ready", briefing.artifactId != nil,
-              settings.notifiedBriefing != briefing.id else { return }
+        guard settings.briefingNotifications, let briefing = try? await graph.api.latestBriefing() else { return }
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        guard let notice = BriefingNotices.shared.of(briefing: briefing, today: formatter.string(from: Date()), notified: settings.notifiedBriefing) else { return }
         settings.notifiedBriefing = briefing.id
         let content = UNMutableNotificationContent()
-        content.title = "Your briefing is ready"
-        content.body = "\(briefing.minutes) minutes on \(briefing.entries.count) of your recent saves."
-        content.userInfo = ["briefing": true]
+        content.title = notice.title
+        content.body = notice.body
+        // A ready briefing starts playing when tapped; a note about a missing one just opens the app.
+        content.userInfo = ["briefing": notice.playable]
         try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "briefing-\(briefing.id)", content: content, trigger: nil))
     }
 }

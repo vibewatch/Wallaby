@@ -1,0 +1,36 @@
+package com.vibewatch.wallaby.core.studio
+
+import com.vibewatch.wallaby.core.api.Briefing
+
+/** What the phone tells the reader about today's briefing; [playable] when tapping it should start it. */
+data class BriefingNotice(val title: String, val body: String, val playable: Boolean)
+
+/**
+ * The daily briefing's notification, made on the phone: once per briefing, only for today's, and
+ * nothing for a day with nothing new (that is not news) or one still being made.
+ */
+object BriefingNotices {
+    /** [today] is the reader's local date, `YYYY-MM-DD`; [notified] the briefing last announced. */
+    fun of(briefing: Briefing?, today: String, notified: String?): BriefingNotice? {
+        if (briefing == null || briefing.date != today || briefing.id == notified) return null
+        return when (briefing.status) {
+            "ready" -> if (briefing.artifactId == null) null else BriefingNotice(
+                "Your briefing is ready",
+                listOfNotNull(
+                    briefing.minutes.takeIf { it > 0 }?.let { "$it ${if (it == 1) "minute" else "minutes"}" },
+                    briefing.entries.size.takeIf { it > 0 }?.let { "on ${if (it == 1) "one" else "$it"} of your recent saves" },
+                ).joinToString(" ").replaceFirstChar { it.uppercase() }.ifEmpty { "Today’s audio overview of your saves." }.let { if (it.endsWith(".")) it else "$it." },
+                playable = true,
+            )
+            "skipped" -> when (briefing.reason) {
+                null, "no_new_articles" -> null
+                "credits" -> BriefingNotice("No briefing today", "Your Studio credits ran out. They renew with your plan; see Plans on the web.", playable = false)
+                "plan" -> BriefingNotice("No briefing today", "Daily briefings come with Wallaby Pro. See Plans on the web.", playable = false)
+                "unavailable" -> BriefingNotice("No briefing today", "Studio isn’t set up on your Wallaby instance.", playable = false)
+                else -> BriefingNotice("No briefing today", briefing.reason!!, playable = false)
+            }
+            "failed" -> BriefingNotice("Today’s briefing couldn’t be made", "No credits were used. Wallaby tries again tomorrow.", playable = false)
+            else -> null
+        }
+    }
+}

@@ -49,10 +49,9 @@ struct MainView: View {
 }
 
 extension AppModel {
-    /// Starts listening, asking once for notifications (the daily briefing) the first time.
+    /// Starts listening.
     func play(_ track: Track, from: Int? = nil) {
         guard let graph else { return }
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
         graph.listen.play(track: track, from: from.map { KotlinInt(int: Int32($0)) })
     }
 

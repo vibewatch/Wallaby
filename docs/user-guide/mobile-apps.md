@@ -119,7 +119,11 @@ Credits are shared with the web; see [Using Wallaby Studio](studio.md).
 
 - **Archive articles when finished** listening.
 - **Daily briefing**: an audio overview of your recent saves each morning
-  (Pro).
+  (Pro). With **Notify me** on, the phone tells you when it's ready (tap
+  to play it), or why there isn't one today (out of credits, not on your
+  plan). Nothing is said on a day with nothing new. The phone checks your
+  instance itself, without a push service, so on iPhone the notice can come
+  later than the briefing: iOS decides when apps refresh in the background.
 - **Keep articles for offline**: on Wi-Fi, the app keeps your listen queue,
   then the newest unread and starred articles, with their voice, within the
   storage limit you choose. **Save now** fills it at once, and **Clear**

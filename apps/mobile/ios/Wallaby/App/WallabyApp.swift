@@ -10,7 +10,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        guard response.notification.request.content.userInfo["briefing"] != nil else { return }
+        guard response.notification.request.content.userInfo["briefing"] as? Bool == true else { return }
         await MainActor.run { AppModel.shared.playBriefing() }
     }
 

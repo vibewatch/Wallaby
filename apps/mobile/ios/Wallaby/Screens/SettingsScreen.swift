@@ -18,6 +18,7 @@ struct SettingsScreen: View {
     @State private var used: Int64 = 0
     @State private var saving = false
     @State private var confirmClear = false
+    @State private var notifyBriefing = AppModel.shared.settings.briefingNotifications
 
     var body: some View {
         Form {
@@ -75,7 +76,9 @@ struct SettingsScreen: View {
         .task {
             used = graph.store.usedBytes()
             do {
-                preferences = try await graph.api.preferences()
+                let loaded = try await graph.api.preferences()
+                preferences = loaded
+                app.settings.briefingTime = loaded.briefing.enabled ? loaded.briefing.time : nil
             } catch {
                 self.error = error.message
             }
@@ -91,6 +94,16 @@ struct SettingsScreen: View {
                 }
             }
             if briefing.enabled {
+                Toggle(isOn: Binding(get: { notifyBriefing }, set: { now in
+                    notifyBriefing = now
+                    app.settings.briefingNotifications = now
+                    if now { BackgroundRefresh.requestNotifications() }
+                })) {
+                    VStack(alignment: .leading) {
+                        Text("Notify me")
+                        Text("When it’s ready, or why there isn’t one today.").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
                 Picker("Time", selection: Binding(get: { briefing.time }, set: { update(briefing, time: $0) })) {
                     ForEach(Array(Set(briefingTimes + [briefing.time])).sorted(), id: \.self) { Text($0).tag($0) }
                 }
@@ -150,6 +163,7 @@ struct SettingsScreen: View {
             length: length.map { Int32($0) } ?? briefing.length
         )
         save(PreferenceChanges(autoArchiveListened: nil, briefing: changed, usageMetrics: nil, translationLanguage: nil))
+        if enabled == true && app.settings.briefingNotifications { BackgroundRefresh.requestNotifications() }
     }
 
     private func save(_ changes: PreferenceChanges) {
@@ -158,6 +172,9 @@ struct SettingsScreen: View {
                 let saved = try await graph.api.updatePreferences(changes: changes)
                 preferences = saved
                 graph.preferencesChanged(preferences: saved)
+                // Kept on the phone, so the background refresh can look for the briefing soon after.
+                app.settings.briefingTime = saved.briefing.enabled ? saved.briefing.time : nil
+                BackgroundRefresh.schedule()
                 error = nil
             } catch {
                 self.error = error.message

@@ -86,6 +86,8 @@ data class Briefing(
     val id: String,
     val date: String,
     val status: String,
+    /** Why a skipped or failed briefing was not made: `no_new_articles`, `credits`, `plan`, `unavailable`, or a message. */
+    val reason: String? = null,
     val minutes: Int = 0,
     val notebookId: String? = null,
     val artifactId: String? = null,
@@ -158,7 +160,10 @@ data class Annotation(
     val color: String = "yellow",
     val createdAt: String = "",
     val updatedAt: String = "",
-)
+) {
+    /** The note, or null when there is none (the instance sends an empty one as ""). */
+    val note: String? get() = text?.takeIf { it.isNotBlank() }
+}
 
 @Serializable
 internal data class QuoteAnnotation(val quote: String, val prefix: String? = null, val suffix: String? = null, val text: String? = null)

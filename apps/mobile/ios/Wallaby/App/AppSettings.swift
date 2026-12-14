@@ -52,6 +52,18 @@ final class AppSettings {
         set { defaults.set(newValue, forKey: "offline.unread") }
     }
 
+    /// Whether to announce the daily briefing (on by default); the choice is this phone's.
+    var briefingNotifications: Bool {
+        get { defaults.object(forKey: "briefing.notify") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "briefing.notify") }
+    }
+
+    /// The briefing's time (`HH:MM`, on this phone's clock) while it is on, to look for it soon after.
+    var briefingTime: String? {
+        get { defaults.string(forKey: "briefing.time") }
+        set { defaults.set(newValue, forKey: "briefing.time") }
+    }
+
     /// The briefing a notification was already shown for, so each one is announced once.
     var notifiedBriefing: String? {
         get { defaults.string(forKey: "briefing.notified") }

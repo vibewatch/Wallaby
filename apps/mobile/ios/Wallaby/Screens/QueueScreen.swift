@@ -23,7 +23,6 @@ struct QueueScreen: View {
                 Button { app.graph?.listen.playQueue(item: nil) } label: { Label("Play all", systemImage: "play.fill") }
                 ForEach(queue, id: \.id) { item in
                     Button {
-                        PlaybackStarter.request()
                         graph.listen.playQueue(item: item)
                     } label: {
                         HStack {
@@ -108,12 +107,5 @@ struct QueueScreen: View {
             for item in items { latest = try await graph.library.dequeue(item: item) }
             return latest
         }
-    }
-}
-
-/// Asks once for notifications before the first listen, for the daily briefing.
-enum PlaybackStarter {
-    static func request() {
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
     }
 }

@@ -25,6 +25,9 @@ import com.vibewatch.wallaby.R
 import com.vibewatch.wallaby.app.wallaby
 import com.vibewatch.wallaby.core.api.WallabyException
 import com.vibewatch.wallaby.core.speech.NarrationVoice
+import com.vibewatch.wallaby.core.studio.BriefingNotice
+import com.vibewatch.wallaby.core.studio.BriefingNotices
+import java.time.LocalDate
 import java.util.concurrent.TimeUnit
 
 /** Background work: keeping articles and their voice offline, and telling the reader their briefing is ready. */
@@ -51,6 +54,13 @@ object BackgroundWork {
     fun cancel(context: Context) {
         WorkManager.getInstance(context).cancelAllWork()
     }
+
+    /** Whether to announce the daily briefing (on by default); the choice is this phone's. */
+    fun notifyBriefing(context: Context): Boolean = context.getSharedPreferences("briefing", Context.MODE_PRIVATE).getBoolean("notify", true)
+
+    fun setNotifyBriefing(context: Context, on: Boolean) {
+        context.getSharedPreferences("briefing", Context.MODE_PRIVATE).edit { putBoolean("notify", on) }
+    }
 }
 
 class PrefetchWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
@@ -69,29 +79,34 @@ class PrefetchWorker(context: Context, parameters: WorkerParameters) : Coroutine
     }
 }
 
-/** Looks for today's briefing and says so once, with a notification made on the phone (no push service). */
+/**
+ * Looks for today's briefing each hour and says once that it is ready, or why there is none, with a
+ * notification made on the phone (no push service, so nothing leaves the instance).
+ */
 class BriefingWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result {
         val graph = applicationContext.wallaby.graph ?: return Result.success()
+        if (!BackgroundWork.notifyBriefing(applicationContext)) return Result.success()
         val briefing = runCatching { graph.api.latestBriefing() }.getOrNull() ?: return Result.success()
-        if (briefing.status != "ready") return Result.success()
         val seen = applicationContext.getSharedPreferences("briefing", Context.MODE_PRIVATE)
-        if (seen.getString("notified", null) == briefing.id) return Result.success()
+        val notice = BriefingNotices.of(briefing, LocalDate.now().toString(), seen.getString("notified", null)) ?: return Result.success()
         seen.edit { putString("notified", briefing.id) }
-        notify(applicationContext, if (briefing.minutes > 0) "Today’s briefing is ready (${briefing.minutes} min)" else "Today’s briefing is ready")
+        notify(applicationContext, notice)
         return Result.success()
     }
 
-    private fun notify(context: Context, text: String) {
+    private fun notify(context: Context, notice: BriefingNotice) {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
             android.os.Build.VERSION.SDK_INT >= 33) return
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel(BackgroundWork.CHANNEL, "Daily briefing", NotificationManager.IMPORTANCE_DEFAULT))
-        val open = PendingIntent.getActivity(context, 1, Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_BRIEFING, true), PendingIntent.FLAG_IMMUTABLE)
+        // A ready briefing starts playing; a note about a missing one just opens the app.
+        val open = PendingIntent.getActivity(context, 1, Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_BRIEFING, notice.playable), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val notification = NotificationCompat.Builder(context, BackgroundWork.CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Wallaby")
-            .setContentText(text)
+            .setContentTitle(notice.title)
+            .setContentText(notice.body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(notice.body))
             .setContentIntent(open)
             .setAutoCancel(true)
             .build()
