@@ -50,7 +50,7 @@ export async function enqueueNormalizedImport(userId: string, source: string, en
   });
 }
 
-export async function processNextImportJob(options: { workerId?: string; now?: Date } = {}): Promise<ImportWorkerResult | null> {
+async function processNextImportJob(options: { workerId?: string; now?: Date } = {}): Promise<ImportWorkerResult | null> {
   const workerId = options.workerId ?? `worker-${process.pid}-${randomUUID()}`;
   const now = options.now ?? new Date();
   const claimed = await claimImportJob(undefined, workerId, now);

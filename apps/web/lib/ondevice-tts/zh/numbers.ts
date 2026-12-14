@@ -70,7 +70,7 @@ export function spellInteger(digits: string): string {
 }
 
 /** A decimal such as 3.14 → 三点一四. */
-export function spellDecimal(integer: string, fraction: string): string {
+function spellDecimal(integer: string, fraction: string): string {
   return `${spellInteger(integer)}点${spellDigits(fraction)}`;
 }
 

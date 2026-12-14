@@ -1,4 +1,4 @@
-export const libraryLayouts = ["list", "grid"] as const;
+const libraryLayouts = ["list", "grid"] as const;
 export type LibraryLayout = (typeof libraryLayouts)[number];
 
 export function parseLibraryLayout(value: unknown): LibraryLayout {
@@ -22,14 +22,14 @@ export function readerFontFamily(font: unknown): string {
 }
 
 /** Soft background tints behind the article, which some readers with dyslexia find easier than white. */
-export const readerTints = ["none", "cream", "blue", "green", "grey"] as const;
+const readerTints = ["none", "cream", "blue", "green", "grey"] as const;
 export type ReaderTint = (typeof readerTints)[number];
 
 export function parseReaderTint(value: unknown): ReaderTint {
   return (readerTints as readonly unknown[]).includes(value) ? value as ReaderTint : "none";
 }
 
-export const maximumLetterSpacing = 0.3;
+const maximumLetterSpacing = 0.3;
 
 /** Extra letter spacing in em, from 0 to 0.3; anything else falls back to none. */
 export function parseLetterSpacing(value: unknown): number {

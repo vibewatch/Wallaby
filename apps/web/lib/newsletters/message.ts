@@ -55,7 +55,7 @@ function stripFooters(document: Document): void {
 }
 
 /** Cleans a newsletter's HTML before it is sanitized like any article. */
-export function cleanNewsletterHtml(html: string): string {
+function cleanNewsletterHtml(html: string): string {
   const dom = new JSDOM(html);
   try {
     const { document } = dom.window;

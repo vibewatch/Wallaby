@@ -26,7 +26,7 @@ export function cssUrl(value: string): string {
  * Text that XML 1.0 can carry. Scraped pages contain control characters and unpaired surrogates that it
  * forbids, and one of them makes a whole feed or export unreadable, so they are dropped or replaced.
  */
-export function xmlSafe(value: string): string {
+function xmlSafe(value: string): string {
   return value
     .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "\uFFFD")
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, "");

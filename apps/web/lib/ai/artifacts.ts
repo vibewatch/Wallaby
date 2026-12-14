@@ -23,7 +23,7 @@ export function isArtifactKind(value: unknown): value is ArtifactKind {
   return typeof value === "string" && (artifactKinds as readonly string[]).includes(value);
 }
 
-export function featureOf(kind: ArtifactKind): AiFeature {
+function featureOf(kind: ArtifactKind): AiFeature {
   if (kind === "summary" || kind === "audio_overview" || kind === "illustration" || kind === "translation") return kind;
   return "studio";
 }

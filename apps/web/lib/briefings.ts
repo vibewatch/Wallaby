@@ -18,7 +18,7 @@ import { addToQueue } from "@/lib/listening/queue";
 import { podcastSegments } from "@/lib/listening/speech-plans";
 
 /** The plan feature a briefing needs and is charged as: it is an audio overview. */
-export const briefingFeature: AiFeature = "briefing";
+const briefingFeature: AiFeature = "briefing";
 
 /** Auto-generated briefing notebooks are removed after this long. */
 const notebookLifetimeMs = 7 * 86_400_000;
@@ -77,7 +77,7 @@ function scriptMinutes(content: unknown): number | null {
  * Settles a briefing whose audio overview has finished: ready ones go to the front of the queue;
  * failed ones (never charged) lose their notebook and are tried again the next day.
  */
-export async function finishBriefing(id: string): Promise<Briefing> {
+async function finishBriefing(id: string): Promise<Briefing> {
   const briefing = await db.briefing.findUniqueOrThrow({ where: { id }, include: { artifact: true } });
   const artifact = briefing.artifact;
   if (!artifact) return settle(id, { status: "failed", reason: "The briefing's audio overview was removed" });

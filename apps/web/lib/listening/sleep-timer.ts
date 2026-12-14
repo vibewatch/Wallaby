@@ -7,7 +7,7 @@
 export type SleepChoice = { kind: "minutes"; minutes: number } | { kind: "paragraph" } | { kind: "article" };
 
 export const sleepMinutes = [15, 30, 45, 60] as const;
-export const fadeMs = 10_000;
+const fadeMs = 10_000;
 const tickMs = 250;
 
 export type Clock = {

@@ -74,7 +74,7 @@ function termFrequency(term: string, words: string[], lowerText: string): number
 type Candidate = { id: string; title: string; url: string; domainName: string | null; content: string };
 
 /** The entries in scope, for a tag (by label or slug) and a save date. */
-export function libraryWhere(userId: string, scope: LibraryScope): Prisma.EntryWhereInput {
+function libraryWhere(userId: string, scope: LibraryScope): Prisma.EntryWhereInput {
   const tag = scope.tag?.trim();
   return {
     userId,

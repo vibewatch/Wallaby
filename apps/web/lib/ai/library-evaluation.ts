@@ -1,7 +1,7 @@
 /**
  * A small library and 20 questions for measuring how well "Ask my library" finds the paragraphs
  * that answer a question. Retrieval only: no model is called. `scripts/evaluate-library-retrieval.ts`
- * prints the numbers recorded in docs/AI_STUDIO.md, and the integration tests run the same corpus.
+ * prints the numbers recorded in docs/architecture/studio.md, and the integration tests run the same corpus.
  */
 
 export type EvaluationArticle = { key: string; title: string; tags: string[]; paragraphs: string[] };
@@ -159,7 +159,7 @@ export const evaluationArticles: EvaluationArticle[] = [
   ] },
 ];
 
-export const evaluationQuestions: EvaluationQuestion[] = [
+const evaluationQuestions: EvaluationQuestion[] = [
   { question: "What causes the tides?", relevant: [{ key: "tides", paragraph: 1 }, { key: "tides", paragraph: 2 }] },
   { question: "Why are spring tides bigger than neap tides?", relevant: [{ key: "tides", paragraph: 3 }, { key: "tides", paragraph: 4 }] },
   { question: "How does the moon influence life in the ocean?", relevant: [{ key: "tides", paragraph: 1 }, { key: "coral", paragraph: 1 }, { key: "coral", paragraph: 2 }] },

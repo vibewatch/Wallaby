@@ -31,9 +31,9 @@ export const KOKORO_ZH_VOCAB: Readonly<Record<string, number>> = {
 
 export const KOKORO_SAMPLE_RATE = 24_000;
 /** Tokens per model call, pads excluded. The model takes 512 positions; voice tables have 510 rows. */
-export const KOKORO_MAX_TOKENS = 400;
+const KOKORO_MAX_TOKENS = 400;
 /** Clauses longer than this are cut at commas, then anywhere, so each model call stays short. */
-export const ZH_MAX_CHUNK_CHARS = 48;
+const ZH_MAX_CHUNK_CHARS = 48;
 
 const SENTENCE_END = /[。！？!?；;…]/;
 const CLAUSE_END = /[，,、：:]/;

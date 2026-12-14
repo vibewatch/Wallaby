@@ -19,7 +19,7 @@ export type UndoToken =
 /** `navigate` is a same-origin path the client moves to after announcing the result. */
 export type ActionResult = { message: string; tone?: ToastTone; undo?: UndoToken; navigate?: string } | null;
 
-export const undoKinds = ["archive", "star"] as const;
+const undoKinds = ["archive", "star"] as const;
 
 /** Bulk actions are already capped at 100 entries; mirror that on the way back. */
 const MAX_UNDO_IDS = 100;

@@ -3,7 +3,7 @@
  * selector for its sources and the reader finds the same elements in the rendered article, so a
  * paragraph index means the same block on both sides. Shared by server and browser code.
  */
-export const readableBlockSelector = "h1, h2, h3, h4, h5, h6, p, li, blockquote, pre, figcaption, dt, dd, td, th";
+const readableBlockSelector = "h1, h2, h3, h4, h5, h6, p, li, blockquote, pre, figcaption, dt, dd, td, th";
 
 /** Blocks inside another readable block (a paragraph in a list item, say) are read as part of their outer block. */
 export function readableBlocks(root: ParentNode): Element[] {

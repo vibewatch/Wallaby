@@ -36,12 +36,12 @@ export async function issueSetupCode(now = new Date()): Promise<string | null> {
   return formatSetupCode(code);
 }
 
-export function formatSetupCode(code: string): string {
+function formatSetupCode(code: string): string {
   return code.match(/.{1,4}/g)!.join("-");
 }
 
 /** The code as typed: spaces, dashes, and case do not matter. */
-export function normalizeSetupCode(value: string): string {
+function normalizeSetupCode(value: string): string {
   return value.toUpperCase().replace(/[\s-]+/g, "");
 }
 

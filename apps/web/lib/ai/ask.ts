@@ -67,7 +67,7 @@ function targetCount(target: AskTarget): number {
 }
 
 /** What the reader is told, without asking the model, when the library holds nothing on the question. */
-export function nothingFoundAnswer(scope: LibraryScope): string {
+function nothingFoundAnswer(scope: LibraryScope): string {
   const where = [scope.tag?.trim() ? ` tagged “${scope.tag.trim()}”` : "", scope.since ? ` saved since ${scope.since.toISOString().slice(0, 10)}` : ""].join("");
   return `I couldn't find anything about this in the articles${where} in your library, so I can't answer from them. Try other words, or ask across more of your library.`;
 }

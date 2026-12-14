@@ -2,7 +2,7 @@ import { db } from "@/lib/db";
 import { entryApiSelect, serializeAnnotation, serializeEntry } from "@/lib/entry-serializer";
 
 /** At most this many highlights per sync page; `next` continues from the last one returned. */
-export const annotationSyncLimit = 500;
+const annotationSyncLimit = 500;
 
 /**
  * Highlights created or edited after `since` (all of them without it), oldest change first, each

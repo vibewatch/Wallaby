@@ -12,7 +12,7 @@ const engagementWindowMs = 7 * dayMs;
 /** Days recomputed on every run: a week of late engagement for saves, plus today. */
 const reaggregateDays = 8;
 
-export const savedEngagedKind = "saved_engaged";
+const savedEngagedKind = "saved_engaged";
 
 function dayOf(date: Date): string {
   return date.toISOString().slice(0, 10);

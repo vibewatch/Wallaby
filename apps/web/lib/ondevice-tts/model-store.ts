@@ -16,7 +16,7 @@ import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { SPEECH_MODEL_FILES, type SpeechModelFile } from "./speech-models";
 
 /** Where downloaded models live: `WALLABY_SPEECH_MODEL_DIR`, else `storage/speech-models`. */
-export function speechModelDirectory(): string {
+function speechModelDirectory(): string {
   return path.resolve(/* turbopackIgnore: true */ process.env.WALLABY_SPEECH_MODEL_DIR?.trim() || path.resolve(process.cwd(), "storage", "speech-models"));
 }
 

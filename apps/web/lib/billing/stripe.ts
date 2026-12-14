@@ -82,7 +82,7 @@ export function verifyWebhook(payload: string, signature: string | null): Stripe
   return stripeClient(config).webhooks.constructEvent(payload, signature, config.webhookSecret);
 }
 
-export function planForPrice(priceId: string | undefined, prices = stripeConfiguration()?.prices ?? {}): PlanId | null {
+function planForPrice(priceId: string | undefined, prices = stripeConfiguration()?.prices ?? {}): PlanId | null {
   if (!priceId) return null;
   for (const [plan, price] of Object.entries(prices)) if (price === priceId && isPlanId(plan)) return plan;
   return null;
@@ -94,7 +94,7 @@ type SubscriptionSnapshot = Pick<Stripe.Subscription, "id" | "status" | "custome
  * Stores a Stripe subscription as the reader's plan. Events can arrive out of order, so callers pass
  * the subscription as Stripe holds it now, not as the event described it.
  */
-export async function syncSubscription(subscription: SubscriptionSnapshot, prices = stripeConfiguration()?.prices ?? {}): Promise<string | null> {
+async function syncSubscription(subscription: SubscriptionSnapshot, prices = stripeConfiguration()?.prices ?? {}): Promise<string | null> {
   const customerId = typeof subscription.customer === "string" ? subscription.customer : subscription.customer.id;
   const owner = subscription.metadata?.wallabyUserId
     ? await db.user.findUnique({ where: { id: subscription.metadata.wallabyUserId }, select: { id: true } })

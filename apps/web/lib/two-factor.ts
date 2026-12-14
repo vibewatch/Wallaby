@@ -68,7 +68,7 @@ export function verifyTotp(secret: string, candidate: string, now = Date.now()):
 }
 
 /** The 30-second time step a code belongs to, allowing one step of clock drift either way, or null. */
-export function totpStep(secret: string, candidate: string, now = Date.now()): number | null {
+function totpStep(secret: string, candidate: string, now = Date.now()): number | null {
   const normalized = candidate.replace(/[\s-]+/g, "");
   if (!/^\d{6}$/.test(normalized)) return null;
   for (const offset of [-1, 0, 1]) {
@@ -383,7 +383,7 @@ export function decryptTwoFactorSecret(payload: string): string {
   return Buffer.concat([decipher.update(Buffer.from(encodedCiphertext, "base64url")), decipher.final()]).toString("utf8");
 }
 
-export async function sendEmailCode({ to, code, purpose }: { to: string; code: string; purpose: EmailCodePurpose }): Promise<void> {
+async function sendEmailCode({ to, code, purpose }: { to: string; code: string; purpose: EmailCodePurpose }): Promise<void> {
   await sendInstanceEmail({
     to,
     subject: purpose === "setup" ? "Confirm Wallaby two-factor authentication" : "Your Wallaby sign-in code",

@@ -21,4 +21,3 @@ export function serializeArtifact(artifact: AiArtifact) {
   };
 }
 
-export type SerializedArtifact = ReturnType<typeof serializeArtifact>;

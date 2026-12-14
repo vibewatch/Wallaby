@@ -110,7 +110,7 @@ function parseBookmarkHtml(input: string, pocket = false): Record<string, unknow
   return records;
 }
 
-export function parseCsv(input: string): Record<string, string>[] {
+function parseCsv(input: string): Record<string, string>[] {
   const rows: string[][] = [];
   let row: string[] = [];
   let value = "";

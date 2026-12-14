@@ -12,7 +12,7 @@ import { parseTags } from "@/lib/text";
 
 export const FEED_CHECK_INTERVAL_MS = 60 * 60 * 1_000;
 /** A new subscription imports only this many of the feed's latest items; the rest are marked seen. */
-export const FIRST_IMPORT_LIMIT = 10;
+const FIRST_IMPORT_LIMIT = 10;
 const MAXIMUM_BACKOFF_MS = 24 * 60 * 60 * 1_000;
 /** A feed that publishes more than this between two checks has its oldest new items skipped. */
 const MAXIMUM_ITEMS_PER_CHECK = 50;
@@ -26,7 +26,7 @@ const FEED_ACCEPT = "application/rss+xml, application/atom+xml, application/rdf+
  * Every feed request goes through the extractor's fetcher, so the same public-address checks
  * (including the connection-time DNS check) apply as to saving an article.
  */
-export function feedFetcher(): Fetcher {
+function feedFetcher(): Fetcher {
   return new HttpFetcher({
     maxRedirects: 5,
     maxResponseBytes: 5 * 1024 * 1024,
@@ -68,7 +68,7 @@ async function fetchFeed(fetcher: Fetcher, url: string, validators: { etag?: str
  * The feed at `address`: the address itself when it is a feed, or else the first feed the page
  * links to with `<link rel="alternate">` (autodiscovery).
  */
-export async function resolveFeed(address: string, fetcher: Fetcher = feedFetcher()): Promise<{ url: string; feed: ParsedFeed; response: FetchResult }> {
+async function resolveFeed(address: string, fetcher: Fetcher = feedFetcher()): Promise<{ url: string; feed: ParsedFeed; response: FetchResult }> {
   let url: URL;
   try { url = normalizeUrl(address); }
   catch { throw new FeedNotFoundError("Enter the address of a feed or of a website"); }

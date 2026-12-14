@@ -37,14 +37,14 @@ export const SummarySchema = z.object({
   questions: z.array(z.string()).describe("Up to three questions a curious reader might ask next that the article itself answers; fewer for a short piece, since none is better than one it does not answer"),
 });
 
-export const BriefingSchema = z.object({
+const BriefingSchema = z.object({
   title: z.string(),
   overview: z.string().describe("One paragraph summarizing the whole set of sources"),
   sections: z.array(z.object({ heading: z.string(), body: z.string().describe("One or two paragraphs, citing sources as [n]") })).describe("Three to six themed sections"),
   keyQuotes: z.array(z.object({ quote: z.string().describe("Verbatim from the source"), source: z.number().int() })).describe("Up to five quotations"),
 });
 
-export const StudyGuideSchema = z.object({
+const StudyGuideSchema = z.object({
   title: z.string(),
   keyConcepts: z.array(z.object({ term: z.string(), explanation: z.string(), source: z.number().int() })).describe("Six to twelve concepts"),
   quiz: z.array(z.object({
@@ -56,19 +56,19 @@ export const StudyGuideSchema = z.object({
   discussionQuestions: z.array(z.string()).describe("Three open questions for reflection"),
 });
 
-export const FaqSchema = z.object({
+const FaqSchema = z.object({
   title: z.string(),
   items: z.array(z.object({ question: z.string(), answer: z.string().describe("Citing sources as [n]") })).describe("Six to ten questions"),
 });
 
-export const TimelineSchema = z.object({
+const TimelineSchema = z.object({
   title: z.string(),
   events: z.array(z.object({ date: z.string().describe("As precise as the source allows"), event: z.string(), source: z.number().int() })).describe("Chronological"),
 });
 
 const leaf = z.object({ label: z.string() });
 const branch = z.object({ label: z.string(), children: z.array(leaf).describe("Two to five details") });
-export const MindMapSchema = z.object({
+const MindMapSchema = z.object({
   title: z.string(),
   branches: z.array(z.object({ label: z.string(), children: z.array(branch).describe("Two to four subtopics") })).describe("Three to six main topics"),
 });
@@ -130,7 +130,7 @@ export function podcastMinutes(sourceCharacters: number): number {
 }
 
 /** Turns of one to four sentences run about 35 words, so the length asked for sets the turn count. */
-export function podcastTurns(minutes: number): number {
+function podcastTurns(minutes: number): number {
   return Math.max(6, Math.round((minutes * 150) / 35));
 }
 

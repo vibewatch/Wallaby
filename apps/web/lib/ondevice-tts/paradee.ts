@@ -28,7 +28,7 @@ export { PARADEE_MAX_PHONEMES };
 import type { ModelLoadProgress, RuntimeDevice } from "./types";
 import { DEFAULT_PARADEE_VOICE, isParadeeEnglishVoice } from "./voices";
 
-export const PARADEE_SAMPLE_RATE = 24000;
+const PARADEE_SAMPLE_RATE = 24000;
 export const PARADEE_DURATIONS_TENSOR = "/Clip_output_0";
 
 interface ParadeeConfigJson {

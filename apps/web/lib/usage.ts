@@ -8,14 +8,12 @@ import { usageMetricsEnabled } from "@/lib/usage-preferences";
  * kind, an optional entry id, an optional plan feature key, and a number; no titles, URLs, text,
  * or devices. Events stay 90 days, then only the daily totals in `UsageDay` remain.
  */
-export const usageKinds = [
-  "saved", "opened", "listen_seconds", "listen_completed", "studio_feature_used",
-  "briefing_ready", "briefing_opened", "upgraded",
-] as const;
-export type UsageKind = (typeof usageKinds)[number];
+export type UsageKind =
+  | "saved" | "opened" | "listen_seconds" | "listen_completed" | "studio_feature_used"
+  | "briefing_ready" | "briefing_opened" | "upgraded";
 
 /** Kinds apps and the web reader may send; the rest are recorded by the server where they happen. */
-export const clientUsageKinds = ["listen_seconds", "listen_completed", "opened", "saved", "studio_feature_used", "briefing_opened"] as const;
+const clientUsageKinds = ["listen_seconds", "listen_completed", "opened", "saved", "studio_feature_used", "briefing_opened"] as const;
 
 export const usageRetentionDays = 90;
 

@@ -9,7 +9,7 @@ import { serializeArtifact } from "@/lib/ai/serialize";
 import { db } from "@/lib/db";
 import { entryApiSelect, serializeEntry } from "@/lib/entry-serializer";
 
-export const positionGap = 1024;
+const positionGap = 1024;
 export const maximumBulk = 100;
 
 export class QueueError extends Error {

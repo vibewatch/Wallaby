@@ -13,7 +13,7 @@ export type Anchor = { paragraph: number; start: number; end: number };
 export type RangeSelector = { start: string; startOffset: number; end: string; endOffset: number };
 
 /** How much context before and after a quote is compared to tell repeated quotes apart. */
-export const quoteContextLength = 32;
+const quoteContextLength = 32;
 
 /** Characters that never take part in matching: whitespace, soft hyphens, and zero-width marks. */
 const ignorable = /[\s­​-‍⁠﻿]/;

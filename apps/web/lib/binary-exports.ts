@@ -52,7 +52,7 @@ export async function renderBinaryExport(entries: BinaryExportEntry[], format: B
   return { body: await renderPdf(entries), contentType: "application/pdf" };
 }
 
-export async function renderEpub(entries: BinaryExportEntry[]): Promise<Uint8Array> {
+async function renderEpub(entries: BinaryExportEntry[]): Promise<Uint8Array> {
   const chapters = [];
   for (const [index, entry] of entries.entries()) chapters.push(await renderEpubChapter(entry, index + 1));
   if (!chapters.length) chapters.push({ id: "empty", filename: "empty.xhtml", title: "No saved entries", remoteResources: false, body: emptyChapter(), images: [] });

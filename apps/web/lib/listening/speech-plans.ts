@@ -72,7 +72,7 @@ export function setMaximumPlanBytes(bytes: number | null): void {
 }
 
 /** A small least-recently-used map: reading moves an item to the end, and the oldest go first. */
-export class LruMap<V> {
+class LruMap<V> {
   private readonly items = new Map<string, V>();
   constructor(private readonly limit: number) {}
 
@@ -226,7 +226,7 @@ export async function warmEntryPlan(entryId: string, voiceId?: string): Promise<
 }
 
 /** The two voices of an audio overview, the same as the web podcast player. */
-export const podcastVoiceIds = { host: "af_heart", guest: "bm_fable" } as const;
+const podcastVoiceIds = { host: "af_heart", guest: "bm_fable" } as const;
 export type PodcastSpeaker = keyof typeof podcastVoiceIds;
 export type PodcastSegment = { speaker: PodcastSpeaker; text: string };
 

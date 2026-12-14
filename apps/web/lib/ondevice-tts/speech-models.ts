@@ -87,7 +87,7 @@ export interface SpeechModelDownload {
   bytes: number;
 }
 
-export function speechModelDownload(model: string, name: string): SpeechModelDownload | null {
+function speechModelDownload(model: string, name: string): SpeechModelDownload | null {
   const file = SPEECH_MODEL_FILES[model]?.[name];
   return file ? { url: `/api/speech-models/${model}/${file.name}`, sha256: file.sha256, bytes: file.bytes } : null;
 }

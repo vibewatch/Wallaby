@@ -1,7 +1,6 @@
 import { z } from "zod";
 
-export const highlightColors = ["yellow", "green", "blue", "pink", "purple"] as const;
-export type HighlightColor = (typeof highlightColors)[number];
+const highlightColors = ["yellow", "green", "blue", "pink", "purple"] as const;
 
 const range = z.object({
   start: z.string().max(2_000),

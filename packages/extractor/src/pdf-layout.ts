@@ -215,7 +215,7 @@ function continues(previous: Line, line: Line, kind: PdfBlock["kind"], lineGap: 
 }
 
 /** Joins a line to the text before it, mending a word hyphenated across the break. */
-export function joinLines(before: string, after: string): string {
+function joinLines(before: string, after: string): string {
   const hyphenated = /(\p{L})[-\u00AD]$/u.exec(before);
   if (hyphenated && /^\p{Ll}/u.test(after)) return before.slice(0, -1) + after;
   if (before.endsWith("\u00AD")) return before.slice(0, -1) + after;

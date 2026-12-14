@@ -19,7 +19,7 @@ export type MarkdownEntry = {
 
 export type MarkdownHighlight = { id: string; quote: string; note: string; color: string; createdAt: Date };
 
-export const maximumTemplateLength = 20_000;
+const maximumTemplateLength = 20_000;
 
 export const defaultAnnotationTemplate = `---
 title: {{title}}

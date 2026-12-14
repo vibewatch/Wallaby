@@ -3,7 +3,7 @@
  * follows their interface language, and an English interface (where translating into English
  * would be pointless) falls back to Simplified Chinese.
  */
-export const fallbackTranslationLanguage = "zh-CN";
+const fallbackTranslationLanguage = "zh-CN";
 
 /** BCP 47 tags as readers and apps send them: `zh-CN`, `pt-BR`, `es`, `zh-Hant-TW`. */
 const languageTag = /^[a-z]{2,3}(?:-[a-z]{4})?(?:-(?:[a-z]{2}|\d{3}))?$/i;
@@ -33,11 +33,6 @@ export function translationLanguage(preference: { translationLanguage?: string |
   if (chosen) return chosen;
   const interfaceLanguage = normalizeLanguage(preference?.language);
   return interfaceLanguage && !interfaceLanguage.toLowerCase().startsWith("en") ? interfaceLanguage : fallbackTranslationLanguage;
-}
-
-/** The `translationLanguage` field of `GET /api/preferences`. */
-export function translationLanguagePreference(preference: { translationLanguage?: string | null; language?: string | null } | null | undefined): { translationLanguage: string } {
-  return { translationLanguage: translationLanguage(preference) };
 }
 
 /** The languages offered in settings and the reader; the API accepts any language tag. */

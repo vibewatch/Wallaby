@@ -22,7 +22,7 @@ const requestWindowMs = 60 * 60 * 1_000;
 const maximumRequestsPerWindow = 3;
 const throttlePrefix = "password-reset:";
 
-export function passwordResetOrigin(): string | null {
+function passwordResetOrigin(): string | null {
   try {
     const url = new URL(process.env.AUTH_URL ?? "");
     return url.protocol === "https:" || url.protocol === "http:" ? url.origin : null;
@@ -35,7 +35,7 @@ export function isPasswordResetAvailable(): boolean {
   return isInstanceEmailConfigured() && passwordResetOrigin() !== null;
 }
 
-export async function sendPasswordResetEmail({ to, url }: { to: string; url: string }): Promise<void> {
+async function sendPasswordResetEmail({ to, url }: { to: string; url: string }): Promise<void> {
   await sendInstanceEmail({
     to,
     subject: "Reset your Wallaby password",

@@ -20,7 +20,7 @@ export type PlanState = {
 };
 
 /** The calendar month in UTC, the credit period of granted and free plans. */
-export function calendarPeriod(now = new Date()): { start: Date; end: Date } {
+function calendarPeriod(now = new Date()): { start: Date; end: Date } {
   return {
     start: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)),
     end: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)),

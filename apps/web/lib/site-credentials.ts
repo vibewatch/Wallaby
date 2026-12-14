@@ -3,7 +3,7 @@ import type { SiteCredential as ExtractorSiteCredential } from "@wallaby/extract
 import { db } from "@/lib/db";
 import { decryptSecret, encryptSecret } from "@/lib/secret-box";
 
-export function normalizeCredentialHost(input: string): string {
+function normalizeCredentialHost(input: string): string {
   const value = input.trim().toLowerCase();
   let host: string;
   try {

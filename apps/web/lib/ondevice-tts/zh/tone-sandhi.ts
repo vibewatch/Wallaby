@@ -62,7 +62,7 @@ function isReduplication(word: string): boolean {
 }
 
 /** Splits a word in two around its shortest search sub-word, as jieba's `cut_for_search` finds it. */
-export function splitWord(word: string): [string, string] {
+function splitWord(word: string): [string, string] {
   const parts = cut_for_search(word, true);
   // Python's sort is stable: the first shortest sub-word wins.
   const first = [...parts].sort((a, b) => a.length - b.length)[0] ?? word;

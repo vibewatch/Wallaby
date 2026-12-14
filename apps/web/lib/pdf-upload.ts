@@ -31,7 +31,7 @@ export class PdfUploadError extends Error {
   }
 }
 
-export function isPdf(bytes: Uint8Array): boolean {
+function isPdf(bytes: Uint8Array): boolean {
   // The header may follow up to 1 KB of junk, which readers tolerate.
   return Buffer.from(bytes.subarray(0, 1024)).includes("%PDF-");
 }

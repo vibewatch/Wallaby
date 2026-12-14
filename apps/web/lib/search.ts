@@ -9,7 +9,7 @@ import { stripHtml } from "@/lib/text";
  * Bounds each index batch and the final candidate set. Library filters are
  * applied before the result cap so unrelated hits cannot hide eligible entries.
  */
-export const SEARCH_CANDIDATE_LIMIT = 500;
+const SEARCH_CANDIDATE_LIMIT = 500;
 
 const MAX_TOKENS = 12;
 const MAX_TOKEN_LENGTH = 64;

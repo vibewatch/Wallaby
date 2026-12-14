@@ -2,12 +2,6 @@ import safeRegex from "safe-regex2";
 
 import { db } from "@/lib/db";
 
-export const DEFAULT_IGNORE_ORIGIN_RULES = [
-  'host = "feedproxy.google.com"',
-  'host = "feeds.reuters.com"',
-  '_all ~ "https?://www\\.lemonde\\.fr/tiny.*"',
-] as const;
-
 type ParsedRule = { field: "host" | "_all"; operator: "=" | "~"; value: string };
 type RedirectResolution = { url: string; originUrl: string | null; ignored: boolean };
 

@@ -4,11 +4,11 @@
  */
 import { z } from "zod";
 
-export const briefingLengths = [5, 10, 15] as const;
+const briefingLengths = [5, 10, 15] as const;
 export type BriefingLength = (typeof briefingLengths)[number];
 export const maximumBriefingSources = 10;
 
-export function isTimeZone(value: string): boolean {
+function isTimeZone(value: string): boolean {
   try {
     new Intl.DateTimeFormat("en", { timeZone: value });
     return true;
@@ -17,7 +17,7 @@ export function isTimeZone(value: string): boolean {
   }
 }
 
-export const briefingSourceSchema = z.object({
+const briefingSourceSchema = z.object({
   kind: z.enum(["recent", "tag", "unread"]),
   tag: z.string().trim().min(1).max(200).optional(),
   limit: z.number().int().min(1).max(maximumBriefingSources).optional(),

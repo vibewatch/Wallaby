@@ -7,10 +7,6 @@ import { DefaultAzureCredential, type TokenCredential } from "@azure/identity";
  */
 let credential: TokenCredential | null = null;
 
-export function setAzureCredential(replacement: TokenCredential | null): void {
-  credential = replacement;
-}
-
 export async function azureAccessToken(): Promise<string> {
   credential ??= new DefaultAzureCredential({ managedIdentityClientId: process.env.AZURE_CLIENT_ID?.trim() || undefined });
   const token = await credential.getToken("https://cognitiveservices.azure.com/.default");

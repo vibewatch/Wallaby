@@ -16,7 +16,7 @@ import { decryptSecret, encryptSecret } from "@/lib/secret-box";
 import { escapeHtml, parseTags, stripHtml } from "@/lib/text";
 import { guessTextLanguage } from "@/lib/text-language";
 
-export const NEWSLETTER_CHECK_INTERVAL_MS = 15 * 60 * 1_000;
+const NEWSLETTER_CHECK_INTERVAL_MS = 15 * 60 * 1_000;
 const MAXIMUM_BACKOFF_MS = 6 * 60 * 60 * 1_000;
 const MAXIMUM_MESSAGES_PER_CHECK = 50;
 const MAXIMUM_MESSAGE_BYTES = 10 * 1024 * 1024;
@@ -118,7 +118,7 @@ function failureMessage(error: unknown): string {
 }
 
 /** Saves one newsletter, once per Message-ID. Returns null when it was already saved. */
-export async function saveNewsletter(userId: string, newsletter: Newsletter, tags: string[], fallbackId: string): Promise<string | null> {
+async function saveNewsletter(userId: string, newsletter: Newsletter, tags: string[], fallbackId: string): Promise<string | null> {
   const url = newsletterUrl(newsletter.messageId || fallbackId);
   const urlHash = hashUrl(url);
   if (await db.entry.findUnique({ where: { userId_urlHash: { userId, urlHash } }, select: { id: true } })) return null;
@@ -238,7 +238,7 @@ export async function checkNewsletterInbox(inbox: NewsletterInbox, options: { no
   }
 }
 
-export async function checkDueNewsletterInboxes(options: { now?: Date; limit?: number } = {}): Promise<number> {
+async function checkDueNewsletterInboxes(options: { now?: Date; limit?: number } = {}): Promise<number> {
   const now = options.now ?? new Date();
   const due = await db.newsletterInbox.findMany({ where: { nextCheckAt: { lte: now } }, orderBy: { nextCheckAt: "asc" }, take: options.limit ?? 10 });
   let checked = 0;

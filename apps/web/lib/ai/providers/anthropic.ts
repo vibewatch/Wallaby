@@ -8,7 +8,7 @@ import { AiProviderError, AiRefusalError, type AnswerRequest, type StructuredReq
  * Claude through the official SDK. Credentials come from the environment the SDK reads:
  * ANTHROPIC_API_KEY, or ANTHROPIC_AUTH_TOKEN with ANTHROPIC_BASE_URL for a gateway.
  */
-export const defaultAnthropicModel = "claude-opus-5-5";
+const defaultAnthropicModel = "claude-opus-5-5";
 
 /** Server-side fallback reruns a declined request on another model; some gateways reject the parameter. */
 function fallbackParameters(): { betas?: Anthropic.Beta.AnthropicBeta[]; fallbacks?: "default" } {

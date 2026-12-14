@@ -315,7 +315,7 @@ export async function deleteEntriesWithMedia(userId: string, where: Prisma.Entry
   return result.count;
 }
 
-export async function removeEntryMediaDirectory(userId: string, entryId: string, mediaRoot = getMediaRoot()): Promise<void> {
+async function removeEntryMediaDirectory(userId: string, entryId: string, mediaRoot = getMediaRoot()): Promise<void> {
   assertStorageSegment(userId, "user");
   assertStorageSegment(entryId, "entry");
   const directory = resolveMediaPath(posix.join(userId, entryId), mediaRoot);
