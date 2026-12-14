@@ -209,7 +209,8 @@ final class LiveServerTests: XCTestCase {
         let highlight = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "four centimetres")).firstMatch
         XCTAssertTrue(highlight.waitForExistence(timeout: 30), "Today's review shows the old highlight")
         highlight.tap()
-        XCTAssertTrue(element("article").waitForExistence(timeout: 30), "The highlight opens its article")
+        // It opens at the highlight, in the text view or on the page: the reader's Studio button shows either way.
+        XCTAssertTrue(app.buttons["Studio: summary and questions"].waitForExistence(timeout: 30), "The highlight opens its article")
         app.navigationBars.buttons.element(boundBy: 0).tap()
         let remembered = app.buttons["Remembered"]
         XCTAssertTrue(remembered.waitForExistence(timeout: 30))

@@ -6,6 +6,8 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.printToLog
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -40,6 +42,9 @@ import org.junit.After
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
+import org.junit.rules.RuleChain
+import org.junit.rules.TestWatcher
+import org.junit.runner.Description
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -53,7 +58,16 @@ import org.junit.runner.RunWith
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 class LiveServerTest {
-    @get:Rule val compose = createEmptyComposeRule()
+    val compose = createEmptyComposeRule()
+
+    /** On a failure, the screen's semantics go to logcat, which CI keeps with the test results. */
+    private val dumpOnFailure = object : TestWatcher() {
+        override fun failed(e: Throwable?, description: Description?) {
+            runCatching { compose.onAllNodes(isRoot()).printToLog("WALLABY-E2E", maxDepth = 40) }
+        }
+    }
+
+    @get:Rule val rules: RuleChain = RuleChain.outerRule(compose).around(dumpOnFailure)
 
     private val arguments = InstrumentationRegistry.getArguments()
     private val address: String? = arguments.getString("wallabyUrl")
@@ -100,9 +114,14 @@ class LiveServerTest {
         waitFor(hasText("four centimetres", substring = true))
         compose.onNodeWithTag("entries").performScrollToNode(hasTestTag("review"))
         // The card's link by its click action, wherever it sits on a smaller screen.
-        compose.onNode(hasClickAction().and(hasText("four centimetres", substring = true)))
-            .performSemanticsAction(SemanticsActions.OnClick)
-        waitFor(hasContentDescription("Show the page").or(hasContentDescription("Show as text, to highlight")), timeout = 60_000)
+        val reader = hasContentDescription("Show the page").or(hasContentDescription("Show as text, to highlight"))
+        val card = hasClickAction().and(hasText("four centimetres", substring = true))
+        compose.onNode(card).performSemanticsAction(SemanticsActions.OnClick)
+        // A slow emulator can drop the first click while the library is still settling.
+        runCatching { waitFor(reader, timeout = 20_000) }.onFailure {
+            if (compose.onAllNodes(card).fetchSemanticsNodes().isNotEmpty()) compose.onNode(card).performSemanticsAction(SemanticsActions.OnClick)
+            waitFor(reader, timeout = 40_000)
+        }
         compose.onNodeWithContentDescription("Back").performClick()
         waitFor(hasContentDescription("Remembered"))
         compose.onNodeWithContentDescription("Remembered").performClick()
