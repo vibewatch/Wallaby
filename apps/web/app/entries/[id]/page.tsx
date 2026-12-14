@@ -8,7 +8,8 @@ import { ArticleAnnotator } from "@/components/article-annotator";
 import { ActionForm } from "@/components/action-form";
 import { ConfirmForm } from "@/components/confirm-form";
 import { ReadingProgress } from "@/components/reading-progress";
-import { ListenBar } from "@/components/studio/listen-bar";
+import { QueueButton } from "@/components/listening/queue-button";
+import { ReaderListen } from "@/components/listening/reader-listen";
 import { ReaderAssistant } from "@/components/studio/reader-assistant";
 import { TagInput } from "@/components/tag-input";
 import {
@@ -106,7 +107,8 @@ export default async function EntryPage({ params, searchParams }: PageProps) {
               {authors.length ? <span>By {authors.join(", ")}</span> : null}
               {entry.publishedAt ? <span>{entry.publishedAt.toLocaleDateString("en", { dateStyle: "long" })}</span> : null}
               <span>{readingTime} min read</span>
-              <ListenBar language={entry.language} naturalAccess={studio.access.narration} />
+              <ReaderListen entry={{ id: entry.id, title: entry.title, domain: entry.domainName, image: entry.previewPicture, language: entry.language, listenParagraph: entry.listenParagraph }} />
+              <QueueButton entryId={entry.id} language={entry.language} title={entry.title} />
             </div>
             <div className="reader-tags">
               {entry.tags.map((tag) => (

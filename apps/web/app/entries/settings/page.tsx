@@ -1,16 +1,18 @@
-import { Braces, Download, KeyRound, LockKeyhole, Play, Route, Rss, Save, SlidersHorizontal, Sparkles, Tags, Trash2, Upload } from "lucide-react";
+import { Braces, Download, Headphones, KeyRound, LockKeyhole, Play, Route, Rss, Save, SlidersHorizontal, Sparkles, Tags, Trash2, Upload } from "lucide-react";
 import type { Metadata } from "next";
 
 import Link from "next/link";
 
 import { AccountSettings } from "@/components/account-settings";
 import { CreateTokenForm } from "@/components/create-token-form";
+import { ListeningSettings } from "@/components/listening/listening-settings";
 import { TwoFactorSettings } from "@/components/two-factor-settings";
 import { deleteIgnoreOriginRule, deleteSiteCredential, deleteTag, deleteTaggingRule, importTaggingRules, renameTag, resetTaggingRules, revokeApiToken, revokeFeedToken, rotateFeedToken, runTaggingRules, saveIgnoreOriginRule, saveSiteCredential, saveTaggingRule, updateFeedLimit, updateIgnoreOriginRule, updatePreferences, updateTaggingRule } from "@/lib/actions";
 import { requireUser } from "@/lib/auth-user";
 import { planState } from "@/lib/billing/entitlements";
 import { db } from "@/lib/db";
 import { isCredentialEncryptionConfigured } from "@/lib/secret-box";
+import { readPreferences } from "@/lib/user-preferences";
 import { isTwoFactorEmailConfigured, isTwoFactorEncryptionConfigured, isTwoFactorMethod } from "@/lib/two-factor";
 
 export const metadata: Metadata = { title: "Settings" };
@@ -63,6 +65,10 @@ export default async function SettingsPage() {
           <label className="custom-css-field"><span>Custom article CSS declarations</span><textarea name="customCss" rows={4} defaultValue={preference.customCss ?? ""} placeholder="letter-spacing: .01em; text-align: justify;" /></label>
           <button className="primary-button">Save preferences</button>
         </form>
+      </section>
+      <section className="settings-section" id="listening">
+        <div className="settings-label"><Headphones size={18} /><div><h2>Listening</h2><p>The listen queue and your daily briefing.</p></div></div>
+        <ListeningSettings initial={readPreferences(preference)} briefingIncluded={plan.plan.features.includes("audio_overview")} />
       </section>
       <section className="settings-section">
         <div className="settings-label"><Route size={18} /><div><h2>Redirect origins</h2><p>Choose redirect sources that should not be retained as article origins.</p></div></div>

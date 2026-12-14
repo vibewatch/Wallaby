@@ -31,7 +31,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   const segments = artifact.status === "ready" ? podcastSegments(artifact.content) : null;
   if (!segments) return apiError(409, "not_ready", "This audio overview is not ready yet");
   const etag = `"${segmentsHash(segments).slice(0, 32)}"`;
-  const headers = { etag, "cache-control": "private, no-cache" };
+  const headers = { etag, "cache-control": "private, no-store" };
   if (matchesTag(request.headers.get("if-none-match"), etag)) return new Response(null, { status: 304, headers });
 
   const config = await speechConfig();

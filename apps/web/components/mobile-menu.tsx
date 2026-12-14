@@ -1,6 +1,6 @@
 "use client";
 
-import { CircleHelp, Highlighter, Import, LogOut, Menu, Search, Settings, Shield, Tags, NotebookPen, Sparkles } from "lucide-react";
+import { CircleHelp, Headphones, Highlighter, Import, LogOut, Menu, Search, Settings, Shield, Tags, NotebookPen, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
@@ -14,6 +14,7 @@ export function MobileMenu({ isAdmin }: { isAdmin: boolean }) {
     <details className="mobile-menu" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary aria-label="More navigation"><Menu size={20} /></summary>
       <nav aria-label="More">
+        <Link href="/entries/queue" onClick={close}><Headphones size={17} /><span>Listen queue</span></Link>
         <Link href="/entries?view=annotated" onClick={close}><Highlighter size={17} /><span>Annotated</span></Link>
         <Link href="/entries/tags" onClick={close}><Tags size={17} /><span>Tags</span></Link>
         <Link href="/entries?view=untagged" onClick={close}><Tags size={17} /><span>Untagged</span></Link>

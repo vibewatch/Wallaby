@@ -53,8 +53,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   const voice = planVoice(config, query.get("voice"));
   const text = articleText(entry.content ?? "");
   const etag = speechPlanTag(text.contentHash, voice.id, all ? "all" : `${from}+${count}`);
-  // The plan may be reused only after asking; the ETag makes asking cheap.
-  const headers = { etag, "cache-control": "private, no-cache" };
+  // Not kept by browsers or proxies; the apps keep plans themselves and ask again with If-None-Match.
+  const headers = { etag, "cache-control": "private, no-store" };
   if (matchesTag(request.headers.get("if-none-match"), etag)) return new Response(null, { status: 304, headers });
 
   const { paragraphs } = await planEntryParagraphs(entry.id, text, config, voice, all ? "all" : { from, count });
