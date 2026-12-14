@@ -14,7 +14,7 @@ Tokens are shown once and stored only as hashes. Revoke them in Settings; an ema
 
 ## Conventions
 
-- Bodies are JSON only (`Content-Type: application/json`); anything else returns `415`. Unknown fields are rejected, not ignored.
+- Bodies are JSON only (`Content-Type: application/json`); anything else returns `415`. Unknown fields are rejected, not ignored. The exceptions are file uploads: a PDF to `POST /api/entries` and an OPML file to `POST /api/feeds/opml`.
 - Fields are camelCase; times are ISO 8601 strings; IDs are opaque strings.
 - Every error has one shape, with a stable `code`:
 
@@ -27,7 +27,9 @@ Tokens are shown once and stored only as hashes. Revoke them in Settings; an ema
 | 400 | `invalid_request`, `invalid_json`, `invalid_url` |
 | 401 | `access_denied` |
 | 404 | `not_found` |
+| 413 | `pdf_too_large`, `opml_too_large` |
 | 415 | `unsupported_media_type` |
+| 422 | `page_unavailable`, `pdf_scanned`, `pdf_invalid`, `feed_not_found`, `feed_unavailable`, `invalid_opml` |
 
 ## Entries
 
@@ -55,6 +57,7 @@ An entry:
   "extractionFailed": false,
   "snapshot": null,
   "shareUrl": null,
+  "originalFile": null,
   "createdAt": "2026-01-03T09:00:00.000Z",
   "updatedAt": "2026-01-03T09:00:00.000Z"
 }
@@ -65,6 +68,8 @@ Add `include=content` to any entry request to receive the sanitized article HTML
 ### `GET /api/entries/:id/paragraphs`
 
 Returns `{ "paragraphs": ["Heading", "First paragraph…"] }`: the article's readable blocks (headings, paragraphs, list items, quotes, captions, table cells) as plain text with whitespace collapsed, in reading order. This is the split the speech plan, highlight `anchors`, and translations index into. No plan is needed.
+
+`originalFile` is set for an uploaded PDF: `{ "url": "/api/entries/cmx…/original", "name": "report.pdf" }`.
 
 `snapshot` is set when the site refused Wallaby, had removed the page, or no longer answered, and the article was read from the Internet Archive instead: `{ "url": "https://web.archive.org/web/20240302101500id_/https://example.com/story", "capturedAt": "2024-03-02T10:15:00.000Z" }`. Refetching the entry clears it once the site serves the page again.
 
@@ -92,6 +97,27 @@ Returns `{ "items": [entry], "page", "perPage", "total" }`.
 ```
 
 Only `url` is required. Wallaby fetches and extracts the article unless `content` is supplied, which is sanitized like any saved HTML. Returns `201` with the new entry, or `200` with the existing one when the URL is already saved; its new tags are merged, and `archived`, `starred`, and `content` are applied when given. When Wallaby fetches the page and it answers with an HTTP error (`404`, `410`, `403`, `500`, and so on), after the Internet Archive fallback when it is enabled, nothing is saved and the response is `422` with code `page_unavailable`, an explanation in `message`, and the site's status in `details.status`. Supplied `content` is never checked this way.
+
+#### Uploading a PDF
+
+Send `multipart/form-data` with the file as `file` and, optionally, comma-separated `tags`:
+
+```bash
+curl -H "Authorization: Bearer wby_…" -F file=@report.pdf -F tags=research,reports https://wallaby.example/api/entries
+```
+
+The response is the same as for a URL: `201` with the new entry, or `200` with the existing one when the same file (by content) was uploaded before, after merging the new tags. Wallaby rebuilds headings and paragraphs from the PDF's text; every block of the article records the page it starts on as `data-page`, so a citation can name its page. The original file is kept and deleted with the entry.
+
+| Status | Code | When |
+|---|---|---|
+| `413` | `pdf_too_large` | Over the size limit (50 MB) or the page limit (500 pages); operators change them with `WALLABY_PDF_MAX_BYTES` and `WALLABY_PDF_MAX_PAGES` |
+| `415` | `pdf_invalid` | The file is not a PDF |
+| `422` | `pdf_scanned` | The pages are images with no text layer: "This PDF is a scan; text recognition isn't supported yet". Nothing is saved |
+| `422` | `pdf_invalid` | The PDF is damaged or password-protected |
+
+### `GET /api/entries/:id/original`
+
+Downloads the uploaded file of an entry, as `application/pdf` with its original name. `404` when the entry was not uploaded.
 
 ### `GET /api/entries/:id`, `PATCH /api/entries/:id`, `DELETE /api/entries/:id`
 
@@ -165,6 +191,33 @@ A rule tags matching entries automatically when they are saved or imported, for 
 - `POST /api/tagging-rules` creates one and returns `201`.
 - `PATCH /api/tagging-rules/:id` replaces its rule and tags.
 - `DELETE /api/tagging-rules/:id` returns `204`.
+
+## Feeds
+
+Subscriptions to RSS and Atom feeds. New items are saved through the same import queue as library imports, so extraction, duplicate URLs, and tagging rules work as they do there. A feed is checked every hour with conditional requests (`ETag`, `Last-Modified`); after a failure the wait doubles, up to a day, and the error is kept on the feed until a check succeeds.
+
+A feed:
+
+```json
+{
+  "id": "cmx…",
+  "url": "https://example.com/feed.xml",
+  "siteUrl": "https://example.com/",
+  "title": "Example blog",
+  "tags": ["blogs"],
+  "lastCheckedAt": "2026-12-14T08:00:00.000Z",
+  "nextCheckAt": "2026-12-14T09:00:00.000Z",
+  "error": null,
+  "failures": 0,
+  "createdAt": "2026-12-01T10:00:00.000Z"
+}
+```
+
+- `GET /api/feeds` returns `{ "items": [feed] }`, by title.
+- `POST /api/feeds` with `{ "url": "https://example.com/blog", "tags": ["blogs"] }` subscribes. `url` may be the feed or a page that links to it (`<link rel="alternate" type="application/rss+xml">`). The feed's 10 latest items are saved right away and older ones are skipped. Returns `201`, or `200` with the existing subscription. `422` with `feed_not_found` when there is no feed, or `feed_unavailable` when it could not be fetched.
+- `DELETE /api/feeds/:id` unsubscribes and returns `204`. Entries already saved stay.
+- `GET /api/feeds/opml` downloads every subscription as OPML 2.0.
+- `POST /api/feeds/opml` subscribes to every feed of an OPML file (up to 500, folders flattened), sent as the XML body (`Content-Type: text/x-opml`, `text/xml`, or `application/xml`) or as the multipart field `file` with optional comma-separated `tags`. Returns `{ "added", "skipped", "items": [feed] }`; the worker checks the new feeds within a minute, each saving its 10 latest items.
 
 ## Studio
 

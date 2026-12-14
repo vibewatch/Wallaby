@@ -53,7 +53,7 @@ The engine exposes these entry points:
 | HTML and XHTML MIME | Supported | Metadata and readable extraction | Feed/oEmbed discovery behavior |
 | Images | Supported | Safe linked image document | Dimensions/type metadata |
 | Plain text | Supported | Escaped `<pre>` output | Charset fixtures |
-| PDF | Supported | Bounded byte-preserving fetch, text/title/author/creation-date extraction through PDF.js, escaped readable output, and safe-link fallback for invalid, encrypted, or image-only files | — |
+| PDF | Supported | Bounded byte-preserving fetch; title/author/creation-date metadata; headings and paragraphs rebuilt from PDF.js text positions (see [PDF structure](#pdf-structure)); escaped output with `data-page` on every block; safe-link fallback for invalid, encrypted, too long, or image-only (scanned) files | — |
 | Other MIME actions | Supported | Full-MIME-first and top-level-type fallback matrix, configurable link labels, safe generic download fallback, and explicit exclusion errors | — |
 | Summary/excerpt | Supported | Clean, bounded excerpt | Entity-aware truncation parity |
 | Logging | Supported | Injectable debug/info/warn/error interface; host/status/MIME/auth lifecycle events; no-op default; tests prove credentials and cookies are never emitted | — |
@@ -140,3 +140,36 @@ The test suite covers:
 - the generic fallback for site rules that yield no article, and its limits (image-only results and `autodetect_on_failure: no`).
 
 Full equivalence with the upstream reference implementations requires porting their fixtures and running a differential corpus that compares semantic fields and sanitized DOM output. Until those contract rows and fixtures are complete, the engine is production-useful but does not claim byte-for-byte output equivalence with any other engine.
+
+## PDF structure
+
+`packages/extractor/src/pdf-layout.ts` turns the positioned text runs of each page into an
+`<article class="wallaby-pdf">` of `<h2>`, `<h3>`, and `<p>` blocks, each with the `data-page` it
+starts on:
+
+- Runs on one baseline form a line; a gap wider than about one em splits it, which keeps the two
+  halves of a two-column row apart.
+- Lines in the top or bottom tenth of a page whose text (digits ignored) repeats on at least 40%
+  of the pages (and two or more), or that are only a page number, are running headers, footers,
+  and page numbers, and are dropped.
+- The body size is the size most text is set in. Lines at least 15% larger are headings: the
+  largest such size is `h2`, smaller ones `h3`; consecutive lines of one heading are joined.
+- A paragraph ends at a line gap more than 1.4 times the usual one, an indented first line, or a
+  short line that ends a sentence. At a page or column break it continues unless the text before
+  the break ended a sentence. A word hyphenated at a line end is joined when the next line starts
+  in lower case.
+- A page is read as two columns when at least three lines sit wholly left of the page's centre
+  and three (and a fifth of all lines) wholly right of it. Full-width lines (titles, abstracts,
+  wide figures) are read in place; between them, the left column is read before the right.
+
+Limits: only two columns split near the middle are recognized, so three columns, unequal columns,
+and margin notes are read row by row; tables and figure labels become short paragraphs; headings
+set in bold at body size, and lists, are read as paragraphs; right-to-left and vertical text keep
+the PDF's drawing order. A PDF with fewer than 16 readable characters per page is treated as a
+scan: uploads are refused with "This PDF is a scan; text recognition isn't supported yet", and a
+saved link falls back to a download link. Text recognition (OCR) is later work.
+
+The tests in `packages/extractor/tests/pdf.test.ts` generate their PDFs with pdf-lib
+(`tests/pdf-fixtures.ts`): one column with sections, indents, a hyphenated word, and a paragraph
+running onto page 2; two columns under a full-width title; three pages with a running header
+and page-number footer; and image-only pages.

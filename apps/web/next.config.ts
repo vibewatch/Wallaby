@@ -35,6 +35,9 @@ export default function nextConfig(phase: string): NextConfig {
       },
     },
     transpilePackages: ["@wallaby/extractor", "@wallaby/shared"],
+    // PDF.js loads its worker module at run time, and the IMAP and mail parsers load charset
+    // tables the same way; bundling breaks those imports, so Node loads these packages itself.
+    serverExternalPackages: ["pdfjs-dist", "imapflow", "mailparser"],
     // Dependencies and the shared packages live at the workspace root, two levels up.
     turbopack: { root: workspaceRoot },
     outputFileTracingRoot: workspaceRoot,

@@ -1,4 +1,4 @@
-import { Braces, ChartNoAxesColumn, Download, Highlighter, KeyRound, LockKeyhole, Play, Route, Rss, Save, SlidersHorizontal, Sparkles, Tags, Trash2, Upload } from "lucide-react";
+import { Braces, ChartNoAxesColumn, Download, Highlighter, KeyRound, LockKeyhole, Mail, Newspaper, Play, Route, Rss, Save, SlidersHorizontal, Sparkles, Tags, Trash2, Upload } from "lucide-react";
 import type { Metadata } from "next";
 
 import Link from "next/link";
@@ -6,12 +6,16 @@ import Link from "next/link";
 import { AccountSettings } from "@/components/account-settings";
 import { ActionForm } from "@/components/action-form";
 import { CreateTokenForm } from "@/components/create-token-form";
+import { FeedSubscriptions } from "@/components/feed-subscriptions";
+import { NewsletterInboxSettings } from "@/components/newsletter-inbox-settings";
 import { TwoFactorSettings } from "@/components/two-factor-settings";
 import { defaultAnnotationTemplate, templatePlaceholders } from "@/lib/annotation-markdown";
 import { deleteIgnoreOriginRule, deleteSiteCredential, deleteTag, deleteTaggingRule, importTaggingRules, renameTag, resetTaggingRules, revokeApiToken, revokeFeedToken, rotateFeedToken, runTaggingRules, saveAnnotationTemplate, saveUsageMetrics, saveIgnoreOriginRule, saveSiteCredential, saveTaggingRule, updateFeedLimit, updateIgnoreOriginRule, updatePreferences, updateTaggingRule } from "@/lib/actions";
 import { requireUser } from "@/lib/auth-user";
 import { planState } from "@/lib/billing/entitlements";
 import { db } from "@/lib/db";
+import { serializeFeed } from "@/lib/feeds/subscriptions";
+import { serializeInbox } from "@/lib/newsletters/inbox";
 import { isCredentialEncryptionConfigured } from "@/lib/secret-box";
 import { isTwoFactorEmailConfigured, isTwoFactorEncryptionConfigured, isTwoFactorMethod } from "@/lib/two-factor";
 
@@ -30,6 +34,10 @@ export default async function SettingsPage() {
     db.trustedDevice.count({ where: { userId: user.id, expiresAt: { gt: new Date() } } }),
     db.recoveryCode.count({ where: { userId: user.id } }),
     planState(user.id),
+  ]);
+  const [feedSubscriptions, newsletterInbox] = await Promise.all([
+    db.feedSubscription.findMany({ where: { userId: user.id }, orderBy: [{ title: "asc" }, { createdAt: "asc" }] }),
+    db.newsletterInbox.findUnique({ where: { userId: user.id } }),
   ]);
   const credentialEncryptionReady = isCredentialEncryptionConfigured();
   const twoFactorMethod = isTwoFactorMethod(profile.twoFactorMethod) ? profile.twoFactorMethod : "NONE";
@@ -155,6 +163,14 @@ export default async function SettingsPage() {
             <form action={resetTaggingRules}><button className="text-danger" disabled={!taggingRules.length}><Trash2 size={13} /> Delete all rules</button></form>
           </div>
         </div>
+      </section>
+      <section className="settings-section" id="subscriptions">
+        <div className="settings-label"><Newspaper size={18} /><div><h2>Subscriptions</h2><p>RSS and Atom feeds whose new articles are saved automatically.</p></div></div>
+        <FeedSubscriptions initial={feedSubscriptions.map(serializeFeed)} />
+      </section>
+      <section className="settings-section" id="newsletters">
+        <div className="settings-label"><Mail size={18} /><div><h2>Newsletters</h2><p>Read the newsletters sent to a dedicated mailbox, checked every 15 minutes over IMAP.</p></div></div>
+        <NewsletterInboxSettings inbox={newsletterInbox ? serializeInbox(newsletterInbox) : null} encryptionReady={credentialEncryptionReady} />
       </section>
       <section className="settings-section">
         <div className="settings-label"><Rss size={18} /><div><h2>Private feed</h2><p>A revocable token for feed-reader access.</p></div></div>

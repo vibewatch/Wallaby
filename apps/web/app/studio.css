@@ -230,3 +230,6 @@
 .admin-providers { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; font-size: .78rem; }
 .admin-providers dt { color: var(--muted); font-weight: 700; }
 .admin-providers dd { margin: 0; overflow-wrap: anywhere; }
+
+.citation:has(.citation-page) { display: inline-flex; align-items: center; }
+.citation .citation-page { font-weight: 500; opacity: .8; }

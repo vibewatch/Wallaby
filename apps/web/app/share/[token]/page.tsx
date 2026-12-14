@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { db } from "@/lib/db";
+import { originalHref } from "@/lib/original-link";
 import { cssUrl } from "@/lib/text";
 
 type PageProps = { params: Promise<{ token: string }> };
@@ -30,7 +31,7 @@ export default async function SharedEntryPage({ params }: PageProps) {
           <div className="article-byline">
             {authors.length ? <span>By {authors.join(", ")}</span> : null}
             <span>{entry.readingTime || 1} min read</span>
-            <a href={entry.url} target="_blank" rel="noopener noreferrer">Original <ExternalLink size={13} /></a>
+            {originalHref({ ...entry, originalPath: null }) ? <a href={entry.url} target="_blank" rel="noopener noreferrer">Original <ExternalLink size={13} /></a> : null}
           </div>
         </header>
         {entry.previewPicture ? <div className="reader-hero" style={{ backgroundImage: cssUrl(entry.previewPicture) }} /> : null}

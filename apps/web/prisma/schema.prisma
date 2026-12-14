@@ -53,6 +53,8 @@ model User {
   notebooks           Notebook[]
   aiThreads           AiThread[]
   aiArtifacts         AiArtifact[]
+  feedSubscriptions   FeedSubscription[]
+  newsletterInbox     NewsletterInbox?
 }
 
 model Account {
@@ -124,6 +126,9 @@ model Entry {
   sharedAt          DateTime?
   readingProgress   Float     @default(0)
   readingProgressAt DateTime?
+  /// An uploaded file kept as it was sent (relative to the media root), with its original name.
+  originalPath      String?
+  originalName      String?
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
@@ -582,4 +587,70 @@ model UsageDay {
   value   Float
 
   @@id([day, kind, feature])
+}
+
+/// An RSS or Atom feed whose new items are imported into the reader's library.
+model FeedSubscription {
+  id            String     @id @default(cuid())
+  userId        String
+  /// The feed document's address (after autodiscovery from a page).
+  url           String
+  /// The site the feed belongs to, when it names one.
+  siteUrl       String?
+  title         String
+  /// Tags given to every imported item.
+  tags          Json
+  etag          String?
+  lastModified  String?
+  lastCheckedAt DateTime?
+  nextCheckAt   DateTime   @default(now())
+  /// Consecutive failed checks; each one doubles the wait before the next.
+  failures      Int        @default(0)
+  error         String?
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+  user          User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items         FeedItem[]
+
+  @@unique([userId, url])
+  @@index([nextCheckAt])
+}
+
+/// A feed item already handed to the import queue, so it is never imported twice.
+model FeedItem {
+  id             String           @id @default(cuid())
+  subscriptionId String
+  /// SHA-256 of the item's id (or link).
+  key            String
+  url            String
+  createdAt      DateTime         @default(now())
+  subscription   FeedSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  @@unique([subscriptionId, key])
+}
+
+/// A dedicated mailbox whose newsletters are imported over IMAP. The password is encrypted with SITE_CREDENTIALS_KEY.
+model NewsletterInbox {
+  id                String    @id @default(cuid())
+  userId            String    @unique
+  host              String
+  port              Int       @default(993)
+  tls               Boolean   @default(true)
+  username          String
+  encryptedPassword String
+  /// Where imported messages are moved, created when missing.
+  importedFolder    String    @default("Imported")
+  /// Sender addresses or domains to import from; empty imports everything.
+  allowedSenders    Json
+  /// Tags given to every imported newsletter.
+  tags              Json
+  lastCheckedAt     DateTime?
+  nextCheckAt       DateTime  @default(now())
+  failures          Int       @default(0)
+  error             String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([nextCheckAt])
 }

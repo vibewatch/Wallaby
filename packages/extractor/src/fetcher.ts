@@ -316,6 +316,20 @@ export class HttpFetcher implements Fetcher {
     const responseCookies = (response.headers as Headers & { getSetCookie?: () => string[] }).getSetCookie?.() ?? [];
     for (const cookie of responseCookies) cookieJar.setCookieSync(cookie, url.toString(), { ignoreError: true });
 
+    // A conditional request (If-None-Match, If-Modified-Since) answered "not modified": there is no body to read.
+    if (response.status === 304) {
+      await response.body?.cancel();
+      return {
+        body: "",
+        bytes: new Uint8Array(),
+        url: url.toString(),
+        status: 304,
+        headers: Object.fromEntries([...response.headers.entries()].filter(([name]) => name.toLowerCase() !== "set-cookie")),
+        mimeType: null,
+        setCookies: request.cookieJar ? undefined : cookieJar.getCookiesSync(url.toString()).map((cookie) => cookie.cookieString()),
+      };
+    }
+
     if (response.status >= 300 && response.status < 400) {
       await response.body?.cancel();
       const location = response.headers.get("location");

@@ -3,7 +3,7 @@ export { decodeBody, FetchHttpError, HttpFetcher, removeTrackers, resetArchiveGa
 export { BOT_CHALLENGE_STATUSES, looksLikeBotChallenge, SEARCH_BOT_PROFILES, type BotProfile } from "./bot-profiles";
 export { closeBrowser, renderViaBrowser, type BrowserFactory, type RenderContext, type RenderedPage, type RenderOptions, type RenderPage, type RenderRoute } from "./browser";
 export { Extractor } from "./extractor";
-export { extractPdf, type ExtractedPdf } from "./pdf";
+export { DEFAULT_PDF_MAX_PAGES, extractPdf, PdfTooLongError, ScannedPdfError, type ExtractedPdf, type PdfLimits } from "./pdf";
 export { ConfigBuilder, mergeSiteConfig, normalizeHost, parseSiteConfig } from "./site-config";
 export { absoluteUrl, assertPublicUrl, normalizeUrl } from "./url";
 export { normalizeXPath } from "./xpath";

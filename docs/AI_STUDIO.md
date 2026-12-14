@@ -210,8 +210,11 @@ User* role (MAI images) on the resource.
 - The reader's side panel has **Notes** and **Assistant** tabs. The assistant makes the summary
   (its follow-up questions become one-click prompts), answers questions with citations that link
   back to the article, runs the Studio tiles, and adds the article to a notebook.
-- **Notebooks** (sidebar, *Studio*) gather up to 50 articles, including PDFs saved from a link.
-  Questions and Studio documents work across all of them, and every citation names its source.
+- **Notebooks** (sidebar, *Studio*) gather up to 50 articles, including PDFs saved from a link
+  or uploaded. Questions and Studio documents work across all of them, and every citation names
+  its source. Every block of a PDF records the page it starts on (`data-page`);
+  `paragraphPages`/`citationPage` in `lib/ai/sources.ts` map a cited paragraph to its page, and a
+  citation that carries `page` shows it ("1 p. 4").
 - **Audio overviews** last from about 3 minutes for a short article to about 12 for a full
   notebook. The server writes the script; the player voices the host and guest on the device,
   a turn ahead of playback, highlights the turn being spoken, jumps to any turn, and can save

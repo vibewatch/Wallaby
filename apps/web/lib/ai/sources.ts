@@ -22,6 +22,29 @@ export function articleParagraphs(html: string): string[] {
   }
 }
 
+/**
+ * The PDF page each readable paragraph starts on (the `data-page` of its block), aligned with
+ * `articleParagraphs`; null for paragraphs of web articles. Lets a citation of a paragraph name
+ * its page.
+ */
+export function paragraphPages(html: string): (number | null)[] {
+  if (!html.includes("data-page")) return articleParagraphs(html).map(() => null);
+  const dom = new JSDOM(`<body>${html}</body>`);
+  try {
+    return readableBlocks(dom.window.document.body).map((block) => {
+      const page = Number(block.closest("[data-page]")?.getAttribute("data-page"));
+      return Number.isInteger(page) && page > 0 ? page : null;
+    });
+  } finally {
+    dom.window.close();
+  }
+}
+
+/** The page a cited paragraph of a source is on, when the source is a PDF. */
+export function citationPage(html: string, paragraph: number): number | null {
+  return paragraphPages(html)[paragraph] ?? null;
+}
+
 /** Sources are too long for one request. The reader decides what to leave out; nothing is silently cut. */
 export class SourcesTooLongError extends Error {
   constructor(readonly characters: number) {

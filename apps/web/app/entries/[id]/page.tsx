@@ -34,6 +34,7 @@ import { db } from "@/lib/db";
 import { tagSuggestions } from "@/lib/entries";
 import { entryHref, findListNeighbours, libraryHref, readListParam } from "@/lib/entry-list";
 import { parseReaderTint, readerFontFamily } from "@/lib/preferences";
+import { originalHref } from "@/lib/original-link";
 import { cssUrl } from "@/lib/text";
 import { recordUsageEvent } from "@/lib/usage";
 
@@ -84,6 +85,7 @@ export default async function EntryPage({ params, searchParams }: PageProps) {
     "--reader-letter-spacing": `${preference?.letterSpacing ?? 0}em`,
   } as CSSProperties;
   const readingTime = Math.max(1, Math.ceil(entry.readingTime * 200 / (preference?.readingSpeed ?? 200)));
+  const original = originalHref(entry);
   return (
     <div className="reader-page">
       <ReadingProgress key={entry.id} entryId={entry.id} initialProgress={entry.readingProgress} archiveOnFinish={preference?.actionMarkAsRead ?? false} />
@@ -94,7 +96,7 @@ export default async function EntryPage({ params, searchParams }: PageProps) {
           <ActionForm action={toggleArchivedInReader.bind(null, entry.id)}><input type="hidden" name="list" value={list} /><button data-shortcut="archive" className={entry.archived ? "active" : ""} title={entry.archived ? "Mark unread" : "Archive"}><Archive size={17} /></button></ActionForm>
           <ActionForm action={refetchEntry.bind(null, entry.id)}><button data-shortcut="refetch" title="Fetch article again"><RefreshCw size={17} /></button></ActionForm>
           <form action={toggleShare.bind(null, entry.id)}><button className={entry.shareToken ? "active" : ""} title="Public sharing"><Share2 size={17} /></button></form>
-          <a href={entry.url} target="_blank" rel="noopener noreferrer" title="Open original" data-shortcut="original"><ExternalLink size={17} /></a>
+          {original ? <a href={original} target="_blank" rel="noopener noreferrer" title={entry.originalPath ? "Download the original PDF" : "Open original"} data-shortcut="original"><ExternalLink size={17} /></a> : null}
           <ConfirmForm action={deleteEntry.bind(null, entry.id)} confirm={`Delete “${entry.title}”? This removes the saved copy and cannot be undone.`}>
             <input type="hidden" name="list" value={list} />
             <button className="danger-action" title="Delete"><Trash2 size={17} /></button>
