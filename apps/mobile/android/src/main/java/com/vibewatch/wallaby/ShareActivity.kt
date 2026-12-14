@@ -147,7 +147,7 @@ class ShareActivity : ComponentActivity() {
         val (name, bytes) = withContext(Dispatchers.IO) {
             val name = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
                 if (cursor.moveToFirst()) cursor.getString(0) else null
-            } ?: "document.pdf"
+            } ?: uri.lastPathSegment?.takeIf { it.endsWith(".pdf", ignoreCase = true) } ?: "document.pdf"
             val size = contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
                 if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else null
             }

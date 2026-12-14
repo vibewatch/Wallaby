@@ -80,7 +80,12 @@ data class ListenState(
 ) {
     val active: Boolean get() = track != null && narration.status != NarrationStatus.Idle
     /** What plays when this track ends. */
-    val upNext: Track? get() = queue.asSequence().mapNotNull(Track::of).firstOrNull { it.key != track?.key && it.queueItemId != track?.queueItemId && it.key !in skipped }
+    /** The queue item after the one playing (or the first, when what plays is not queued), skipping failures. */
+    val upNext: Track? get() {
+        val tracks = queue.mapNotNull(Track::of)
+        val current = tracks.indexOfFirst { it.key == track?.key || (it.queueItemId != null && it.queueItemId == track?.queueItemId) }
+        return tracks.drop(current + 1).firstOrNull { it.key !in skipped }
+    }
 }
 
 /** Where the session reads plans and the queue from, and reports listening to: the instance, or the offline copy. */
@@ -142,6 +147,8 @@ class ListenSession(
             val start = from ?: (track as? Track.Article)?.resumeParagraph ?: 0
             narrator.open(plans, start)
             narrator.start(start)
+            // What plays next, for the skip button and the lock screen's playlist.
+            refreshQueue()
         }
     }
 
