@@ -5,6 +5,9 @@ articles, listen to them, star and archive them, and save links and PDFs from an
 app's **Share** menu. They talk to the [JSON API](../../docs/API.md) with a personal
 API token and have no server of their own.
 
+See the [user guide](../../docs/USER_GUIDE.md#the-android-app) for screenshots, and
+[Architecture](../../docs/ARCHITECTURE.md#the-phone-apps) for how the apps are built.
+
 ## Layout
 
 - `shared/` — the core both apps run, in Kotlin Multiplatform: the API client,
@@ -29,9 +32,16 @@ says so.
   shared, shows the saved article, and offers **Read now**
 - **Listen** reads the article aloud with Wallaby's natural voice, made on the
   phone: the sentence being read shows under the article with the spoken word
-  highlighted, with paragraph skipping, four voices (US and UK English), and
-  speeds from 0.8× to 2×. It comes with the Wallaby plans that include the
-  natural voice, and speaks English.
+  highlighted, with paragraph skipping, a sleep timer, a listen queue, and
+  speeds from 0.8× to 2×. It speaks English (four US and UK voices) and Chinese
+  (six Mandarin voices; the Chinese model is downloaded from your instance once,
+  on Wi-Fi, with its progress shown). It comes with the Wallaby plans that
+  include the natural voice.
+- **Offline**: the listen queue and the newest unread and starred articles are
+  kept on the phone with their voice, within a storage limit, and changes made
+  offline are sent once the instance can be reached
+- **Studio**: summaries, questions with citations, parallel translations, and
+  audio overviews
 - Light and dark themes that follow the system
 
 ## Connect

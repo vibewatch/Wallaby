@@ -4,6 +4,18 @@ Wallaby is a self-hosted read-it-later app: save articles, read them in a calm r
 
 Coming from wallabag, Pocket, Instapaper, Omnivore, Pinboard, or browser bookmarks? Import their export files under **Import & export**; your tags, read and starred state, dates, and wallabag annotations come with you.
 
+![The Wallaby reader](docs/images/web/reader.png)
+
+## Documentation
+
+- [User guide](docs/USER_GUIDE.md): the web app, the browser companion, and the Android and iOS apps, with screenshots
+- [Architecture](docs/ARCHITECTURE.md): components, data model, and how saving, reading, listening, offline, and Studio work
+- [Design decisions](docs/DESIGN.md): the choices behind Wallaby and their trade-offs
+- [Wallaby Studio](docs/AI_STUDIO.md): AI features, plans, providers, and prompt evaluation
+- [JSON API](docs/API.md), [extraction engine map](docs/EXTRACTOR.md), [product metrics](docs/METRICS.md)
+- [Production operations](docs/PRODUCTION.md) and [VM deployment](docs/VM_DEPLOYMENT.md)
+- [Android and iOS apps](apps/mobile/README.md) and [browser companion](apps/extension/README.md)
+
 ## What it does
 
 - Save a URL from the library, a bookmarklet, the installed app's share sheet, the [Android and iOS apps](apps/mobile/README.md), or the Chrome and Firefox [browser companion](apps/extension/README.md); Wallaby fetches it safely, extracts a readable copy, and saving a known URL merges its new tags instead of duplicating it
@@ -137,24 +149,6 @@ It ships the CC0 site configs from [graby-site-config](https://github.com/j0k3r/
 
 ## Architecture
 
-Wallaby is an npm workspaces monorepo. Run every command below from the repository root; workspace commands are forwarded to the right package.
-
-- `apps/web/` — the Next.js server (`@wallaby/web`)
-  - `app/` — App Router pages, server actions, exports, feeds, and the JSON API
-  - `auth.ts` and `proxy.ts` — Auth.js configuration and route protection
-  - `prisma/schema.prisma` — users, entries, tags, annotations, preferences, credentials, rules, API tokens, and import jobs
-  - `lib/entries.ts` — the boundary between extraction and persistence
-  - `scripts/` — operator commands, and the build and verification tooling
-  - `e2e/` — the Playwright end-to-end suite
-- `apps/extension/` — the Chrome and Firefox companion (`@wallaby/extension`); `npm run extension:build` writes `apps/extension/dist/`
-- `apps/mobile/` — the native mobile clients (Gradle and Xcode, outside the npm workspaces):
-  - `shared/` — Kotlin Multiplatform core: API client, library, reader document, and the natural voice
-  - `android/` — the Android app, Kotlin and Jetpack Compose
-  - `ios/` — the iOS app, SwiftUI on the shared core
-- `packages/extractor/` — the framework-independent extraction engine
-- `packages/extractor-site-config/` — host extraction definitions from the CC0 corpus
-- `packages/shared/` — code shared by the server and the companion, such as entry URL normalization
-- `deploy/` — the VM deployment script and its Compose file
-- `docs/` — API reference, extraction map, and operations guides
+Wallaby is an npm workspaces monorepo: the Next.js server in `apps/web/`, the browser companion in `apps/extension/`, the Android and iOS apps on a shared Kotlin Multiplatform core in `apps/mobile/`, and the extraction engine in `packages/`. Run every command from the repository root. [Architecture](docs/ARCHITECTURE.md) maps the components, data model, and data flows; [Design decisions](docs/DESIGN.md) explains why they are built that way.
 
 The interface uses Mona Sans, Noto Sans SC, and JetBrains Mono, self-hosted through Fontsource under the SIL Open Font License, so readers never contact a font CDN. License texts ship in [apps/web/public/font-licenses.txt](apps/web/public/font-licenses.txt).
