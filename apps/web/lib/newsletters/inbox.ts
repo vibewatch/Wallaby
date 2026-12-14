@@ -14,6 +14,7 @@ import { newsletterUrl } from "@/lib/local-sources";
 import { parseNewsletter, senderAllowed, type Newsletter } from "@/lib/newsletters/message";
 import { decryptSecret, encryptSecret } from "@/lib/secret-box";
 import { escapeHtml, parseTags, stripHtml } from "@/lib/text";
+import { guessTextLanguage } from "@/lib/text-language";
 
 export const NEWSLETTER_CHECK_INTERVAL_MS = 15 * 60 * 1_000;
 const MAXIMUM_BACKOFF_MS = 6 * 60 * 60 * 1_000;
@@ -145,6 +146,7 @@ export async function saveNewsletter(userId: string, newsletter: Newsletter, tag
         // The sender is the source: rules can match `domainName = "news@example.com"`.
         domainName: newsletter.sender.address,
         mimeType: "text/html",
+        language: guessTextLanguage(text),
         readingTime: readingTime(text),
         tags: { connectOrCreate: connectTags(userId, tags) },
       },

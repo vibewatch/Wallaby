@@ -9,6 +9,7 @@ import { db } from "@/lib/db";
 import { connectTags, finalizeEntryCreation, hashUrl, mergeIntoExistingEntry, readingTime } from "@/lib/entries";
 import { uploadUrl } from "@/lib/local-sources";
 import { stripHtml } from "@/lib/text";
+import { guessTextLanguage } from "@/lib/text-language";
 
 const DEFAULT_MAX_BYTES = 50 * 1024 * 1024;
 const DEFAULT_MAX_PAGES = 500;
@@ -76,6 +77,7 @@ export async function savePdfUpload(userId: string, input: { bytes: Uint8Array; 
       publishedAt: pdf.date ? new Date(pdf.date) : null,
       publishedBy: pdf.authors,
       mimeType: "application/pdf",
+      language: guessTextLanguage(text),
       readingTime: readingTime(text),
       originalName: name,
       tags: { connectOrCreate: connectTags(userId, input.tags ?? []) },

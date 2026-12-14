@@ -87,6 +87,9 @@ describe("saving a page that answers with an HTTP error", () => {
     next = { status: 404 };
     const supplied = address();
     expect((await entries.createEntryWithResult(userId, { url: supplied, content: "<article><p>The reader's copy.</p></article>" })).created).toBe(true);
+    // Without a lang tag, Chinese text is still known as Chinese, so it gets the Chinese voice.
+    const chinese = await entries.createEntryWithResult(userId, { url: address(), content: "<article><p>袋鼠是澳大利亚最有名的动物之一，它们用强壮的后腿跳跃。</p></article>" });
+    expect(chinese.entry.language).toBe("zh");
 
     next = {};
     const readable = address();

@@ -12,6 +12,7 @@ import { localSourceOf } from "@/lib/local-sources";
 import { findSiteCredential } from "@/lib/site-credentials";
 import { escapeHtml, parseTags, stripHtml } from "@/lib/text";
 import { applyTaggingRules } from "@/lib/rules";
+import { guessTextLanguage } from "@/lib/text-language";
 
 export { parseTags, stripHtml } from "@/lib/text";
 
@@ -115,7 +116,7 @@ export async function createEntryWithResult(
       publishedAt: extracted?.date ? new Date(extracted.date) : input.publishedAt ?? null,
       publishedBy: extracted?.authors?.length ? extracted.authors : input.publishedBy ?? [],
       mimeType: extracted?.mimeType,
-      language: extracted?.language,
+      language: extracted?.language || guessTextLanguage(plainText),
       readingTime: readingTime(plainText),
       domainName,
       previewPicture: extracted?.image ?? input.previewPicture,
@@ -245,7 +246,7 @@ export async function reloadEntry(userId: string, entryId: string) {
       publishedAt: extracted.date ? new Date(extracted.date) : entry.publishedAt,
       publishedBy: extracted.authors,
       mimeType: extracted.mimeType,
-      language: extracted.language,
+      language: extracted.language || guessTextLanguage(plainText),
       readingTime: readingTime(plainText),
       domainName: new URL(resolvedUrl.url).hostname,
       previewPicture: extracted.image,
