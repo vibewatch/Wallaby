@@ -69,8 +69,9 @@ android {
         applicationId = "com.vibewatch.wallaby"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        // Release builds take their version from the android-v* tag (see .github/workflows/android-release.yml).
+        versionCode = providers.environmentVariable("WALLABY_VERSION_CODE").orNull?.toInt() ?: 1
+        versionName = providers.environmentVariable("WALLABY_VERSION_NAME").orNull ?: "0.0.0-dev"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             // ONNX Runtime's native library is 36-45 MB per ABI. Phones are 64-bit Arm (Google Play
@@ -90,11 +91,16 @@ android {
         }
     }
 
+    // CI runs the instrumented tests against the minified release build too, to catch R8 rules that break the voice.
+    testBuildType = providers.gradleProperty("wallaby.testBuildType").getOrElse("debug")
+    val testingRelease = testBuildType == "release"
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            if (testingRelease) proguardFiles("proguard-instrumented.pro")
             if (hasReleaseSigning) signingConfig = signingConfigs.getByName("release")
         }
     }

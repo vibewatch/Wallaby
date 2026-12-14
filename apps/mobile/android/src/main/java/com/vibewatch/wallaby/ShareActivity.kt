@@ -151,9 +151,9 @@ class ShareActivity : ComponentActivity() {
             val size = contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
                 if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else null
             }
-            if (size != null && size > MAX_PDF_BYTES) throw IllegalArgumentException("PDFs up to 25 MB can be saved.")
+            if (size != null && size > MAX_PDF_BYTES) throw IllegalArgumentException("PDFs up to 50 MB can be saved.")
             val bytes = contentResolver.openInputStream(uri)?.use { readAtMost(it, MAX_PDF_BYTES + 1) } ?: throw IllegalArgumentException("The PDF could not be read.")
-            if (bytes.size > MAX_PDF_BYTES) throw IllegalArgumentException("PDFs up to 25 MB can be saved.")
+            if (bytes.size > MAX_PDF_BYTES) throw IllegalArgumentException("PDFs up to 50 MB can be saved.")
             name to bytes
         }
         return api.upload(name, bytes)
@@ -230,7 +230,7 @@ private fun Saved(entry: Entry, existing: Boolean, baseUrl: String) {
     }
 }
 
-private const val MAX_PDF_BYTES = 25 * 1024 * 1024
+private const val MAX_PDF_BYTES = 50 * 1024 * 1024
 
 /** Reads up to [limit] bytes, so an oversized file is noticed without loading all of it. */
 private fun readAtMost(input: java.io.InputStream, limit: Int): ByteArray {

@@ -104,4 +104,25 @@ export WALLABY_ANDROID_KEYSTORE_PASSWORD=… WALLABY_ANDROID_KEY_ALIAS=… WALLA
 ./gradlew :android:assembleRelease
 ```
 
+### Releases
+
+Pushing a tag such as `android-v0.2.0` runs `.github/workflows/android-release.yml`:
+
+- The version name comes from the tag, and the version code is `major * 10000 + minor * 100 + patch`.
+- VoiceModelTest runs on an emulator against the minified release build, to catch R8 rules that break
+  the voice. Locally: `./gradlew -Pwallaby.testBuildType=release :android:connectedReleaseAndroidTest`.
+  That flag adds `proguard-instrumented.pro`, so the published APK is built separately without it.
+- The signed APK, the AAB and `SHA256SUMS` are attached to a GitHub Release.
+
+It needs these repository secrets:
+
+- `ANDROID_KEYSTORE_BASE64`: the keystore, base64-encoded.
+- `ANDROID_KEYSTORE_PASSWORD`
+- `ANDROID_KEY_ALIAS`
+- `ANDROID_KEY_PASSWORD`
+
+GitHub Releases is the only channel so far. Google Play (upload the AAB) and F-Droid (needs a
+reproducible build and a review of the ONNX Runtime binary) are still open decisions, and there is no
+in-app update check.
+
 Android 8.0 (API 26) and newer are supported.
