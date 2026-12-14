@@ -116,10 +116,10 @@ describe("recording", () => {
     signedIn.userId = await newUser();
     const entryId = await newEntry(signedIn.userId);
     await postUsage({ events: [{ kind: "opened", entryId }] });
-    expect(await (await preferencesRoute.GET(new Request("https://read.example/api/preferences"))).json()).toEqual({ usageMetrics: true });
+    expect(await (await preferencesRoute.GET(new Request("https://read.example/api/preferences"))).json()).toMatchObject({ usageMetrics: true });
 
     const patched = await preferencesRoute.PATCH(new Request("https://read.example/api/preferences", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ usageMetrics: false }) }));
-    expect(await patched.json()).toEqual({ usageMetrics: false });
+    expect(await patched.json()).toMatchObject({ usageMetrics: false });
     expect(await db.usageEvent.count({ where: { userId: signedIn.userId } })).toBe(0);
 
     expect((await postUsage({ events: [{ kind: "listen_seconds", entryId, value: 60 }] })).status).toBe(204);

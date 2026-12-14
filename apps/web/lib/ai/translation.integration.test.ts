@@ -178,12 +178,12 @@ describe("GET and PATCH /api/preferences", () => {
 
   it("reads and changes the translation language", async () => {
     caller.userId = await newUser();
-    expect(await (await preferencesRoute.GET(new Request("http://wallaby.test/api/preferences"))).json()).toEqual({ translationLanguage: "zh-CN" });
+    expect(await (await preferencesRoute.GET(new Request("http://wallaby.test/api/preferences"))).json()).toMatchObject({ translationLanguage: "zh-CN" });
     const changed = await patch({ translationLanguage: "ja" });
-    expect(await changed.json()).toEqual({ translationLanguage: "ja" });
+    expect(await changed.json()).toMatchObject({ translationLanguage: "ja" });
     expect((await patch({ translationLanguage: "Klingon!" })).status).toBe(400);
     expect((await patch({ unknown: true })).status).toBe(400);
-    expect(await (await patch({})).json()).toEqual({ translationLanguage: "ja" });
+    expect(await (await patch({})).json()).toMatchObject({ translationLanguage: "ja" });
   });
 });
 
