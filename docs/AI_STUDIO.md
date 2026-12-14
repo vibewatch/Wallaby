@@ -273,11 +273,11 @@ Studio is available to every client over the JSON API, with the same plan and cr
   and synthesizes speech with the real model on ONNX Runtime in Node.
 - `lib/ondevice-tts/speech-plan.test.ts` checks that a speech plan gives the model the browser's
   inputs and times every word the same way, for American and British voices.
-- The Android app's unit tests (`apps/android/app/src/test/.../speech/`) check its word timing
-  against `resources/speech/fixture.json` (written by `npm run tts:android-fixture -w @wallaby/web`
-  from the server's plan and the browser's model run), and run the real model on the JVM build of
-  ONNX Runtime; `VoiceModelTest` runs it on a device or emulator
-  (`./gradlew :app:connectedDebugAndroidTest`).
+- The mobile apps' shared Kotlin tests (`apps/mobile/shared/src/commonTest/.../speech/`) check
+  word timing against `SpeechFixtureData.kt` (written by `npm run tts:mobile-fixture -w @wallaby/web`
+  from the server's plan and the browser's model run) on the JVM and on iOS, and run the real model
+  on the JVM build of ONNX Runtime; `VoiceModelTest` runs it on an Android device or emulator
+  (`./gradlew :android:connectedDebugAndroidTest`).
 - `e2e/studio.spec.ts` checks the plans page, the assistant panel without providers, browser
   read-along, starting a notebook from the reader, and the natural voice in Chromium: the real
   model loads from Wallaby, speaks, highlights each word, moves to the next paragraph, and no

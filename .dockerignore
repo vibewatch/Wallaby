@@ -23,7 +23,7 @@ Dockerfile
 docker-compose.yml
 # Only the web app and the packages it uses are built into the image; the
 # extension's manifest stays so npm can resolve the workspace.
-apps/android
+apps/mobile
 apps/extension/*
 !apps/extension/package.json
 apps/web/e2e

@@ -1,0 +1,73 @@
+package com.vibewatch.wallaby.core.api
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class Entry(
+    val id: String,
+    val url: String,
+    val title: String = "",
+    val summary: String? = null,
+    val domain: String? = null,
+    val readingTime: Int = 0,
+    val previewImage: String? = null,
+    val archived: Boolean = false,
+    val starred: Boolean = false,
+    val tags: List<String> = emptyList(),
+    val readingProgress: Double = 0.0,
+    val extractionFailed: Boolean = false,
+    val createdAt: String = "",
+    val content: String? = null,
+    /** When the site refused or no longer had the page, the Internet Archive capture it was saved from. */
+    val snapshot: Snapshot? = null,
+    val authors: List<String> = emptyList(),
+    val publishedAt: String? = null,
+    val language: String? = null,
+    /** The paragraph the reader last listened to, to resume from. */
+    val listenParagraph: Int? = null,
+) {
+    /** The title to show: the address when the page had none. */
+    val displayTitle: String get() = title.ifBlank { url }
+}
+
+@Serializable
+data class Snapshot(val url: String, val capturedAt: String? = null)
+
+@Serializable
+data class EntryPage(val items: List<Entry>, val page: Int = 1, val perPage: Int = items.size, val total: Int = items.size) {
+    val hasMore: Boolean get() = page * perPage < total
+}
+
+/** The library views the API filters by, as named in the app. */
+enum class LibraryView(val apiName: String, val label: String) {
+    Unread("unread", "Unread"),
+    Starred("starred", "Starred"),
+    Archive("archive", "Archive"),
+    All("all", "All"),
+}
+
+@Serializable
+internal data class ApiErrorBody(val error: ApiError? = null)
+
+@Serializable
+internal data class ApiError(val code: String? = null, val message: String? = null)
+
+@Serializable
+internal data class SaveRequest(val url: String, val tags: List<String>? = null)
+
+@Serializable
+internal data class EntryChanges(val archived: Boolean? = null, val starred: Boolean? = null, val tags: List<String>? = null)
+
+@Serializable
+internal data class ProgressReport(val progress: Double? = null, val paragraph: Int? = null)
+
+@Serializable
+data class SaveResult(val entry: Entry, val created: Boolean)
+
+/** "6 min read", or "1 h 20 min read" for long ones. */
+fun readingTimeLabel(minutes: Int): String? = when {
+    minutes <= 0 -> null
+    minutes < 60 -> "$minutes min read"
+    minutes % 60 == 0 -> "${minutes / 60} h read"
+    else -> "${minutes / 60} h ${minutes % 60} min read"
+}

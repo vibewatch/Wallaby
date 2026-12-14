@@ -6,7 +6,7 @@ Coming from wallabag, Pocket, Instapaper, Omnivore, Pinboard, or browser bookmar
 
 ## What it does
 
-- Save a URL from the library, a bookmarklet, the installed app's share sheet, the [Android app](apps/android/README.md), or the Chrome and Firefox [browser companion](apps/extension/README.md); Wallaby fetches it safely, extracts a readable copy, and saving a known URL merges its new tags instead of duplicating it
+- Save a URL from the library, a bookmarklet, the installed app's share sheet, the [Android and iOS apps](apps/mobile/README.md), or the Chrome and Firefox [browser companion](apps/extension/README.md); Wallaby fetches it safely, extracts a readable copy, and saving a known URL merges its new tags instead of duplicating it
 - Unread, archive, starred, all, annotated, tag, and untagged views, sortable by saved date, title, reading time, or publication date, in a one-click list or grid layout
 - Ranked full-text search with prefix and quoted-phrase matching, highlighted snippets, and advanced filters for reading time, dates, domain, language, and extraction state
 - A responsive reader with typography preferences, reading progress and resume, highlights with notes, previous/next stepping through the list it was opened from, and public share links
@@ -124,7 +124,10 @@ Wallaby is an npm workspaces monorepo. Run every command below from the reposito
   - `scripts/` — operator commands, and the build and verification tooling
   - `e2e/` — the Playwright end-to-end suite
 - `apps/extension/` — the Chrome and Firefox companion (`@wallaby/extension`); `npm run extension:build` writes `apps/extension/dist/`
-- `apps/android/` — the native Android client, built with Kotlin and Jetpack Compose (Gradle, outside the npm workspaces)
+- `apps/mobile/` — the native mobile clients (Gradle and Xcode, outside the npm workspaces):
+  - `shared/` — Kotlin Multiplatform core: API client, library, reader document, and the natural voice
+  - `android/` — the Android app, Kotlin and Jetpack Compose
+  - `ios/` — the iOS app, SwiftUI on the shared core
 - `packages/extractor/` — the framework-independent extraction engine
 - `packages/extractor-site-config/` — host extraction definitions from the CC0 corpus
 - `packages/shared/` — code shared by the server and the companion, such as entry URL normalization

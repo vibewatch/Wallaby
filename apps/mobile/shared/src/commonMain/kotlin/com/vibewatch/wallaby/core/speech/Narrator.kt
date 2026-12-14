@@ -1,0 +1,217 @@
+package com.vibewatch.wallaby.core.speech
+
+import com.vibewatch.wallaby.core.api.WallabyException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/** The natural voice's English speakers, in the model's order (apps/web/lib/ondevice-tts/voices.ts). */
+enum class NarrationVoice(val id: String, val label: String, val accent: String) {
+    Heart("af_heart", "Heart", "US English, female"),
+    Puck("am_puck", "Puck", "US English, male"),
+    Isabella("bf_isabella", "Isabella", "UK English, female"),
+    Fable("bm_fable", "Fable", "UK English, male");
+
+    companion object {
+        fun of(id: String?) = entries.firstOrNull { it.id == id } ?: Heart
+    }
+}
+
+val narrationSpeeds = listOf(0.8f, 1f, 1.2f, 1.5f, 2f)
+
+/** Plays mono float PCM; [AudioTrackPlayer] on the phone, a fake in tests. */
+interface PcmPlayer {
+    /** Plays [samples] to the end, reporting the position in milliseconds of audio; cancel to stop. */
+    suspend fun play(samples: FloatArray, sampleRate: Int, onPosition: (Long) -> Unit)
+    fun pause()
+    fun resume()
+    fun setSpeed(speed: Float)
+    fun release()
+}
+
+/** Pages of an entry's speech plan; [com.vibewatch.wallaby.data.WallabyApi.speech] in the app. */
+fun interface PlanSource {
+    suspend fun page(voice: String, from: Int): SpeechPlanPage
+}
+
+enum class NarrationStatus { Idle, Preparing, Playing, Paused, Finished, Failed }
+
+data class NarrationState(
+    val status: NarrationStatus = NarrationStatus.Idle,
+    val paragraph: Int = 0,
+    val paragraphCount: Int = 0,
+    val text: String = "",
+    /** The sentence being read, as offsets in [text]. */
+    val sentence: IntRange? = null,
+    /** The word being spoken, as offsets in [text]. */
+    val word: IntRange? = null,
+    val voice: NarrationVoice = NarrationVoice.Heart,
+    val speed: Float = 1f,
+    val message: String? = null,
+)
+
+/**
+ * Reads an article aloud with the natural voice, paragraph by paragraph, highlighting each word:
+ * the server plans each paragraph, [model] speaks it on the phone, [player] plays it. The next
+ * paragraph is prepared while one plays. Mirrors the web reader's Listen bar.
+ */
+class Narrator(
+    private val scope: CoroutineScope,
+    private val plans: PlanSource,
+    private val model: suspend () -> SpeechModel,
+    private val player: PcmPlayer,
+    voice: NarrationVoice = NarrationVoice.Heart,
+    speed: Float = 1f,
+    private val compute: CoroutineDispatcher = Dispatchers.Default,
+) {
+    private val flow = MutableStateFlow(NarrationState(voice = voice, speed = speed))
+
+    /** The narration as it changes, for the apps' screens and media controls. */
+    val states: StateFlow<NarrationState> get() = flow
+
+    var state: NarrationState
+        get() = flow.value
+        private set(value) { flow.value = value }
+
+    private var job: Job? = null
+    private val planned = mutableMapOf<Int, PlannedParagraph>()
+    private val spoken = mutableMapOf<Int, Deferred<SpokenParagraph>>()
+    private val planLock = Mutex()
+    private var paragraphCount: Int? = null
+    private var sampleRate = 24_000
+
+    /** Starts reading at paragraph [from]. */
+    fun start(from: Int = state.paragraph) {
+        job?.cancel()
+        player.setSpeed(state.speed)
+        val run = scope.launch { readFrom(from) }
+        job = run
+    }
+
+    fun toggle() {
+        when (state.status) {
+            NarrationStatus.Playing -> { player.pause(); state = state.copy(status = NarrationStatus.Paused) }
+            NarrationStatus.Paused -> { player.resume(); state = state.copy(status = NarrationStatus.Playing) }
+            NarrationStatus.Finished -> start(0)
+            NarrationStatus.Idle, NarrationStatus.Failed -> start()
+            NarrationStatus.Preparing -> Unit
+        }
+    }
+
+    fun next() {
+        val count = paragraphCount ?: return
+        if (state.paragraph + 1 < count) start(state.paragraph + 1)
+    }
+
+    fun previous() = start((state.paragraph - 1).coerceAtLeast(0))
+
+    /** Another voice: plans and audio are remade, from the paragraph being read. */
+    fun setVoice(voice: NarrationVoice) {
+        if (voice == state.voice) return
+        job?.cancel()
+        clear()
+        state = state.copy(voice = voice)
+        start(state.paragraph)
+    }
+
+    fun setSpeed(speed: Float) {
+        state = state.copy(speed = speed)
+        player.setSpeed(speed)
+    }
+
+    fun stop() {
+        job?.cancel()
+        job = null
+        state = state.copy(status = NarrationStatus.Idle, word = null)
+    }
+
+    fun release() {
+        stop()
+        clear()
+        player.release()
+    }
+
+    private fun clear() {
+        spoken.values.forEach { it.cancel() }
+        spoken.clear()
+        planned.clear()
+        paragraphCount = null
+    }
+
+    private suspend fun readFrom(from: Int) {
+        var index = from
+        try {
+            while (true) {
+                val ready = spoken[index]?.isCompleted == true
+                if (!ready) state = state.copy(status = NarrationStatus.Preparing, paragraph = index, word = null, message = null)
+                val count = paragraphCount ?: run { plan(index); paragraphCount ?: 0 }
+                if (index >= count) {
+                    state = state.copy(status = NarrationStatus.Finished, paragraph = (count - 1).coerceAtLeast(0), word = null, paragraphCount = count)
+                    return
+                }
+                val paragraph = speech(index).await()
+                // Prepare the next paragraph while this one plays; drop what has been read.
+                if (index + 1 < count) speech(index + 1)
+                spoken.keys.filter { it < index }.forEach { spoken.remove(it) }
+
+                state = state.copy(
+                    status = if (state.status == NarrationStatus.Paused) NarrationStatus.Paused else NarrationStatus.Playing,
+                    paragraph = index, paragraphCount = count, text = paragraph.text,
+                    sentence = paragraph.chunks.firstOrNull(), word = null, message = null,
+                )
+                if (state.status == NarrationStatus.Paused) player.pause() else player.resume()
+                player.play(paragraph.samples, paragraph.sampleRate) { at -> follow(paragraph, at) }
+                index++
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            state = state.copy(status = NarrationStatus.Failed, word = null, message = messageFor(error))
+        }
+    }
+
+    private fun follow(paragraph: SpokenParagraph, atMs: Long) {
+        val word = paragraph.words.lastOrNull { it.startMs <= atMs }
+        val range = word?.let { it.start until it.end }
+        val sentence = word?.let { w -> paragraph.chunks.firstOrNull { w.start in it } } ?: state.sentence
+        if (range != state.word || sentence != state.sentence) state = state.copy(word = range, sentence = sentence)
+    }
+
+    private fun speech(index: Int): Deferred<SpokenParagraph> = spoken.getOrPut(index) {
+        val voice = state.voice
+        scope.async(compute) {
+            val paragraph = plan(index)
+            speak(model(), paragraph, Voice(voice.id, voiceIndex), sampleRate)
+        }
+    }
+
+    private var voiceIndex = 0
+
+    private suspend fun plan(index: Int): PlannedParagraph = planLock.withLock {
+        planned[index]?.let { return it }
+        val page = plans.page(state.voice.id, index)
+        if (page.model != VOICE_MODEL) throw WallabyException("Your Wallaby instance uses a different voice model. Update the app to listen.")
+        paragraphCount = page.paragraphCount
+        sampleRate = page.sampleRate
+        voiceIndex = page.voice.index
+        page.paragraphs.forEach { planned[it.index] = it }
+        state = state.copy(paragraphCount = page.paragraphCount)
+        planned[index] ?: throw WallabyException("This article has nothing to read aloud.")
+    }
+
+    private fun messageFor(error: Exception): String = when ((error as? WallabyException)?.code) {
+        "plan_required" -> "The natural voice comes with Wallaby Plus. See Plans on the web."
+        "unsupported_language" -> "The natural voice speaks English; this article is in another language."
+        "unavailable" -> "The natural voice isn’t set up on your Wallaby instance."
+        else -> error.message ?: "The voice could not start."
+    }
+}

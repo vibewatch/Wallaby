@@ -31,7 +31,7 @@
     "extension:lint": "npm run lint -w @wallaby/extension",
     "test:extension": "npm run test:chrome -w @wallaby/extension",
     "test:extension:firefox": "npm run test:firefox -w @wallaby/extension",
-    "android:build": "cd apps/android && ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug",
+    "mobile:build": "cd apps/mobile && ./gradlew :shared:jvmTest :android:lintDebug :android:assembleDebug",
     "test:container": "npm run test:container -w @wallaby/web",
     "test:postgresql": "npm run test:postgresql -w @wallaby/web",
     "db:generate": "npm run db:generate -w @wallaby/web --",
