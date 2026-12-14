@@ -89,8 +89,6 @@ import secrets
 import sys
 
 current, incoming, destination = map(Path, sys.argv[1:4])
-# Settings for removed features: still accepted from older secrets, never written back.
-retired = {"POCKET_TOKEN_KEY"}
 values = {}
 for path in (current, incoming):
     if not path.exists():
@@ -108,8 +106,6 @@ for path in (current, incoming):
             "TWO_FACTOR_EMAIL_FROM", "WALLABY_AI_PROVIDER", "AZURE_OPENAI_ENDPOINT", "AZURE_OPENAI_DEPLOYMENT",
             "AZURE_TENANT_ID", "AZURE_CLIENT_ID", "AZURE_CLIENT_SECRET",
         }
-        if key in retired:
-            continue
         if path == incoming and key not in allowed:
             raise SystemExit(f"VM_APP_ENV must not override managed variable {key}")
         values[key] = value
