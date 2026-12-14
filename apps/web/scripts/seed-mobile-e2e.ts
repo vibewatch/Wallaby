@@ -25,6 +25,13 @@ const articles = [
       "When the sun and the moon line up, their pull adds together and the tides are larger.",
       "These are called spring tides, although they have nothing to do with the season.",
       "When the sun and the moon pull at right angles, the tides are smaller, and we call them neap tides.",
+      "The shape of a coastline matters too. A narrow bay can funnel the rising water until the tide is many metres high.",
+      "In the Bay of Fundy the difference between low and high water can be greater than the height of a three storey house.",
+      "Some seas barely have tides at all. The Mediterranean is almost closed, so the water has little room to rise and fall.",
+      "Tides also slow the Earth down. Every century the day grows a tiny fraction of a second longer.",
+      "The same pull is slowly pushing the moon away from us, by a few centimetres every year.",
+      "Long ago, sailors timed their departures by the tides, leaving harbour as the water began to fall.",
+      "Today tide tables are worked out years in advance, because the motions of the moon and the sun are so regular.",
     ],
   },
   {

@@ -48,9 +48,13 @@ final class LiveServerTests: XCTestCase {
         // Listening speaks paragraph after paragraph with the on-device voice.
         app.buttons["Listen"].tap()
         allowNotificationsIfAsked()
+        // An earlier attempt may have left progress on the instance; start over if asked.
+        let fromStart = app.buttons["Start from the beginning"]
+        if fromStart.waitForExistence(timeout: 5) { fromStart.tap() }
         let status = app.staticTexts["listen-status"]
         XCTAssertTrue(status.waitForExistence(timeout: 30), "The listen panel opens")
-        wait(for: status, label: "Paragraph 2 of 5", timeout: 240)
+        // Past the first paragraph and still going: the article is long enough to keep playing below.
+        wait(for: status, matching: "Paragraph ([2-9]|1[0-2]) of 12", timeout: 240)
 
         // Away from the article, the mini player keeps it going and pauses and resumes it.
         app.navigationBars.buttons.element(boundBy: 0).tap()
@@ -129,9 +133,9 @@ final class LiveServerTests: XCTestCase {
         if allow.waitForExistence(timeout: 5) { allow.tap() }
     }
 
-    private func wait(for element: XCUIElement, label: String, timeout: TimeInterval) {
-        let reached = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", label), object: element)
-        XCTAssertEqual(XCTWaiter().wait(for: [reached], timeout: timeout), .completed, "Expected “\(label)”, saw “\(element.label)”")
+    private func wait(for element: XCUIElement, matching pattern: String, timeout: TimeInterval) {
+        let reached = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label MATCHES %@", pattern), object: element)
+        XCTAssertEqual(XCTWaiter().wait(for: [reached], timeout: timeout), .completed, "Expected “\(pattern)”, saw “\(element.label)”")
     }
 
     private func wait(for element: XCUIElement, value: String, timeout: TimeInterval) {
