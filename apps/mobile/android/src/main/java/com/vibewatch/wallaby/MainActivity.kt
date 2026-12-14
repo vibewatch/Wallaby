@@ -55,6 +55,7 @@ import com.vibewatch.wallaby.ui.ReaderScreen
 import com.vibewatch.wallaby.ui.SettingsScreen
 import com.vibewatch.wallaby.ui.FeedsScreen
 import com.vibewatch.wallaby.ui.WallabyTheme
+import com.vibewatch.wallaby.data.LibraryOrders
 import kotlinx.coroutines.launch
 import java.net.URI
 
@@ -244,7 +245,7 @@ class MainActivity : FragmentActivity() {
     private fun App(graph: AppGraph) {
         // Keyed by the whole connection, so reconnecting with a new token never reuses the old list.
         val key = "${graph.connection.baseUrl} ${graph.connection.token.hashCode()}"
-        val model = viewModel<LibraryViewModel>(key = key, factory = factory { LibraryViewModel(graph.library) }).library
+        val model = viewModel<LibraryViewModel>(key = key, factory = factory { LibraryViewModel(graph.library, LibraryOrders(applicationContext)) }).library
         // The open screens, most recent last: "queue", "settings", "feeds", "passage", or "entry:<id>[:<paragraph>]".
         var stack by rememberSaveable(key) { mutableStateOf(listOf<String>()) }
         requestedRoute.value?.let { route -> if (stack.lastOrNull() != route) stack = stack + route; requestedRoute.value = null }
@@ -290,6 +291,7 @@ class MainActivity : FragmentActivity() {
                             // Opened from the library: the next article listed there, read in its place.
                             next = if (stack.size == 1) model.after(parts[1]) else null,
                             onNext = { id -> stack = stack.dropLast(1) + "entry:$id" },
+                            onProgress = { model.progressed(parts[1], it) },
                         )
                     }
                 }

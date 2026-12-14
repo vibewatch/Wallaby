@@ -12,6 +12,8 @@ import com.vibewatch.wallaby.core.api.EntryPage
 import com.vibewatch.wallaby.core.api.Fetched
 import com.vibewatch.wallaby.core.api.LibraryTag
 import com.vibewatch.wallaby.core.api.LibraryView
+import com.vibewatch.wallaby.core.api.ReadingLength
+import com.vibewatch.wallaby.core.api.LibraryOrder
 import com.vibewatch.wallaby.core.api.QueueItem
 import com.vibewatch.wallaby.core.api.SaveResult
 import com.vibewatch.wallaby.core.api.WallabyApi
@@ -52,21 +54,31 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
      * the other articles kept on the phone that belong in it.
      */
     @Throws(Exception::class)
-    suspend fun entries(view: LibraryView, query: String = "", page: Int = 1, tag: LibraryTag? = null, site: String? = null): EntryPage = try {
+    suspend fun entries(view: LibraryView, query: String = "", page: Int = 1, tag: LibraryTag? = null, site: String? = null, order: LibraryOrder = LibraryOrder.Newest, length: ReadingLength? = null): EntryPage = try {
         // Changes and links kept while offline go first, so the list includes them.
         if (page == 1 && store.changes().isNotEmpty()) sync()
-        api.entries(view, query, page, tag = tag?.let { it.slug.ifEmpty { it.label } }, site = site).also { fresh ->
-            if (page == 1 && query.isBlank()) store.putPage(pageKey(view, tag, site), fresh.items)
+        api.entries(view, query, page, tag = tag?.let { it.slug.ifEmpty { it.label } }, site = site, order = order, length = length).also { fresh ->
+            // The kept first page is the list as it usually is: newest first, every length.
+            if (page == 1 && query.isBlank() && order == LibraryOrder.Newest && length == null) store.putPage(pageKey(view, tag, site), fresh.items)
         }
     } catch (error: WallabyException) {
         if (!error.unreachable) throw error
-        val found = if (query.isBlank()) {
-            val listed = keptPage(view, tag, site)?.items.orEmpty()
+        val kept = if (query.isBlank()) {
+            // The article's own kept copy is fresher than the page's: progress, flags and tags.
+            val listed = keptPage(view, tag, site)?.items.orEmpty().map { store.summary(it.id) ?: it }.filter { it.belongsIn(view, tag, site) }
             val shown = listed.mapTo(HashSet()) { it.id }
             listed + store.entries().filter { it.id !in shown && it.belongsIn(view, tag, site) }
         } else {
             // A search looks through the whole library, as online.
             searchKept(query).filter { it.belongsIn(LibraryView.All, tag, site) }
+        }
+        // The same order and length filter as online, over what is kept.
+        val fitting = if (length == null) kept else kept.filter { length.fits(it.readingTime) }
+        val found = when (order) {
+            LibraryOrder.Newest -> fitting
+            LibraryOrder.Oldest -> fitting.sortedBy { it.createdAt }
+            LibraryOrder.Shortest -> fitting.sortedBy { it.readingTime }
+            LibraryOrder.Longest -> fitting.sortedByDescending { it.readingTime }
         }
         if (page > 1) EntryPage(emptyList(), page, 30, found.size, offline = true) else EntryPage(found, 1, found.size.coerceAtLeast(1), found.size, offline = true)
     }
@@ -123,6 +135,20 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
     }
 
     /** The first page of a view as last seen, with changes made since; null when it was never seen. */
+    /**
+     * Articles started and not finished, for Continue reading: from the instance (progress made on
+     * any device), kept for offline, where the kept list is shown with this phone's progress.
+     */
+    @Throws(Exception::class)
+    suspend fun continueReading(): List<Entry> = try {
+        api.continueReading(CONTINUE).also { store.putPage(READING_PAGE, it) }
+    } catch (error: WallabyException) {
+        if (!error.unreachable) throw error
+        store.page(READING_PAGE).orEmpty()
+            .map { kept -> store.summary(kept.id) ?: kept }
+            .filter { !it.archived && it.readingProgress > READING_STARTED && it.readingProgress < READING_FINISHED }
+    }
+
     fun keptPage(view: LibraryView, tag: LibraryTag? = null, site: String? = null): EntryPage? =
         store.page(pageKey(view, tag, site))?.filter { it.belongsIn(view, tag, site) }?.let { EntryPage(it, 1, it.size.coerceAtLeast(1), it.size) }
 
@@ -713,6 +739,11 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
     }
 
     private companion object {
+        /** Continue reading: how many, its kept page, and what counts as started and not finished (as on the instance). */
+        const val CONTINUE = 5
+        const val READING_PAGE = "reading"
+        const val READING_STARTED = 0.02
+        const val READING_FINISHED = 0.95
         const val PAGE = 20
         /** Articles asked for in one request when keeping them offline. */
         const val BATCH = 20

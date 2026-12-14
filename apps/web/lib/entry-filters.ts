@@ -3,7 +3,11 @@ import { containsText } from "@/lib/database-provider";
 
 export const advancedFilterNames = ["minRead", "maxRead", "createdFrom", "createdTo", "publishedFrom", "publishedTo", "domain", "language", "httpStatus", "notParsed", "hasPreview", "hasAnnotations", "isShared"] as const;
 
-const views = new Set(["unread", "starred", "archive", "all", "annotated", "untagged", "same-domain"]);
+const views = new Set(["unread", "starred", "archive", "all", "annotated", "untagged", "same-domain", "reading"]);
+
+/** Started and not finished: what Continue reading lists. */
+export const readingStarted = 0.02;
+export const readingFinished = 0.95;
 
 type FilterSource = URLSearchParams | Record<string, string | string[] | undefined>;
 
@@ -63,6 +67,10 @@ export function entryWhere(userId: string, filters: EntryFilters, readingSpeed: 
   if (filters.view === "starred") where.starred = true;
   if (filters.view === "annotated") where.annotations = { some: {} };
   if (filters.view === "untagged") where.tags = { none: {} };
+  if (filters.view === "reading") {
+    where.archived = false;
+    where.readingProgress = { gt: readingStarted, lt: readingFinished };
+  }
   if (filters.view === "same-domain") where.domainName = sameDomain ?? "__wallaby_missing_domain__";
   // Cards round up to whole minutes and always display at least one minute.
   if (filters.minRead !== null || filters.maxRead !== null) where.readingTime = {

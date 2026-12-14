@@ -64,6 +64,16 @@ final class AppSettings {
         set { defaults.set(newValue, forKey: "lock.after") }
     }
 
+    /// The order chosen for a library view (newest first until one is chosen).
+    func order(of view: LibraryView) -> LibraryOrder {
+        let name = defaults.string(forKey: "library.order.\(view.name)")
+        return LibraryOrder.entries.first { $0.name == name } ?? .newest
+    }
+
+    func setOrder(_ order: LibraryOrder, of view: LibraryView) {
+        defaults.set(order.name, forKey: "library.order.\(view.name)")
+    }
+
     /// Archive an article once it is read to the end, as listening can (off by default).
     var archiveRead: Bool {
         get { defaults.bool(forKey: "reader.archiveRead") }

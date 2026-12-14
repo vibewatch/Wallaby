@@ -83,6 +83,8 @@ fun ReaderScreen(
     /** The article listed after this one in the library it was opened from, to go on to. */
     next: Entry? = null,
     onNext: (String) -> Unit = {},
+    /** How far the article was read, on leaving it, for the library to show. */
+    onProgress: (Double) -> Unit = {},
 ) {
     val context = LocalContext.current
     val dark = isSystemInDarkTheme()
@@ -138,7 +140,7 @@ fun ReaderScreen(
             if (entry != null && progress > saved + 0.02) { saved = progress; persist(graph, entryId, progress) }
         }
     }
-    DisposableEffect(entryId) { onDispose { if (entry != null) persist(graph, entryId, progress) } }
+    DisposableEffect(entryId) { onDispose { if (entry != null) { persist(graph, entryId, progress); onProgress(progress) } } }
 
     // Saves run in the graph's scope, so leaving the article straight away doesn't cancel them;
     // the screen only hears how they went.

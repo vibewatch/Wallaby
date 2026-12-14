@@ -6,6 +6,8 @@ import com.vibewatch.wallaby.core.api.Entry
 import com.vibewatch.wallaby.core.api.HttpResponse
 import com.vibewatch.wallaby.core.api.HttpTransport
 import com.vibewatch.wallaby.core.api.LibraryView
+import com.vibewatch.wallaby.core.api.ReadingLength
+import com.vibewatch.wallaby.core.api.LibraryOrder
 import com.vibewatch.wallaby.core.api.ReviewResult
 import com.vibewatch.wallaby.core.api.WallabyApi
 import com.vibewatch.wallaby.core.reader.ArticleText
@@ -100,7 +102,7 @@ class LibraryTest {
                 }
                 method == "GET" && path == "entries" -> {
                     val list = articles.values.filter {
-                        when (query["view"]) { "unread" -> !it.archived; "starred" -> it.starred; "archive" -> it.archived; else -> true } &&
+                        when (query["view"]) { "unread" -> !it.archived; "starred" -> it.starred; "archive" -> it.archived; "reading" -> !it.archived && it.progress > 0.02 && it.progress < 0.95; else -> true } &&
                             (query["tag"] == null || it.tags.any { label -> label.lowercase() == query["tag"] }) &&
                             (query["domain"] == null || (if (it.id == "e1") "example.org" else "example.com").contains(query.getValue("domain")))
                     }.take(query["perPage"]?.toInt() ?: 30)
@@ -441,6 +443,33 @@ class LibraryTest {
         assertTrue(library.waitingLinks().isEmpty())
         // Online, a save goes straight through.
         assertEquals(true, library.save("https://example.com/new2")?.created)
+    }
+
+    @Test fun continueReadingListsStartedArticlesAndIsKeptForOffline() = runTest {
+        val server = Server()
+        server.articles.getValue("e2").progress = 0.4
+        server.articles.getValue("e3").progress = 0.99
+        val library = Library(server.api, store())
+        assertEquals(listOf("e2"), library.continueReading().map { it.id })
+
+        // Offline: the kept list, with progress made on this phone; finished ones leave it.
+        library.entry("e2")
+        server.online = false
+        library.progress("e2", fraction = 0.6)
+        assertEquals(listOf(0.6), library.continueReading().map { it.readingProgress })
+        library.progress("e2", fraction = 0.98)
+        assertTrue(library.continueReading().isEmpty())
+    }
+
+    @Test fun ordersAndFiltersKeptArticlesOfflineAsOnline() = runTest {
+        val server = Server()
+        val library = Library(server.api, store())
+        val minutes = mapOf("e1" to 3, "e2" to 12, "e3" to 30)
+        library.entries(LibraryView.Unread).items.forEach { library.store.putEntry(it.copy(readingTime = minutes[it.id] ?: 1, createdAt = "2026-12-0${it.id.last()}")) }
+        server.online = false
+        assertEquals(listOf("e3", "e2"), library.entries(LibraryView.Unread, order = LibraryOrder.Longest).items.filter { it.id in minutes }.take(2).map { it.id })
+        assertEquals(listOf("e2"), library.entries(LibraryView.Unread, length = ReadingLength.Medium).items.map { it.id })
+        assertEquals("e1", library.entries(LibraryView.Unread, order = LibraryOrder.Oldest).items.first().id)
     }
 
     @Test fun keepsWhatCouldNotBeSentWhenTheConnectionDropsHalfway() = runTest {

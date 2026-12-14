@@ -103,7 +103,7 @@ Returns `{ "items": [entry], "page", "perPage", "total" }`.
 
 | Parameter | Meaning |
 |---|---|
-| `view` | `all` (default), `unread`, `starred`, `archive`, `annotated`, `untagged` |
+| `view` | `all` (default), `unread`, `starred`, `archive`, `annotated`, `untagged`, or `reading` (unread articles started and not finished: progress over 2% and under 95%, the most recently read first unless `sort` is given) |
 | `q` | Full-text search; results are ranked when `sort` is `relevance` |
 | `tag` | A tag slug |
 | `sort` | `newest` (default), `oldest`, `title`, `shortest`, `longest`, `published`, or `relevance` while searching |

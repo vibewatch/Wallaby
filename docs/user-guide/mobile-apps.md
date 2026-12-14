@@ -42,7 +42,13 @@ revoking the token on the web also disconnects the app.
 | ![The library on Android](../images/android/library.png) | ![The library on iOS](../images/ios/library.png) |
 
 - **Unread**, **Starred**, **Archive**, and **All**, with search and pull to
-  refresh. **Continue reading** opens the article you left.
+  refresh. **Continue reading**, at the top of Unread, opens the articles you
+  started where you left them.
+- Above the list, the order button sorts it **Newest first**, **Oldest first**,
+  **Shortest first** or **Longest first**, remembered for each view. The
+  chips show only articles that take **Under 5 min**, **5–15 min**, or
+  **Longer** to read; tap the chip again to show every length. Both work
+  offline, on the articles kept on the phone.
 - Swipe an article to act on it: on Android, right to star and left to
   archive, with **Undo**; on iOS, left to archive and right to queue, and a
   long press shows every action.
@@ -72,6 +78,11 @@ The reader shows the saved copy in your theme and resumes where you left off,
 on any device. **Aa** (or **Text settings**) changes the size, typeface, and
 line spacing. The menu stars, archives, shares, opens the original, adds the
 article to the listen queue, shows your highlights, and deletes.
+
+**Continue reading**, at the top of Unread, lists up to five articles you
+started and haven't finished (more than 2% and less than 95% read), on any
+device including the web, the most recently read first. Tap one to carry on
+where you left off. It works offline, with what this phone knows.
 
 Near the end of an article opened from the library, **Archive and next**
 archives it and opens the next article in the same list (it's also in the

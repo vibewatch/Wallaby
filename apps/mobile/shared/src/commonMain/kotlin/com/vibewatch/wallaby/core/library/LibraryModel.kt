@@ -2,6 +2,8 @@ package com.vibewatch.wallaby.core.library
 
 import com.vibewatch.wallaby.core.api.Entry
 import com.vibewatch.wallaby.core.api.LibraryView
+import com.vibewatch.wallaby.core.api.ReadingLength
+import com.vibewatch.wallaby.core.api.LibraryOrder
 import com.vibewatch.wallaby.core.api.EntryPage
 import com.vibewatch.wallaby.core.api.LibraryTag
 import kotlinx.coroutines.CoroutineScope
@@ -17,6 +19,9 @@ data class LibraryState(
     val tag: LibraryTag? = null,
     /** Only articles from this site (a domain such as `example.com`), or from all. */
     val site: String? = null,
+    val order: LibraryOrder = LibraryOrder.Newest,
+    /** Only articles of this reading time, or of any. */
+    val length: ReadingLength? = null,
     val items: List<Entry> = emptyList(),
     val page: Int = 0,
     val perPage: Int = 30,
@@ -29,18 +34,36 @@ data class LibraryState(
     val offline: Boolean = false,
     /** Links saved with no connection that haven't reached the instance yet. */
     val waiting: List<String> = emptyList(),
+    /** Continue reading, above the Unread list (not over a search or a filter): started, not finished. */
+    val reading: List<Entry> = emptyList(),
+)
+
+/** One page of a library list, as the list asks for it. */
+data class LibraryRequest(
+    val view: LibraryView,
+    val query: String,
+    val page: Int,
+    val tag: LibraryTag?,
+    val site: String?,
+    val order: LibraryOrder,
+    val length: ReadingLength?,
 )
 
 /**
  * The library list: a view or a search, of one tag or all, paged in as the reader scrolls. Shared by
  * the apps. A list with a [kept] first page shows it at once and refreshes it from the instance.
- * [waiting] gives the links saved offline that are yet to be sent, listed above the articles.
+ * [waiting] gives the links saved offline that are yet to be sent, listed above the articles, and
+ * [reading] the articles to continue, above Unread.
  */
 class LibraryModel(
     private val scope: CoroutineScope,
     private val kept: (view: LibraryView, tag: LibraryTag?, site: String?) -> EntryPage? = { _, _, _ -> null },
     private val waiting: () -> List<String> = { emptyList() },
-    private val load: suspend (view: LibraryView, query: String, page: Int, tag: LibraryTag?, site: String?) -> EntryPage,
+    private val reading: suspend () -> List<Entry> = { emptyList() },
+    /** The order chosen for a view before, kept on the phone; and where to keep a new choice. */
+    private val savedOrder: (LibraryView) -> LibraryOrder = { LibraryOrder.Newest },
+    private val saveOrder: (LibraryView, LibraryOrder) -> Unit = { _, _ -> },
+    private val load: suspend (LibraryRequest) -> EntryPage,
 ) {
     private val mutableState = MutableStateFlow(LibraryState())
     val state: StateFlow<LibraryState> = mutableState
@@ -48,11 +71,29 @@ class LibraryModel(
     // Each new list request supersedes the previous one; a late response for an old view is dropped.
     private var generation = 0
 
-    init { reload() }
+    init {
+        mutableState.update { it.copy(order = savedOrder(it.view)) }
+        reload()
+    }
 
     fun select(view: LibraryView) {
         if (view == mutableState.value.view && mutableState.value.query.isEmpty()) return
-        mutableState.update { it.copy(view = view, query = "") }
+        mutableState.update { it.copy(view = view, query = "", order = savedOrder(view)) }
+        reload()
+    }
+
+    /** Orders the list, and remembers the order for this view. */
+    fun order(order: LibraryOrder) {
+        if (order == mutableState.value.order) return
+        mutableState.update { it.copy(order = order) }
+        saveOrder(mutableState.value.view, order)
+        reload()
+    }
+
+    /** Shows only articles of [length], or of any reading time when it is null. */
+    fun filterLength(length: ReadingLength?) {
+        if (length == mutableState.value.length) return
+        mutableState.update { it.copy(length = length) }
         reload()
     }
 
@@ -99,7 +140,9 @@ class LibraryModel(
             val stillTagged = (state.tag == null || entry.tags.any { Tags.same(it, state.tag.label) }) &&
                 (state.site == null || entry.domain?.contains(state.site, ignoreCase = true) == true)
             val items = if (stillListed && stillTagged) state.items.map { if (it.id == entry.id) entry.copy(content = null) else it } else state.items.filterNot { it.id == entry.id }
-            state.copy(items = items, total = state.total - (state.items.size - items.size))
+            // Archived or finished: no longer one to continue.
+            val reading = if (entry.archived) state.reading.filterNot { it.id == entry.id } else state.reading.map { if (it.id == entry.id) entry.copy(content = null) else it }
+            state.copy(items = items, total = state.total - (state.items.size - items.size), reading = reading)
         }
     }
 
@@ -117,19 +160,27 @@ class LibraryModel(
     /** Reflects reading done in the reader; the server likewise only moves progress forward. */
     fun progressed(id: String, fraction: Double) {
         mutableState.update { state ->
-            state.copy(items = state.items.map { if (it.id == id && fraction > it.readingProgress) it.copy(readingProgress = fraction) else it })
+            state.copy(
+                items = state.items.map { if (it.id == id && fraction > it.readingProgress) it.copy(readingProgress = fraction) else it },
+                // Just read: first to continue, until it is read to the end.
+                reading = run {
+                    val others = state.reading.filterNot { it.id == id }
+                    val read = (state.reading + state.items).firstOrNull { it.id == id }?.let { it.copy(readingProgress = maxOf(fraction, it.readingProgress), content = null) }
+                    if (read == null || read.archived || read.readingProgress <= 0.02 || read.readingProgress >= 0.95) others else (listOf(read) + others).take(5)
+                },
+            )
         }
     }
 
     fun remove(id: String) {
-        mutableState.update { state -> state.copy(items = state.items.filterNot { it.id == id }, total = (state.total - 1).coerceAtLeast(0)) }
+        mutableState.update { state -> state.copy(items = state.items.filterNot { it.id == id }, total = (state.total - 1).coerceAtLeast(0), reading = state.reading.filterNot { it.id == id }) }
     }
 
     private fun reload(refreshing: Boolean = false) {
         generation += 1
         if (refreshing) return fetch(page = 1, refreshing = true, request = generation)
         val current = mutableState.value
-        val shown = if (current.query.isEmpty()) runCatching { kept(current.view, current.tag, current.site) }.getOrNull()?.takeIf { it.items.isNotEmpty() } else null
+        val shown = if (current.query.isEmpty() && current.order == LibraryOrder.Newest && current.length == null) runCatching { kept(current.view, current.tag, current.site) }.getOrNull()?.takeIf { it.items.isNotEmpty() } else null
         mutableState.update { it.copy(items = shown?.items.orEmpty(), page = 0, total = shown?.total ?: 0, hasMore = shown == null) }
         fetch(page = 1, refreshing = shown != null, request = generation)
     }
@@ -140,9 +191,15 @@ class LibraryModel(
         val query = mutableState.value.query
         val tag = mutableState.value.tag
         val site = mutableState.value.site
+        val order = mutableState.value.order
+        val length = mutableState.value.length
+        if (page == 1) scope.launch {
+            val shown = if (view == LibraryView.Unread && query.isBlank() && tag == null && site == null && length == null) runCatching { reading() }.getOrNull() else emptyList()
+            if (request == generation && shown != null) mutableState.update { it.copy(reading = shown) }
+        }
         scope.launch {
             try {
-                val result = load(view, query, page, tag, site)
+                val result = load(LibraryRequest(view, query, page, tag, site, order, length))
                 if (request != generation) return@launch
                 mutableState.update { state ->
                     val items = if (page == 1) result.items else state.items + result.items.filter { new -> state.items.none { it.id == new.id } }

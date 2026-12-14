@@ -96,6 +96,24 @@ enum class LibraryView(val apiName: String, val label: String) {
     All("all", "All"),
 }
 
+/** How a library list is ordered (`sort`). */
+enum class LibraryOrder(val apiName: String, val label: String) {
+    Newest("newest", "Newest first"),
+    Oldest("oldest", "Oldest first"),
+    Shortest("shortest", "Shortest first"),
+    Longest("longest", "Longest first"),
+}
+
+/** A reading-time filter (`minRead`, `maxRead`, in minutes at the reader's speed). */
+enum class ReadingLength(val label: String, val minRead: Int?, val maxRead: Int?) {
+    Quick("Under 5 min", null, 4),
+    Medium("5–15 min", 5, 15),
+    Long("Longer", 16, null),
+    ;
+
+    fun fits(minutes: Int): Boolean = minutes.coerceAtLeast(1).let { (minRead == null || it >= minRead) && (maxRead == null || it <= maxRead) }
+}
+
 @Serializable
 internal data class ApiErrorBody(val error: ApiError? = null)
 

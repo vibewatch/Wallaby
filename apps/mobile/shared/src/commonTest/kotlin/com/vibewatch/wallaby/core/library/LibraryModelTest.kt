@@ -12,6 +12,8 @@ import kotlin.test.assertTrue
 import com.vibewatch.wallaby.core.api.Entry
 import com.vibewatch.wallaby.core.api.EntryPage
 import com.vibewatch.wallaby.core.api.LibraryView
+import com.vibewatch.wallaby.core.api.ReadingLength
+import com.vibewatch.wallaby.core.api.LibraryOrder
 
 class LibraryModelTest {
     // The server's unread list, which the test changes as the reader archives.
@@ -28,7 +30,7 @@ class LibraryModelTest {
     }
 
     @Test fun archivingAnEntryDoesNotMakeTheNextPageSkipOne() = runTest(UnconfinedTestDispatcher()) {
-        val model = LibraryModel(backgroundScope) { view, query, page, tag, site -> api.entries(view, query, page, tag = tag?.slug, site = site) }
+        val model = LibraryModel(backgroundScope) { request -> api.entries(request.view, request.query, request.page, tag = request.tag?.slug, site = request.site, order = request.order, length = request.length) }
         suspend fun settled() = model.state.first { !it.loading && !it.refreshing }
         assertEquals(30, settled().items.size)
 
@@ -42,7 +44,7 @@ class LibraryModelTest {
     }
 
     @Test fun theNextArticleIsTheOneListedAfterSkippingArchivedOnes() = runTest(UnconfinedTestDispatcher()) {
-        val model = LibraryModel(backgroundScope) { view, query, page, tag, site -> api.entries(view, query, page, tag = tag?.slug, site = site) }
+        val model = LibraryModel(backgroundScope) { request -> api.entries(request.view, request.query, request.page, tag = request.tag?.slug, site = request.site, order = request.order, length = request.length) }
         model.state.first { !it.loading && !it.refreshing }
         assertEquals("e2", model.after("e1")?.id)
         // e2 was archived elsewhere on the list (All view): it is skipped.
@@ -52,10 +54,39 @@ class LibraryModelTest {
         assertEquals(null, model.after("not-listed"))
     }
 
+    @Test fun anArticleJustReadComesFirstInContinueReadingUntilFinished() = runTest(UnconfinedTestDispatcher()) {
+        val model = LibraryModel(backgroundScope, reading = { listOf(Entry(id = "e9", url = "https://example.com/e9", title = "e9", readingProgress = 0.3)) }) { request -> api.entries(request.view, request.query, request.page, tag = request.tag?.slug, site = request.site, order = request.order, length = request.length) }
+        model.state.first { !it.loading && !it.refreshing && it.reading.isNotEmpty() }
+        model.progressed("e4", 0.4)
+        assertEquals(listOf("e4", "e9"), model.state.value.reading.map { it.id })
+        model.progressed("e9", 0.99)
+        assertEquals(listOf("e4"), model.state.value.reading.map { it.id })
+        model.remove("e4")
+        assertTrue(model.state.value.reading.isEmpty())
+    }
+
+    @Test fun ordersAndFiltersByReadingTimeAndRemembersTheOrderOfEachView() = runTest(UnconfinedTestDispatcher()) {
+        val asked = mutableListOf<LibraryRequest>()
+        val saved = mutableMapOf(LibraryView.Archive to LibraryOrder.Oldest)
+        val model = LibraryModel(backgroundScope, savedOrder = { saved[it] ?: LibraryOrder.Newest }, saveOrder = { view, order -> saved[view] = order }) { request ->
+            asked += request
+            EntryPage(emptyList())
+        }
+        model.order(LibraryOrder.Shortest)
+        model.filterLength(ReadingLength.Quick)
+        assertEquals(LibraryRequest(LibraryView.Unread, "", 1, null, null, LibraryOrder.Shortest, ReadingLength.Quick), asked.last())
+        assertEquals(LibraryOrder.Shortest, saved[LibraryView.Unread])
+        // Each view comes back in its own order.
+        model.select(LibraryView.Archive)
+        assertEquals(LibraryOrder.Oldest, asked.last().order)
+        model.select(LibraryView.Unread)
+        assertEquals(LibraryOrder.Shortest, asked.last().order)
+    }
+
     @Test fun showsTheKeptFirstPageAtOnceAndReplacesItWhenTheInstanceAnswers() = runTest(UnconfinedTestDispatcher()) {
         var answer = kotlinx.coroutines.CompletableDeferred<EntryPage>()
         fun entry(id: String) = Entry(id = id, url = "https://example.com/$id", title = id)
-        val model = LibraryModel(backgroundScope, kept = { view, _, _ -> if (view == LibraryView.Unread) EntryPage(listOf(entry("kept"))) else null }) { _, _, _, _, _ -> answer.await() }
+        val model = LibraryModel(backgroundScope, kept = { view, _, _ -> if (view == LibraryView.Unread) EntryPage(listOf(entry("kept"))) else null }) { answer.await() }
 
         // The instance has not answered: the kept page shows, refreshing rather than loading.
         model.state.value.let { state ->

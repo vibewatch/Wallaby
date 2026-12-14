@@ -89,7 +89,11 @@ struct ReaderScreen: View {
                     if entry != nil && progress > saved + 0.02 { saved = progress; graph.saveProgress(entryId: entryId, fraction: progress) }
                 }
             }
-            .onDisappear { if entry != nil { graph.saveProgress(entryId: entryId, fraction: progress) } }
+            .onDisappear {
+                guard entry != nil else { return }
+                graph.saveProgress(entryId: entryId, fraction: progress)
+                app.libraryModel?.progressed(id: entryId, fraction: progress)
+            }
             .onChange(of: progress > 0.97) { _, atEnd in
                 // Read to the end with Archive articles read to the end on: archived once, saying so.
                 guard atEnd, !archivedAtEnd, app.settings.archiveRead, let entry, !entry.archived else { return }

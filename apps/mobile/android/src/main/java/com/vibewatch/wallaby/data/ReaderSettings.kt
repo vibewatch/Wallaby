@@ -64,3 +64,15 @@ class OfflineSettings(context: Context) {
         val limits = listOf(100, 250, 500, 1000, 2000)
     }
 }
+
+/** The order chosen for each library view, kept on the phone. */
+class LibraryOrders(context: Context) {
+    private val preferences = context.getSharedPreferences("library", Context.MODE_PRIVATE)
+
+    fun get(view: com.vibewatch.wallaby.core.api.LibraryView): com.vibewatch.wallaby.core.api.LibraryOrder =
+        com.vibewatch.wallaby.core.api.LibraryOrder.entries.firstOrNull { it.name == preferences.getString("order.${view.name}", null) } ?: com.vibewatch.wallaby.core.api.LibraryOrder.Newest
+
+    fun set(view: com.vibewatch.wallaby.core.api.LibraryView, order: com.vibewatch.wallaby.core.api.LibraryOrder) {
+        preferences.edit { putString("order.${view.name}", order.name) }
+    }
+}

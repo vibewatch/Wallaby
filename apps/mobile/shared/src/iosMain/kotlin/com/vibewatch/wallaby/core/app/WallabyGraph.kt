@@ -2,6 +2,8 @@
 
 package com.vibewatch.wallaby.core.app
 
+import com.vibewatch.wallaby.core.api.LibraryOrder
+import com.vibewatch.wallaby.core.api.LibraryView
 import com.vibewatch.wallaby.core.api.Connection
 import com.vibewatch.wallaby.core.api.Preferences
 import com.vibewatch.wallaby.core.api.WallabyApi
@@ -108,7 +110,8 @@ class WallabyGraph(
     fun watchWidget(onEach: (ListenWidget) -> Unit): Watching = watch(widget.filterNotNull(), onEach)
 
     /** A library list for one screen, cleared with the graph. */
-    fun libraryModel(): LibraryModel = LibraryModel(scope, kept = library::keptPage, waiting = library::waitingLinks) { view, query, page, tag, site -> library.entries(view, query, page, tag, site) }
+    /** The library list; [savedOrder] and [saveOrder] keep the order chosen for each view on the phone. */
+    fun libraryModel(savedOrder: (LibraryView) -> LibraryOrder, saveOrder: (LibraryView, LibraryOrder) -> Unit): LibraryModel = LibraryModel(scope, kept = library::keptPage, waiting = library::waitingLinks, reading = library::continueReading, savedOrder = savedOrder, saveOrder = saveOrder) { request -> library.entries(request.view, request.query, request.page, request.tag, request.site, request.order, request.length) }
 
     @Throws(Exception::class)
     suspend fun loadPreferences(): Preferences? = runCatching { api.preferences() }.getOrNull()?.also { mutablePreferences.value = it }

@@ -38,6 +38,16 @@ struct LibraryScreen: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("waiting-links")
             }
+            if let state, query.isEmpty {
+                RefineRow(order: state.order, length: state.length, onOrder: { model?.order(order: $0) }, onLength: { model?.filterLength(length: $0) })
+                    .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+                    .listRowSeparator(.hidden)
+            }
+            if let reading = state?.reading, !reading.isEmpty {
+                ContinueReadingRow(entries: reading) { path.append(.entry($0.id)) }
+                    .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
+                    .listRowSeparator(.hidden)
+            }
             if let briefing, state?.view == .unread, query.isEmpty {
                 BriefingCard(briefing: briefing) { app.playBriefing() }
                     .listRowSeparator(.hidden)
@@ -74,6 +84,8 @@ struct LibraryScreen: View {
                 }
                 if let error = state.error, state.items.isEmpty {
                     EmptyStateView(icon: "exclamationmark.triangle", title: "Couldn’t load your library", message: error, action: "Try again") { model?.refresh() }
+                } else if !state.loading && state.items.isEmpty, let length = state.length {
+                    EmptyStateView(icon: "timer", title: "Nothing \(length.label.lowercased()) here", message: "Try another length, or show every one.", action: "Show every length") { model?.filterLength(length: nil) }
                 } else if !state.loading && state.items.isEmpty, let site = state.site {
                     EmptyStateView(icon: "globe", title: "Nothing from \(site) here", message: "Try another view, or show every site.", action: "Show every site") { model?.filterSite(site: nil) }
                 } else if !state.loading && state.items.isEmpty, let tag = state.tag {
@@ -176,7 +188,8 @@ struct LibraryScreen: View {
         }
         .task {
             guard model == nil else { return }
-            let created = graph.libraryModel()
+            let settings = app.settings
+            let created = graph.libraryModel(savedOrder: { settings.order(of: $0) }, saveOrder: { settings.setOrder($1, of: $0) })
             model = created
             app.libraryModel = created
             watching = graph.watchLibrary(model: created) { state = $0 }
@@ -323,5 +336,78 @@ struct BriefingCard: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Play today’s briefing, \(briefing.minutes) minutes")
+    }
+}
+
+/// Articles started and not finished, on any device: one tap goes back to where they were left.
+private struct ContinueReadingRow: View {
+    let entries: [Entry]
+    let open: (Entry) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Continue reading").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.horizontal)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(entries, id: \.id) { entry in
+                        Button { open(entry) } label: {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(entry.displayTitle).font(.subheadline.weight(.semibold)).lineLimit(2, reservesSpace: true).multilineTextAlignment(.leading)
+                                if let domain = entry.domain { Text(domain).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                                ProgressView(value: entry.readingProgress)
+                            }
+                            .padding(12)
+                            .frame(width: 220, alignment: .leading)
+                            .background(RoundedRectangle(cornerRadius: 14).fill(Color(.secondarySystemBackground)))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Continue \(entry.displayTitle), \(Int(entry.readingProgress * 100)) percent read")
+                    }
+                }
+                .padding(.horizontal)
+            }
+        }
+        .accessibilityIdentifier("continue-reading")
+    }
+}
+
+/// The list's order, and reading-time chips: something short for five minutes, or a long read.
+private struct RefineRow: View {
+    let order: LibraryOrder
+    let length: ReadingLength?
+    let onOrder: (LibraryOrder) -> Void
+    let onLength: (ReadingLength?) -> Void
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                Menu {
+                    ForEach(LibraryOrder.entries, id: \.self) { choice in
+                        Button { onOrder(choice) } label: {
+                            if choice == order { Label(choice.label, systemImage: "checkmark") } else { Text(choice.label) }
+                        }
+                    }
+                } label: {
+                    Label(order.label, systemImage: "arrow.up.arrow.down")
+                        .font(.subheadline)
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(Capsule().strokeBorder(.secondary.opacity(0.4)))
+                }
+                .accessibilityLabel("Order: \(order.label)")
+                ForEach(ReadingLength.entries, id: \.self) { choice in
+                    let selected = length == choice
+                    Button { onLength(selected ? nil : choice) } label: {
+                        Text(choice.label)
+                            .font(.subheadline)
+                            .padding(.horizontal, 12).padding(.vertical, 6)
+                            .background(Capsule().fill(selected ? Color.accentColor.opacity(0.2) : Color.clear))
+                            .background(Capsule().strokeBorder(.secondary.opacity(0.4)))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+            .padding(.horizontal)
+        }
     }
 }

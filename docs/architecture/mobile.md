@@ -121,6 +121,8 @@ Android uses the core's JVM build. iOS links it as the static framework
 | Shortcuts | Static launcher shortcuts (`res/xml/shortcuts.xml`); `PROCESS_TEXT` on `ShareActivity` | `WallabyShortcuts` (`AppShortcutsProvider`): continue listening, highlight, briefing, save link, add a book passage |
 | Book passages | `PassageScreen`; `TextScan` reads the photo with ML Kit's bundled Latin text recognizer; the camera app writes to a `FileProvider` cache file, deleted once read | `PassageScreen`; `TextScan` with `VNRecognizeTextRequest`; `UIImagePickerController` for the camera, `PhotosPicker` for photos |
 | Archive and next | `LibraryModel.after(id)` (the next unarchived article listed) for a reader opened straight from the library; `ReaderSettings.archiveRead` | The same through `AppModel.libraryModel`; `AppSettings.archiveRead` |
+| Continue reading | `Library.continueReading()` (`GET /api/entries?view=reading`, kept as the `reading` page; offline, with the phone's own progress) loaded with the first Unread page into `LibraryState.reading`; `LibraryModel.progressed` moves the article just read to the front | The same; `ContinueReadingRow` |
+| Order and reading time | `LibraryState.order`/`length` (`LibraryOrder`, `ReadingLength`) sent as `sort`/`minRead`/`maxRead`, applied to kept articles offline; only the newest-first, every-length page is kept; `LibraryOrders` remembers each view's order | `AppSettings.order(of:)`; `RefineRow` |
 
 Both platforms keep the sentence through `Library.highlightListening`, which
 quotes the narrator's current sentence with context from the article's

@@ -34,7 +34,7 @@ final class CarPlayScene: UIResponder, CPTemplateApplicationSceneDelegate, CPTab
         }
         let briefing = try? await graph.library.latestBriefing()
         let queue = (try? await graph.library.queue()) ?? []
-        let unread = (try? await graph.library.entries(view: .unread, query: "", page: 1, tag: nil, site: nil).items) ?? []
+        let unread = (try? await graph.library.entries(view: .unread, query: "", page: 1, tag: nil, site: nil, order: .newest, length: nil).items) ?? []
         var items = CarPlayLists.briefingItems(briefing)
         items += queue.compactMap { item in Track.Companion.shared.of(item: item).map(CarPlayLists.Playable.init) }
         let play: (Track) -> Void = { [weak self] track in

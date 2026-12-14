@@ -35,7 +35,10 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.text.TextRange
@@ -266,6 +269,43 @@ class LiveServerTest {
         } finally {
             share.close()
         }
+    }
+
+    /** Oldest first, and a reading-time filter that finds nothing long among the short seeded articles. */
+    @Test fun ordersTheLibraryAndFiltersItByReadingTime() {
+        connectWithToken()
+        waitFor(hasText("A short history of bread"))
+        fun top(title: String) = compose.onNodeWithText(title).getUnclippedBoundsInRoot().top
+        assertTrue("newest first", top("How tides work") < top("A short history of bread"))
+        try {
+            compose.onNode(hasContentDescription("Order: Newest first")).performClick()
+            compose.onNodeWithText("Oldest first").performClick()
+            waitFor(hasContentDescription("Order: Oldest first"))
+            compose.waitUntil(30_000) { runCatching { top("A short history of bread") < top("How tides work") }.getOrDefault(false) }
+
+            compose.onNodeWithText("Longer").performClick()
+            waitFor(hasText("Show every length"))
+            compose.onNodeWithText("Show every length").performClick()
+            waitFor(hasText("How tides work"))
+        } finally {
+            // The other tests expect the newest first.
+            InstrumentationRegistry.getInstrumentation().targetContext.getSharedPreferences("library", android.content.Context.MODE_PRIVATE).edit().clear().commit()
+        }
+    }
+
+    /** An article read halfway on another device shows under Continue reading and opens where it was left. */
+    @Test fun continuesAnArticleReadElsewhere() {
+        connectWithToken()
+        waitFor(hasText("A short history of bread"))
+        val graph = InstrumentationRegistry.getInstrumentation().targetContext.wallaby.graph!!
+        val bread = runBlocking { graph.api.entries(LibraryView.Unread) }.items.first { it.title == "A short history of bread" }
+        // Read halfway on the web: the instance has the progress, the phone doesn't yet.
+        runBlocking { graph.api.progress(bread.id, fraction = 0.5) }
+        compose.onNodeWithTag("entries").performTouchInput { swipeDown() }
+        val row = hasContentDescription("Continue A short history of bread, 50 percent read")
+        waitFor(row)
+        compose.onNode(row).performClick()
+        waitFor(hasTestTag("reader-${bread.id}"))
     }
 
     /** Archive and next: the article goes to the archive and the next one in the list opens in its place. */

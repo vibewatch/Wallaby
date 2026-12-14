@@ -60,7 +60,9 @@ export async function GET(request: Request) {
     : null;
   const { where, ranked } = await resolveEntryQuery(userId, filters, { readingSpeed: preference?.readingSpeed, sameDomain });
   const sort = parseEntrySort(params.get("sort"), Boolean(filters.query));
-  const { entries, total } = await findEntryPage({ where, ranked: sort === "relevance" ? ranked : null, orderBy: entryOrderBy(sort), page, pageSize: perPage });
+  // Continue reading lists the most recently read first, unless another order is asked for.
+  const orderBy = filters.view === "reading" && !params.get("sort") ? [{ readingProgressAt: "desc" as const }, { id: "desc" as const }] : entryOrderBy(sort);
+  const { entries, total } = await findEntryPage({ where, ranked: sort === "relevance" ? ranked : null, orderBy, page, pageSize: perPage });
   // The page query fixes membership and order; the API's fuller shape is loaded for exactly those ids.
   return Response.json({ items: await loadEntries(userId, entries.map(({ id }) => id), content), page, perPage, total });
 }

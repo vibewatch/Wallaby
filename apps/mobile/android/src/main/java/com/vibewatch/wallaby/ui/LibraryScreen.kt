@@ -21,6 +21,15 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import com.vibewatch.wallaby.core.api.ReadingLength
+import com.vibewatch.wallaby.core.api.LibraryOrder
+import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.ui.unit.Dp
 import com.vibewatch.wallaby.app.AppGraph
 import androidx.compose.material3.Surface
@@ -307,6 +316,7 @@ fun LibraryScreen(
                 state.items.isEmpty() && state.error != null -> EmptyState(Icons.Rounded.CloudOff, "Can’t reach your library", state.error!!, "Try again", model::refresh)
                 state.items.isEmpty() && state.query.isNotEmpty() -> EmptyState(Icons.Rounded.SearchOff, "Nothing found", "No saved article matches “${state.query}”. Try fewer or different words.")
                 state.items.isEmpty() && !state.hasMore && state.site != null -> EmptyState(Icons.Rounded.Language, "Nothing from ${state.site} here", "Try another view, or show every site.", "Show every site", { model.filterSite(null) })
+                state.items.isEmpty() && !state.hasMore && state.length != null -> EmptyState(Icons.Rounded.Timer, "Nothing ${state.length!!.label.lowercase()} here", "Try another length, or show every one.", "Show every length", { model.filterLength(null) })
                 state.items.isEmpty() && !state.hasMore && state.tag != null -> EmptyState(Icons.Rounded.Sell, "Nothing tagged #${state.tag!!.label} here", "Try another view, or show all articles.", "Show all articles", { model.filter(null) })
                 state.items.isEmpty() && !state.hasMore -> EmptyView(state.view) { adding = true }
                 else -> LazyColumn(
@@ -321,6 +331,9 @@ fun LibraryScreen(
                     if (state.waiting.isNotEmpty()) {
                         item(key = "waiting") { WaitingLinks(state.waiting) }
                     }
+                    if (state.reading.isNotEmpty()) {
+                        item(key = "continue") { ContinueReading(state.reading, onOpen) }
+                    }
                     state.site?.let { site ->
                         item(key = "site") {
                             InputChip(
@@ -331,6 +344,9 @@ fun LibraryScreen(
                                 trailingIcon = { Icon(Icons.Rounded.Close, "Show every site", Modifier.size(InputChipDefaults.IconSize)) },
                             )
                         }
+                    }
+                    if (state.query.isEmpty()) {
+                        item(key = "refine") { Refine(state.order, state.length, model::order, model::filterLength) }
                     }
                     state.tag?.let { tag ->
                         item(key = "tag") {
@@ -640,6 +656,60 @@ private fun clipboardText(context: Context): String? {
     val clip = clipboard.primaryClip ?: return null
     if (clip.itemCount == 0) return null
     return clip.getItemAt(0).coerceToText(context)?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+}
+
+/** The list's order, and reading-time chips: something short for five minutes, or a long read. */
+@Composable
+private fun Refine(order: LibraryOrder, length: ReadingLength?, onOrder: (LibraryOrder) -> Unit, onLength: (ReadingLength?) -> Unit) {
+    var ordering by remember { mutableStateOf(false) }
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().testTag("refine")) {
+        item {
+            Box {
+                AssistChip(
+                    onClick = { ordering = true },
+                    label = { Text(order.label) },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Sort, null, Modifier.size(AssistChipDefaults.IconSize)) },
+                    modifier = Modifier.semantics { contentDescription = "Order: ${order.label}" },
+                )
+                DropdownMenu(expanded = ordering, onDismissRequest = { ordering = false }) {
+                    LibraryOrder.entries.forEach { choice ->
+                        DropdownMenuItem(
+                            text = { Text(choice.label) },
+                            trailingIcon = { if (choice == order) Icon(Icons.Rounded.Check, null) },
+                            onClick = { ordering = false; onOrder(choice) },
+                        )
+                    }
+                }
+            }
+        }
+        items(ReadingLength.entries) { choice ->
+            FilterChip(selected = length == choice, onClick = { onLength(if (length == choice) null else choice) }, label = { Text(choice.label) })
+        }
+    }
+}
+
+/** Articles started and not finished, on any device: one tap goes back to where they were left. */
+@Composable
+private fun ContinueReading(entries: List<Entry>, onOpen: (Entry) -> Unit) {
+    Column(Modifier.fillMaxWidth().testTag("continue-reading"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Continue reading", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(entries, key = { it.id }) { entry ->
+                Surface(
+                    onClick = { onOpen(entry) },
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.width(220.dp).semantics { contentDescription = "Continue ${entry.displayTitle}, ${(entry.readingProgress * 100).toInt()} percent read" },
+                ) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(entry.displayTitle, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.heightIn(min = 40.dp))
+                        entry.domain?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1) }
+                        LinearProgressIndicator(progress = { entry.readingProgress.toFloat() }, modifier = Modifier.fillMaxWidth())
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable

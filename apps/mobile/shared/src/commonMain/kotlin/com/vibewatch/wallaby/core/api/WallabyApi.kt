@@ -86,12 +86,19 @@ class WallabyApi(private val connection: Connection, private val transport: Http
     // Library
 
     @Throws(Exception::class)
-    suspend fun entries(view: LibraryView, query: String = "", page: Int = 1, perPage: Int = 30, tag: String? = null, site: String? = null): EntryPage {
-        val search = (if (query.isBlank()) "" else "&q=${encode(query.trim())}") + (tag?.let { "&tag=${encode(it)}" } ?: "") + (site?.let { "&domain=${encode(it)}" } ?: "")
+    suspend fun entries(view: LibraryView, query: String = "", page: Int = 1, perPage: Int = 30, tag: String? = null, site: String? = null, order: LibraryOrder = LibraryOrder.Newest, length: ReadingLength? = null): EntryPage {
+        val search = (if (query.isBlank()) "" else "&q=${encode(query.trim())}") + (tag?.let { "&tag=${encode(it)}" } ?: "") + (site?.let { "&domain=${encode(it)}" } ?: "") +
+            // Newest first is the default; a search is then ranked by relevance.
+            (if (order != LibraryOrder.Newest) "&sort=${order.apiName}" else "") +
+            (length?.minRead?.let { "&minRead=$it" } ?: "") + (length?.maxRead?.let { "&maxRead=$it" } ?: "")
         // A search looks through the whole library, as the web app's search box does.
         val scope = if (query.isBlank()) view.apiName else "all"
         return get("entries?view=$scope&page=$page&perPage=$perPage$search")
     }
+
+    /** Unread articles started and not finished, the most recently read first (`view=reading`). */
+    @Throws(Exception::class)
+    suspend fun continueReading(limit: Int = 5): List<Entry> = get<EntryPage>("entries?view=reading&perPage=$limit").items
 
     /** The saved article at [url], or null when it isn't in the library. */
     @Throws(Exception::class)

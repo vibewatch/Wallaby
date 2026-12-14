@@ -361,3 +361,24 @@ describe("passages from paper books", () => {
     expect((await addPassage({ title: "A book", passage: "Words", page: 0 })).status).toBe(400);
   });
 });
+
+describe("continue reading", () => {
+  it("lists unread articles started and not finished, the most recently read first", async () => {
+    signedIn.userId = await newUser();
+    const at = (minutes: number) => new Date(Date.UTC(2026, 11, 1, 9, minutes));
+    const make = async (title: string, readingProgress: number, minutes: number, archived = false) => {
+      const id = await newEntry(signedIn.userId!);
+      await db.entry.update({ where: { id }, data: { title, readingProgress, readingProgressAt: at(minutes), archived } });
+      return id;
+    };
+    const earlier = await make("Half read", 0.5, 1);
+    const latest = await make("Just started", 0.1, 5);
+    await make("Finished", 0.97, 9);
+    await make("Barely opened", 0.01, 8);
+    await make("Archived halfway", 0.4, 7, true);
+    const response = await entriesRoute.GET(new Request("https://read.example/api/entries?view=reading"));
+    const body = await response.json() as { items: { id: string }[]; total: number };
+    expect(body.items.map((item) => item.id)).toEqual([latest, earlier]);
+    expect(body.total).toBe(2);
+  });
+});
