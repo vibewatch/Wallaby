@@ -13,10 +13,28 @@ const image = required("DEPLOY_IMAGE");
 if (!/^[a-f0-9]{40}$/.test(commit) || !/^ghcr\.io\/vibewatch\/wallaby@sha256:[a-f0-9]{64}$/.test(image)) {
   throw new Error("Deployment requires a full commit SHA and the Wallaby GHCR image digest");
 }
+/**
+ * The AI text provider, from the production environment's WALLABY_AI_* variables and secret. Its
+ * service principal lives in the Azure OpenAI resource's tenant, which is not the VM's, so it signs
+ * in with a client secret rather than the VM's managed identity.
+ */
+const ai = {
+  WALLABY_AI_PROVIDER: process.env.WALLABY_AI_PROVIDER,
+  AZURE_OPENAI_ENDPOINT: process.env.WALLABY_AI_ENDPOINT,
+  AZURE_OPENAI_DEPLOYMENT: process.env.WALLABY_AI_DEPLOYMENT,
+  AZURE_TENANT_ID: process.env.WALLABY_AI_TENANT_ID,
+  AZURE_CLIENT_ID: process.env.WALLABY_AI_CLIENT_ID,
+  AZURE_CLIENT_SECRET: process.env.WALLABY_AI_CLIENT_SECRET,
+};
+const aiLines = Object.entries(ai).filter(([, value]) => value).map(([key, value]) => {
+  if (/[\r\n]/.test(value)) throw new Error(`The AI setting ${key} must be a single line`);
+  return `${key}=${value}\n`;
+});
+const applicationEnv = (process.env.APPLICATION_ENV || "").replace(/\n?$/, "\n") + aiLines.join("");
 const files = {
   "deploy.sh": readFileSync(new URL("deploy-vm.sh", import.meta.url)),
   "compose.yml": readFileSync(new URL("docker-compose.vm.yml", import.meta.url)),
-  "application.env": Buffer.from(process.env.APPLICATION_ENV || ""),
+  "application.env": Buffer.from(applicationEnv),
   "registry-user": Buffer.from(required("REGISTRY_USER")),
   "registry-token": Buffer.from(required("REGISTRY_TOKEN")),
 };

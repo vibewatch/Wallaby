@@ -101,6 +101,12 @@ jobs:
           AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
           AZURE_VM_NAME: ${{ vars.AZURE_VM_NAME }}
           APPLICATION_ENV: ${{ secrets.VM_APP_ENV }}
+          WALLABY_AI_PROVIDER: ${{ vars.WALLABY_AI_PROVIDER }}
+          WALLABY_AI_ENDPOINT: ${{ vars.WALLABY_AI_ENDPOINT }}
+          WALLABY_AI_DEPLOYMENT: ${{ vars.WALLABY_AI_DEPLOYMENT }}
+          WALLABY_AI_TENANT_ID: ${{ vars.WALLABY_AI_TENANT_ID }}
+          WALLABY_AI_CLIENT_ID: ${{ vars.WALLABY_AI_CLIENT_ID }}
+          WALLABY_AI_CLIENT_SECRET: ${{ secrets.WALLABY_AI_CLIENT_SECRET }}
           REGISTRY_USER: ${{ github.actor }}
           REGISTRY_TOKEN: ${{ github.token }}
         run: node deploy/deploy-vm.mjs
