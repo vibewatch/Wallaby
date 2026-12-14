@@ -1,6 +1,7 @@
 import { authenticateApiRequest, unauthorized } from "@/lib/api-auth";
-import { invalidRequest, notFound, readJson } from "@/lib/api";
+import { apiError, invalidRequest, notFound, readJson } from "@/lib/api";
 import { annotationInput } from "@/lib/annotation-input";
+import { createAnnotation, QuoteNotFoundError } from "@/lib/annotations";
 import { db } from "@/lib/db";
 import { serializeAnnotation } from "@/lib/entry-serializer";
 
@@ -22,8 +23,12 @@ export async function POST(request: Request, context: RouteContext) {
   if (!body.ok) return body.response;
   const parsed = annotationInput.safeParse(body.value);
   if (!parsed.success) return invalidRequest(parsed.error);
-  const entry = await db.entry.findFirst({ where: { id, userId }, select: { id: true } });
+  const entry = await db.entry.findFirst({ where: { id, userId }, select: { id: true, content: true } });
   if (!entry) return notFound("Entry");
-  const annotation = await db.annotation.create({ data: { userId, entryId: entry.id, ...parsed.data } });
-  return Response.json(serializeAnnotation(annotation), { status: 201 });
+  try {
+    return Response.json(serializeAnnotation(await createAnnotation(userId, entry, parsed.data)), { status: 201 });
+  } catch (error) {
+    if (error instanceof QuoteNotFoundError) return apiError(422, "quote_not_found", error.message);
+    throw error;
+  }
 }
