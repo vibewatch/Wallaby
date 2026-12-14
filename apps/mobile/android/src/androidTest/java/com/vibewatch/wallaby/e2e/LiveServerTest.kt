@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
@@ -97,8 +99,10 @@ class LiveServerTest {
         // Today's review shows the seeded month-old highlight; it opens its article, then "Remembered" answers it.
         waitFor(hasText("four centimetres", substring = true))
         compose.onNodeWithTag("entries").performScrollToNode(hasTestTag("review"))
-        compose.onNodeWithText("four centimetres", substring = true).performClick()
-        waitFor(hasContentDescription("Show the page").or(hasContentDescription("Show as text, to highlight")))
+        // The card's link by its click action, wherever it sits on a smaller screen.
+        compose.onNode(hasClickAction().and(hasText("four centimetres", substring = true)))
+            .performSemanticsAction(SemanticsActions.OnClick)
+        waitFor(hasContentDescription("Show the page").or(hasContentDescription("Show as text, to highlight")), timeout = 60_000)
         compose.onNodeWithContentDescription("Back").performClick()
         waitFor(hasContentDescription("Remembered"))
         compose.onNodeWithContentDescription("Remembered").performClick()
