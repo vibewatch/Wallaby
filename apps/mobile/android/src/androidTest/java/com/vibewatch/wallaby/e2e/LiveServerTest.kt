@@ -116,6 +116,7 @@ class LiveServerTest {
     @Before fun freshInstall() {
         assumeTrue("No test instance: pass -e wallabyUrl, wallabyToken, wallabyUsername, and wallabyPassword", address != null)
         startFromTheSeededLibrary()
+        dismissNotResponding(UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()))
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         InstrumentationRegistry.getInstrumentation().runOnMainSync { context.wallaby.disconnect() }
         context.getSharedPreferences("intro", Context.MODE_PRIVATE).edit().clear().commit()
@@ -505,7 +506,13 @@ class LiveServerTest {
             scenario!!.moveToState(Lifecycle.State.RESUMED)
             assertTrue("locked on coming back", lock.locked)
             // The system asks for the PIN at once, over the locked screen; the library isn't shown.
-            val asked = device.wait(Until.hasObject(By.focused(true).pkg(java.util.regex.Pattern.compile("^(?!${context.packageName}$).*"))), 15_000)
+            val otherApp = By.focused(true).pkg(java.util.regex.Pattern.compile("^(?!${context.packageName}$|android$).*"))
+            var asked = false
+            for (attempt in 0 until 3) {
+                dismissNotResponding(device)
+                asked = device.wait(Until.hasObject(otherApp), 10_000) == true
+                if (asked && !device.hasObject(By.textContains("isn't responding"))) break
+            }
             val shown = device.findObjects(By.textContains("")).mapNotNull { it.text }.filter { it.isNotBlank() }
             assertTrue("the system asks for the screen lock; the screen shows: $shown", asked)
             assertFalse("the library is hidden: $shown", "Why bees dance" in shown)
@@ -536,6 +543,15 @@ class LiveServerTest {
                 // Saved by a test; books (with their passages) are kept.
                 !entry.archived && !entry.url.startsWith("https://book.wallaby.invalid/") -> api.delete(entry.id)
             }
+        }
+    }
+
+    /** A slow CI emulator can show "… isn't responding" for the launcher; it is not the app's: wait it out. */
+    private fun dismissNotResponding(device: UiDevice) {
+        repeat(3) {
+            if (!device.hasObject(By.textContains("isn't responding"))) return
+            device.findObject(By.text("Wait"))?.click()
+            device.waitForIdle(2_000)
         }
     }
 
