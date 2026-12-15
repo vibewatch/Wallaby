@@ -504,6 +504,13 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
     /** Links saved with no connection, oldest first, until they reach the instance. */
     fun waitingLinks(): List<String> = store.changes().filterIsInstance<Change.Save>().map { it.url }
 
+    /** Links saved with no connection that the instance refused once they were sent (the page does not exist, say). */
+    fun refusedLinks(): List<RefusedLink> = store.syncNotes().refusedLinks
+
+    fun dismissRefusedLinks() {
+        store.putSyncNotes(store.syncNotes().copy(refusedLinks = emptyList()))
+    }
+
     // Sync
 
     /** Replays changes made offline. Stops at the first that cannot reach the instance; drops ones it refuses. */
@@ -521,7 +528,11 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
                         for (i in pending.indices) pending[i] = pending[i].renamed(change.localId, outcome.id)
                     }
                     // Deleted on the server, or no longer valid: the server's state wins.
-                    Refused -> if (change is Change.AddAnnotation) refused(change)
+                    is Refused -> when (change) {
+                        is Change.AddAnnotation -> refused(change)
+                        is Change.Save -> refused(change, outcome.reason)
+                        else -> Unit
+                    }
                     Later -> { later = true; continue }
                 }
                 pending.remove(change)
@@ -541,7 +552,7 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
 
     private sealed interface Outcome
     private class Sent(val id: String?) : Outcome
-    private data object Refused : Outcome
+    private class Refused(val reason: String) : Outcome
     private data object Later : Outcome
 
     private suspend fun send(change: Change): Outcome = try {
@@ -549,7 +560,7 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (error: WallabyException) {
-        if (error.unreachable || error.status >= 500) Later else Refused
+        if (error.unreachable || error.status >= 500 || error.status in RETRY_LATER) Later else Refused(error.message ?: "The instance refused it (HTTP ${error.status}).")
     }
 
     /**
@@ -746,6 +757,12 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
         store.putSyncNotes(notes.copy(unsynced = notes.unsynced + (change.entryId to quotes)))
     }
 
+    /** A link saved offline that the instance would not save: remember it, with the reason, for the reader. */
+    private fun refused(change: Change.Save, reason: String) {
+        val notes = store.syncNotes()
+        store.putSyncNotes(notes.copy(refusedLinks = (notes.refusedLinks.filterNot { it.url == change.url } + RefusedLink(change.url, reason)).takeLast(20)))
+    }
+
     private fun Change.entryOf(): String? = when (this) {
         is Change.AddAnnotation -> entryId
         is Change.EditAnnotation -> entryId
@@ -780,6 +797,8 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
         const val BATCH = 20
         /** Articles whose paragraphs and plans are fetched at the same time. */
         const val PARALLEL = 3
+        /** Answers to a change that mean "not now" rather than "never": the token, a timeout, a rate limit. */
+        val RETRY_LATER = setOf(401, 403, 408, 425, 429)
         /** Changes made offline sent at the same time, when they are about different articles. */
         const val SYNC_PARALLEL = 4
         /** How much of an article's text the phone's search indexes. */

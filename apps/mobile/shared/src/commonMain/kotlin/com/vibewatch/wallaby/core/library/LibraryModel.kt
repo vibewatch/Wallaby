@@ -6,6 +6,7 @@ import com.vibewatch.wallaby.core.api.ReadingLength
 import com.vibewatch.wallaby.core.api.LibraryOrder
 import com.vibewatch.wallaby.core.api.EntryPage
 import com.vibewatch.wallaby.core.api.LibraryTag
+import com.vibewatch.wallaby.core.offline.RefusedLink
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -34,6 +35,8 @@ data class LibraryState(
     val offline: Boolean = false,
     /** Links saved with no connection that haven't reached the instance yet. */
     val waiting: List<String> = emptyList(),
+    /** Links saved with no connection that the instance refused once they were sent, with its reasons. */
+    val refused: List<RefusedLink> = emptyList(),
     /** Continue reading, above the Unread list (not over a search or a filter): started, not finished. */
     val reading: List<Entry> = emptyList(),
 )
@@ -59,6 +62,8 @@ class LibraryModel(
     private val scope: CoroutineScope,
     private val kept: (view: LibraryView, tag: LibraryTag?, site: String?) -> EntryPage? = { _, _, _ -> null },
     private val waiting: () -> List<String> = { emptyList() },
+    private val refused: () -> List<RefusedLink> = { emptyList() },
+    private val dismissRefused: () -> Unit = {},
     private val reading: suspend () -> List<Entry> = { emptyList() },
     /** The order chosen for a view before, kept on the phone; and where to keep a new choice. */
     private val savedOrder: (LibraryView) -> LibraryOrder = { LibraryOrder.Newest },
@@ -118,6 +123,12 @@ class LibraryModel(
     }
 
     fun refresh() = reload(refreshing = true)
+
+    /** The reader has seen which offline saves were refused. */
+    fun dismissRefused() {
+        runCatching { dismissRefused.invoke() }
+        mutableState.update { it.copy(refused = emptyList()) }
+    }
 
     fun loadMore() {
         val current = mutableState.value
@@ -203,12 +214,12 @@ class LibraryModel(
                 if (request != generation) return@launch
                 mutableState.update { state ->
                     val items = if (page == 1) result.items else state.items + result.items.filter { new -> state.items.none { it.id == new.id } }
-                    state.copy(items = items, page = result.page, perPage = result.perPage, total = result.total, hasMore = result.hasMore && !result.offline, loading = false, refreshing = false, offline = result.offline, waiting = runCatching { waiting() }.getOrDefault(state.waiting))
+                    state.copy(items = items, page = result.page, perPage = result.perPage, total = result.total, hasMore = result.hasMore && !result.offline, loading = false, refreshing = false, offline = result.offline, waiting = runCatching { waiting() }.getOrDefault(state.waiting), refused = runCatching { refused() }.getOrDefault(state.refused))
                 }
             } catch (error: Exception) {
                 if (error is kotlinx.coroutines.CancellationException) throw error
                 if (request != generation) return@launch
-                mutableState.update { it.copy(loading = false, refreshing = false, error = error.message ?: "The library could not load.", waiting = runCatching { waiting() }.getOrDefault(it.waiting)) }
+                mutableState.update { it.copy(loading = false, refreshing = false, error = error.message ?: "The library could not load.", waiting = runCatching { waiting() }.getOrDefault(it.waiting), refused = runCatching { refused() }.getOrDefault(it.refused)) }
             }
         }
     }

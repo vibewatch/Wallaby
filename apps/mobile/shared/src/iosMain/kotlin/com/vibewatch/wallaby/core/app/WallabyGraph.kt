@@ -111,7 +111,7 @@ class WallabyGraph(
 
     /** A library list for one screen, cleared with the graph. */
     /** The library list; [savedOrder] and [saveOrder] keep the order chosen for each view on the phone. */
-    fun libraryModel(savedOrder: (LibraryView) -> LibraryOrder, saveOrder: (LibraryView, LibraryOrder) -> Unit): LibraryModel = LibraryModel(scope, kept = library::keptPage, waiting = library::waitingLinks, reading = library::continueReading, savedOrder = savedOrder, saveOrder = saveOrder) { request -> library.entries(request.view, request.query, request.page, request.tag, request.site, request.order, request.length) }
+    fun libraryModel(savedOrder: (LibraryView) -> LibraryOrder, saveOrder: (LibraryView, LibraryOrder) -> Unit): LibraryModel = LibraryModel(scope, kept = library::keptPage, waiting = library::waitingLinks, refused = library::refusedLinks, dismissRefused = library::dismissRefusedLinks, reading = library::continueReading, savedOrder = savedOrder, saveOrder = saveOrder) { request -> library.entries(request.view, request.query, request.page, request.tag, request.site, request.order, request.length) }
 
     @Throws(Exception::class)
     suspend fun loadPreferences(): Preferences? = runCatching { api.preferences() }.getOrNull()?.also { mutablePreferences.value = it }

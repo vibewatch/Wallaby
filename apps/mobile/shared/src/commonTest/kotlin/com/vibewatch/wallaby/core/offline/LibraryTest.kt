@@ -109,6 +109,10 @@ class LibraryTest {
                     HttpResponse(200, """{"items":[${list.joinToString(",") { entryJson(it, false) }}],"page":1,"perPage":30,"total":${list.size}}""")
                 }
                 // Saving https://example.com/<id> makes article <id>, or finds it.
+                method == "POST" && path == "entries" && payload.getValue("url").jsonPrimitive.content.endsWith("/gone") ->
+                    HttpResponse(422, """{"error":{"code":"page_unavailable","message":"The page does not exist (HTTP 404). Nothing was saved."}}""")
+                method == "POST" && path == "entries" && payload.getValue("url").jsonPrimitive.content.endsWith("/busy") ->
+                    HttpResponse(429, """{"error":{"code":"rate_limited","message":"Too many requests"}}""")
                 method == "POST" && path == "entries" -> {
                     val id = payload.getValue("url").jsonPrimitive.content.substringAfterLast("/")
                     val existing = articles[id]
@@ -443,6 +447,21 @@ class LibraryTest {
         assertTrue(library.waitingLinks().isEmpty())
         // Online, a save goes straight through.
         assertEquals(true, library.save("https://example.com/new2")?.created)
+    }
+
+    @Test fun tellsWhichLinksSavedOfflineTheInstanceRefusedAndRetriesOnesItCannotTakeYet() = runTest {
+        val server = Server()
+        val library = Library(server.api, store())
+        server.online = false
+        assertNull(library.save("https://example.com/gone"))
+        assertNull(library.save("https://example.com/busy"))
+        server.online = true
+        // The refused one is reported with the instance's reason; the rate-limited one waits.
+        assertFalse(library.sync())
+        assertEquals(listOf(RefusedLink("https://example.com/gone", "The page does not exist (HTTP 404). Nothing was saved.")), library.refusedLinks())
+        assertEquals(listOf("https://example.com/busy"), library.waitingLinks())
+        library.dismissRefusedLinks()
+        assertTrue(library.refusedLinks().isEmpty())
     }
 
     @Test fun continueReadingListsStartedArticlesAndIsKeptForOffline() = runTest {

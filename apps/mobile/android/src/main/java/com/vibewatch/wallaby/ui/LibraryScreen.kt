@@ -21,6 +21,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.material.icons.rounded.ErrorOutline
 import com.vibewatch.wallaby.core.api.ReadingLength
 import com.vibewatch.wallaby.core.api.LibraryOrder
 import androidx.compose.material3.FilterChip
@@ -149,6 +150,7 @@ import androidx.compose.ui.unit.dp
 import com.vibewatch.wallaby.core.api.Entry
 import com.vibewatch.wallaby.core.api.LibraryView
 import com.vibewatch.wallaby.core.api.WallabyApi
+import com.vibewatch.wallaby.core.offline.RefusedLink
 import com.vibewatch.wallaby.core.library.LibraryModel
 import com.vibewatch.wallaby.core.library.LibraryState
 import com.vibewatch.wallaby.core.api.readingTimeLabel
@@ -405,6 +407,9 @@ fun LibraryScreen(
                     }
                     if (state.waiting.isNotEmpty()) {
                         item(key = "waiting") { WaitingLinks(state.waiting) }
+                    }
+                    if (state.refused.isNotEmpty()) {
+                        item(key = "refused") { RefusedLinks(state.refused, onDismiss = model::dismissRefused) }
                     }
                     if (state.reading.isNotEmpty()) {
                         item(key = "continue") { ContinueReading(state.reading, onOpen) }
@@ -833,6 +838,27 @@ private fun WaitingLinks(links: List<String>) {
             }
             links.take(3).forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             if (links.size > 3) Text("and ${links.size - 3} more", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun RefusedLinks(links: List<RefusedLink>, onDismiss: () -> Unit) {
+    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth().testTag("refused-links")) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Icon(Icons.Rounded.ErrorOutline, null)
+                Text(
+                    if (links.size == 1) "1 link saved offline couldn’t be saved" else "${links.size} links saved offline couldn’t be saved",
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = onDismiss) { Text("Dismiss") }
+            }
+            links.forEach { link ->
+                Text(link.url, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(link.reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
+            }
         }
     }
 }

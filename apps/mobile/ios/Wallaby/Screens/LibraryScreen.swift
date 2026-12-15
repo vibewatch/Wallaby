@@ -45,6 +45,23 @@ struct LibraryScreen: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("waiting-links")
             }
+            if let refused = state?.refused, !refused.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Label(refused.count == 1 ? "1 link saved offline couldn't be saved" : "\(refused.count) links saved offline couldn't be saved", systemImage: "exclamationmark.triangle")
+                            .font(.callout.weight(.medium))
+                            .foregroundStyle(.red)
+                        Spacer()
+                        Button("Dismiss") { model?.dismissRefused() }
+                            .buttonStyle(.borderless)
+                    }
+                    ForEach(refused, id: \.url) { link in
+                        Text(link.url).font(.caption).lineLimit(1)
+                        Text(link.reason).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .accessibilityIdentifier("refused-links")
+            }
             if let state, query.isEmpty {
                 RefineRow(order: state.order, length: state.length, onOrder: { model?.order(order: $0) }, onLength: { model?.filterLength(length: $0) })
                     .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))

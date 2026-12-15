@@ -86,7 +86,15 @@ sealed class Change {
 
 /** Highlights that could not be saved when replayed (the article's text changed), by article, to tell the reader. */
 @Serializable
-internal data class SyncNotes(val unsynced: Map<String, List<String>> = emptyMap(), val serverIds: Map<String, String> = emptyMap())
+internal data class SyncNotes(
+    val unsynced: Map<String, List<String>> = emptyMap(),
+    val serverIds: Map<String, String> = emptyMap(),
+    val refusedLinks: List<RefusedLink> = emptyList(),
+)
+
+/** A link saved offline that the instance would not save once it was sent, and the instance's reason. */
+@Serializable
+data class RefusedLink(val url: String, val reason: String)
 
 @Serializable
 data class StoredPlan(val page: SpeechPlanPage, val etag: String? = null)
