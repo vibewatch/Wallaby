@@ -14,6 +14,7 @@ final class LiveServerTests: XCTestCase {
         guard let address = environment["WALLABY_E2E_URL"], let token = environment["WALLABY_E2E_TOKEN"] else {
             throw XCTSkip("No test instance: set TEST_RUNNER_WALLABY_E2E_URL and TEST_RUNNER_WALLABY_E2E_TOKEN")
         }
+        try startFromTheSeededLibrary(address: address, token: token)
         app = XCUIApplication()
         // Not offering to save a link the simulator may have on its pasteboard (shared with the Mac).
         app.launchArguments = ["-WallabyUITestReset", "-copied.offer", "NO"]
@@ -35,6 +36,41 @@ final class LiveServerTests: XCTestCase {
         skip.tap()
         if !skip.waitForNonExistence(timeout: 10) { skip.tap() }
         XCTAssertTrue(app.staticTexts["How tides work"].waitForExistence(timeout: 60), "The library lists the seeded articles")
+    }
+
+    /// Each test, and each retry of one, starts from the seeded library: the three articles unread and
+    /// no article saved since, whatever an earlier attempt left. Highlights, tags and the queue are kept
+    /// (the gate checks them at the end), and so are books.
+    private func startFromTheSeededLibrary(address: String, token: String) throws {
+        func call(_ method: String, _ path: String, _ body: [String: Any]? = nil) throws -> Data {
+            var request = URLRequest(url: try XCTUnwrap(URL(string: "\(address)/api/\(path)")))
+            request.httpMethod = method
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            if let body {
+                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                request.httpBody = try JSONSerialization.data(withJSONObject: body)
+            }
+            let answer = Answer()
+            let done = expectation(description: "\(method) \(path)")
+            URLSession.shared.dataTask(with: request) { data, _, error in
+                answer.result = error.map { .failure($0) } ?? .success(data ?? Data())
+                done.fulfill()
+            }.resume()
+            wait(for: [done], timeout: 30)
+            return try answer.result.get()
+        }
+        let seeded: Set<String> = ["How tides work", "Why bees dance", "A short history of bread"]
+        let listed = try JSONSerialization.jsonObject(with: call("GET", "entries?view=all&perPage=100")) as? [String: Any]
+        for item in listed?["items"] as? [[String: Any]] ?? [] {
+            guard let id = item["id"] as? String, let title = item["title"] as? String else { continue }
+            let archived = item["archived"] as? Bool ?? false
+            let url = item["url"] as? String ?? ""
+            if seeded.contains(title) {
+                if archived { _ = try call("PATCH", "entries/\(id)", ["archived": false]) }
+            } else if !archived && !url.hasPrefix("https://book.wallaby.invalid/") {
+                _ = try call("DELETE", "entries/\(id)")
+            }
+        }
     }
 
     /// The system offers to keep the token or password with the passwords; the test doesn't want it to.
@@ -306,4 +342,9 @@ final class LiveServerTests: XCTestCase {
         let reached = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: element)
         XCTAssertEqual(XCTWaiter().wait(for: [reached], timeout: timeout), .completed, "Expected value \(value), saw \(String(describing: element.value))")
     }
+}
+
+/// A request's answer, handed from URLSession's queue to the test once it has waited for it.
+private final class Answer: @unchecked Sendable {
+    var result: Result<Data, Error> = .failure(URLError(.timedOut))
 }

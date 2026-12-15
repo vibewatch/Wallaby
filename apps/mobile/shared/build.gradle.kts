@@ -30,6 +30,7 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
+            implementation("org.jetbrains.kotlinx:atomicfu:0.33.0")
             implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
             implementation("org.jetbrains.kotlinx:kotlinx-datetime:0.8.0")
             implementation("io.ktor:ktor-client-core:3.6.2")

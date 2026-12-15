@@ -17,6 +17,8 @@ import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import okio.FileSystem
 import okio.Path
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 
 /** Encrypts what is stored offline: a Keystore key on Android; iOS encrypts the files itself (Data Protection). */
 interface Sealer {
@@ -154,13 +156,15 @@ class OfflineStore(
     fun isFresh(id: String, maxAgeMs: Long): Boolean = index.items[key(id)]?.let { now() - it.savedAt < maxAgeMs } == true && hasText(id)
 
     fun removeEntry(id: String) {
-        files.delete(entryPath(id))
-        files.delete(htmlPath(id))
-        files.delete(imagesPath(id))
-        files.list(root).filter { it.name.startsWith("plan-${safe(id)}-") }.forEach { files.delete(it) }
-        files.delete(textPath(id))
-        files.delete(notesPath(id))
-        update { it.copy(items = it.items - key(id)) }
+        locked {
+            files.delete(entryPath(id))
+            files.delete(htmlPath(id))
+            files.delete(imagesPath(id))
+            files.list(root).filter { it.name.startsWith("plan-${safe(id)}-") }.forEach { files.delete(it) }
+            files.delete(textPath(id))
+            files.delete(notesPath(id))
+            update { it.copy(items = it.items - key(id)) }
+        }
     }
 
     // The copied link last offered for saving, so it is offered once.
@@ -176,17 +180,21 @@ class OfflineStore(
 
     /** Keeps a list's first page, without the articles' text; only the [PAGES] most recently seen lists are kept. */
     fun putPage(key: String, items: List<Entry>) {
-        write(pagePath(key), ListSerializer(Entry.serializer()), items.map { it.copy(content = null) }, null)
-        val pages = files.list(root).filter { it.name.startsWith("page-") }
-        if (pages.size > PAGES) pages.sortedBy { files.metadata(it).lastModifiedAtMillis ?: 0 }.take(pages.size - PAGES).forEach { files.delete(it) }
+        locked {
+            write(pagePath(key), ListSerializer(Entry.serializer()), items.map { it.copy(content = null) }, null)
+            val pages = files.list(root).filter { it.name.startsWith("page-") }
+            if (pages.size > PAGES) pages.sortedBy { files.metadata(it).lastModifiedAtMillis ?: 0 }.take(pages.size - PAGES).forEach { files.delete(it) }
+        }
     }
 
     /** Changes an article, or with null drops it, in every kept list, so a list shown before the instance answers is current. */
     fun amendPages(id: String, change: (Entry) -> Entry?) {
-        for (path in files.list(root).filter { it.name.startsWith("page-") }) {
-            val items = read(path, ListSerializer(Entry.serializer())) ?: continue
-            if (items.none { it.id == id }) continue
-            write(path, ListSerializer(Entry.serializer()), items.mapNotNull { if (it.id == id) change(it)?.copy(content = null) else it }, null)
+        locked {
+            for (path in files.list(root).filter { it.name.startsWith("page-") }) {
+                val items = read(path, ListSerializer(Entry.serializer())) ?: continue
+                if (items.none { it.id == id }) continue
+                write(path, ListSerializer(Entry.serializer()), items.mapNotNull { if (it.id == id) change(it)?.copy(content = null) else it }, null)
+            }
         }
     }
 
@@ -214,56 +222,58 @@ class OfflineStore(
 
     /** Adds a change, folding it into an earlier one for the same article where that is the same thing. */
     fun addChange(change: Change) {
-        val pending = changes().toMutableList()
-        val folded = when (change) {
-            is Change.Progress -> pending.indexOfLast { it is Change.Progress && it.entryId == change.entryId }.takeIf { it >= 0 }?.let { at ->
-                val earlier = pending[at] as Change.Progress
-                pending[at] = Change.Progress(
-                    change.entryId,
-                    listOfNotNull(earlier.fraction, change.fraction).maxOrNull(),
-                    change.paragraph ?: earlier.paragraph,
-                )
-                true
-            } ?: false
-            // An article's flags and tags are only ever set, so later ones fold into the earlier change.
-            is Change.Update -> when {
-                pending.any { it is Change.Delete && it.entryId == change.entryId } -> true
-                else -> pending.indexOfLast { it is Change.Update && it.entryId == change.entryId }.takeIf { it >= 0 }?.let { at ->
-                    val earlier = pending[at] as Change.Update
-                    pending[at] = Change.Update(change.entryId, change.archived ?: earlier.archived, change.starred ?: earlier.starred, change.tags ?: earlier.tags)
+        locked {
+            val pending = changes().toMutableList()
+            val folded = when (change) {
+                is Change.Progress -> pending.indexOfLast { it is Change.Progress && it.entryId == change.entryId }.takeIf { it >= 0 }?.let { at ->
+                    val earlier = pending[at] as Change.Progress
+                    pending[at] = Change.Progress(
+                        change.entryId,
+                        listOfNotNull(earlier.fraction, change.fraction).maxOrNull(),
+                        change.paragraph ?: earlier.paragraph,
+                    )
                     true
                 } ?: false
-            }
-            // Deleting an article makes its pending flags and progress moot.
-            is Change.Delete -> {
-                pending.removeAll { (it is Change.Update && it.entryId == change.entryId) || (it is Change.Progress && it.entryId == change.entryId) }
-                false
-            }
-            is Change.EditAnnotation -> {
-                val added = pending.indexOfFirst { it is Change.AddAnnotation && it.localId == change.annotationId }
-                val edited = pending.indexOfLast { it is Change.EditAnnotation && it.annotationId == change.annotationId }
-                when {
-                    added >= 0 -> { pending[added] = (pending[added] as Change.AddAnnotation).copy(text = change.text); true }
-                    edited >= 0 -> { pending[edited] = change; true }
-                    else -> false
+                // An article's flags and tags are only ever set, so later ones fold into the earlier change.
+                is Change.Update -> when {
+                    pending.any { it is Change.Delete && it.entryId == change.entryId } -> true
+                    else -> pending.indexOfLast { it is Change.Update && it.entryId == change.entryId }.takeIf { it >= 0 }?.let { at ->
+                        val earlier = pending[at] as Change.Update
+                        pending[at] = Change.Update(change.entryId, change.archived ?: earlier.archived, change.starred ?: earlier.starred, change.tags ?: earlier.tags)
+                        true
+                    } ?: false
                 }
+                // Deleting an article makes its pending flags and progress moot.
+                is Change.Delete -> {
+                    pending.removeAll { (it is Change.Update && it.entryId == change.entryId) || (it is Change.Progress && it.entryId == change.entryId) }
+                    false
+                }
+                is Change.EditAnnotation -> {
+                    val added = pending.indexOfFirst { it is Change.AddAnnotation && it.localId == change.annotationId }
+                    val edited = pending.indexOfLast { it is Change.EditAnnotation && it.annotationId == change.annotationId }
+                    when {
+                        added >= 0 -> { pending[added] = (pending[added] as Change.AddAnnotation).copy(text = change.text); true }
+                        edited >= 0 -> { pending[edited] = change; true }
+                        else -> false
+                    }
+                }
+                // The same link saved twice before it was sent: once, with the tags of both.
+                is Change.Save -> pending.indexOfFirst { it is Change.Save && it.url == change.url }.takeIf { it >= 0 }?.let { at ->
+                    val earlier = pending[at] as Change.Save
+                    pending[at] = earlier.copy(tags = (earlier.tags + change.tags).distinctBy { it.lowercase() })
+                    true
+                } ?: false
+                is Change.DeleteAnnotation -> {
+                    val neverSent = pending.any { it is Change.AddAnnotation && it.localId == change.annotationId }
+                    pending.removeAll { it.highlightId == change.annotationId && it !is Change.DeleteAnnotation }
+                    // A highlight made and removed offline never reaches the instance at all.
+                    neverSent
+                }
+                else -> false
             }
-            // The same link saved twice before it was sent: once, with the tags of both.
-            is Change.Save -> pending.indexOfFirst { it is Change.Save && it.url == change.url }.takeIf { it >= 0 }?.let { at ->
-                val earlier = pending[at] as Change.Save
-                pending[at] = earlier.copy(tags = (earlier.tags + change.tags).distinctBy { it.lowercase() })
-                true
-            } ?: false
-            is Change.DeleteAnnotation -> {
-                val neverSent = pending.any { it is Change.AddAnnotation && it.localId == change.annotationId }
-                pending.removeAll { it.highlightId == change.annotationId && it !is Change.DeleteAnnotation }
-                // A highlight made and removed offline never reaches the instance at all.
-                neverSent
-            }
-            else -> false
+            if (!folded) pending += change
+            putChanges(pending)
         }
-        if (!folded) pending += change
-        putChanges(pending)
     }
 
     fun putChanges(changes: List<Change>) = write(root / "changes", ListSerializer(Change.serializer()), changes, null)
@@ -334,18 +344,20 @@ class OfflineStore(
 
     /** Forgets everything: on disconnect, or from Settings. */
     fun clear() {
-        // Background work may still be writing a file: what it adds is deleted on the next try.
-        for (attempt in 1..3) {
-            try {
-                files.deleteRecursively(root)
-                break
-            } catch (error: okio.IOException) {
-                if (attempt == 3) throw error
+        locked {
+            // Background work may still be writing a file: what it adds is deleted on the next try.
+            for (attempt in 1..3) {
+                try {
+                    files.deleteRecursively(root)
+                    break
+                } catch (error: okio.IOException) {
+                    if (attempt == 3) throw error
+                }
             }
+            files.createDirectories(root)
+            index = StoreIndex()
+            dirty = false
         }
-        files.createDirectories(root)
-        index = StoreIndex()
-        dirty = false
     }
 
     // Files
@@ -361,10 +373,12 @@ class OfflineStore(
 
     /** Marks an article used; written with the next change, or once a minute at most when only reading. */
     private fun touch(key: String) {
-        val item = index.items[key] ?: return
-        index = index.copy(items = index.items + (key to item.copy(usedAt = now())))
-        dirty = true
-        if (now() - persistedAt >= TOUCH_WRITE_MS) persist()
+        locked {
+            val item = index.items[key] ?: return
+            index = index.copy(items = index.items + (key to item.copy(usedAt = now())))
+            dirty = true
+            if (now() - persistedAt >= TOUCH_WRITE_MS) persist()
+        }
     }
 
     private fun <T> read(path: Path, serializer: KSerializer<T>): T? {
@@ -377,25 +391,29 @@ class OfflineStore(
 
     /** Writes [value]; with a [key], its size counts towards that article's share of the store. */
     private fun <T> write(path: Path, serializer: KSerializer<T>, value: T, key: String?) {
-        val sealed = sealer.seal(json.encodeToString(serializer, value).encodeToByteArray())
-        val previous = if (files.exists(path)) files.metadata(path).size ?: 0 else 0
-        val temporary = path.parent!! / "${path.name}.tmp"
-        files.write(temporary) { write(sealed) }
-        files.atomicMove(temporary, path)
-        if (key != null) {
-            val at = now()
-            update { current ->
-                val item = current.items[key]
-                val bytes = (item?.bytes ?: 0) - previous + sealed.size
-                current.copy(items = current.items + (key to StoredItem(bytes.coerceAtLeast(0), at, at)))
+        locked {
+            val sealed = sealer.seal(json.encodeToString(serializer, value).encodeToByteArray())
+            val previous = if (files.exists(path)) files.metadata(path).size ?: 0 else 0
+            val temporary = path.parent!! / "${path.name}.tmp"
+            files.write(temporary) { write(sealed) }
+            files.atomicMove(temporary, path)
+            if (key != null) {
+                val at = now()
+                update { current ->
+                    val item = current.items[key]
+                    val bytes = (item?.bytes ?: 0) - previous + sealed.size
+                    current.copy(items = current.items + (key to StoredItem(bytes.coerceAtLeast(0), at, at)))
+                }
             }
         }
     }
 
     private fun update(change: (StoreIndex) -> StoreIndex) {
-        index = change(index)
-        dirty = true
-        persist()
+        locked {
+            index = change(index)
+            dirty = true
+            persist()
+        }
     }
 
     private var dirty = false
@@ -415,21 +433,32 @@ class OfflineStore(
         }
     }
 
-    @PublishedApi internal fun beginBatch() { batching++ }
+    @PublishedApi internal fun beginBatch() { locked { batching++ } }
 
-    @PublishedApi internal fun endBatch() {
+    @PublishedApi internal fun endBatch() = locked {
         batching--
         persist()
     }
 
+    /**
+     * Changes to the store happen one at a time: on iOS, coroutines resumed by the network run on
+     * several threads, and two writes of one file, or two additions to the queue of changes, would
+     * otherwise race (the second move finding its temporary file gone, or a change lost). Reentrant.
+     */
+    private val lock = SynchronizedObject()
+
+    private inline fun <T> locked(work: () -> T): T = synchronized(lock, work)
+
     private fun persist() {
-        if (!dirty || batching > 0) return
-        val sealed = sealer.seal(json.encodeToString(StoreIndex.serializer(), index).encodeToByteArray())
-        val temporary = root / "index.tmp"
-        files.write(temporary) { write(sealed) }
-        files.atomicMove(temporary, root / "index")
-        dirty = false
-        persistedAt = now()
+        locked {
+            if (!dirty || batching > 0) return
+            val sealed = sealer.seal(json.encodeToString(StoreIndex.serializer(), index).encodeToByteArray())
+            val temporary = root / "index.tmp"
+            files.write(temporary) { write(sealed) }
+            files.atomicMove(temporary, root / "index")
+            dirty = false
+            persistedAt = now()
+        }
     }
 
     private fun safe(value: String): String = buildString { value.forEach { if (it.isLetterOrDigit() || it == '_' || it == '-') append(it) else append('~').append(it.code.toString(16)) } }
