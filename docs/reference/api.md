@@ -154,6 +154,14 @@ Downloads the uploaded file of an entry, as `application/pdf` with its original 
 
 `PATCH` accepts any of `title`, `tags` (replaces the set; `[]` clears it), `archived`, `starred`, and `shared` (creates or revokes the public link in `shareUrl`), and returns the entry. `DELETE` returns `204`.
 
+Instead of `tags`, a client that edits offline should send what changed, so tags another device added in the meantime are kept: `addTags` and `removeTags`, each a list like `tags` (up to 50 labels of up to 120 characters, or one comma-separated string):
+
+```json
+{ "addTags": ["long reads"], "removeTags": ["later"] }
+```
+
+Both are applied in one update. Tags are matched by slug, as when saving (`Later` removes `later`, and adding a label that differs only in case reuses the existing tag). Removing a tag the entry doesn't have is not an error, and a tag in both lists is removed. Sending `tags` together with `addTags` or `removeTags` answers `400` with `invalid_request`.
+
 ### `POST /api/entries/:id/progress`
 
 ```json
