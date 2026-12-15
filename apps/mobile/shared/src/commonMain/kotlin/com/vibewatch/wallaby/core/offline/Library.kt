@@ -615,11 +615,28 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
         val renames = mutableListOf<Pair<String, String>>()
         fun save() {
             if (done.isEmpty() && renames.isEmpty()) return
+            val edited = mutableListOf<Change.EditAnnotation>()
             store.updateChanges { current ->
                 val left = current.toMutableList()
-                for (change in done) left.remove(change)
+                for (change in done) {
+                    val serverId = (change as? Change.AddAnnotation)?.let { add -> renames.firstOrNull { it.first == add.localId }?.second }
+                    if (change !is Change.AddAnnotation || serverId == null) {
+                        left.remove(change)
+                        continue
+                    }
+                    // A highlight sent while the reader changed it: the queued one was edited (its
+                    // note folded in) or deleted (folded away). Either now applies to the sent one.
+                    val at = left.indexOfFirst { it is Change.AddAnnotation && it.localId == change.localId }
+                    when {
+                        at < 0 -> left += Change.DeleteAnnotation(serverId, change.entryId)
+                        left[at] == change -> left.removeAt(at)
+                        else -> Change.EditAnnotation(serverId, change.entryId, (left[at] as Change.AddAnnotation).text.orEmpty()).also { left[at] = it; edited += it }
+                    }
+                }
                 renames.fold(left.toList()) { list, (from, to) -> list.map { it.renamed(from, to) } }
             }
+            // The kept copy shows the note as the reader left it, not as it was sent.
+            for (edit in edited) keepAnnotations(edit.entryId) { list -> list.map { if (it.id == edit.annotationId) it.copy(text = edit.text.ifEmpty { null }) else it } }
             done.clear()
             renames.clear()
         }
@@ -782,6 +799,8 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
         // What changed on other devices reaches the kept copies (and the phone's search) first.
         try { catchUpKept() } catch (error: WallabyException) { if (error.unreachable) throw error }
         val queue = queue()
+        // Queued articles survive the eviction a write may cause while this runs.
+        store.pinned = queue.mapNotNull { it.entry?.id }.toSet()
         val ids = LinkedHashSet<String>()
         queue.mapNotNullTo(ids) { it.entry?.id }
         api.entries(LibraryView.Unread, perPage = unread.coerceIn(1, 100)).items.mapTo(ids) { it.id }

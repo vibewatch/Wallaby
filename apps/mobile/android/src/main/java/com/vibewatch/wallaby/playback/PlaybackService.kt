@@ -190,8 +190,8 @@ class PlaybackService : MediaLibraryService() {
                 .setAvailableSessionCommands(SessionCommands.EMPTY)
                 .setAvailablePlayerCommands(
                     Player.Commands.Builder().addAll(
+                        // Not the title or metadata: what someone is reading stays with apps they trust.
                         Player.COMMAND_PLAY_PAUSE, Player.COMMAND_STOP, Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM,
-                        Player.COMMAND_GET_CURRENT_MEDIA_ITEM, Player.COMMAND_GET_METADATA,
                     ).build(),
                 )
                 .build()

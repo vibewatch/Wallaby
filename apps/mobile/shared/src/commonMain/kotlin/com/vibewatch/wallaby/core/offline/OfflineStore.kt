@@ -153,7 +153,7 @@ class OfflineStore(
             // Unreadable (a lost key, a damaged file): without it nothing kept could be found or
             // evicted, so what it listed goes. Changes still to send, and their notes, stay.
             Diagnostics.error("store.unreadable", detail = "index")
-            for (path in files.list(root)) if (path.name !in KEPT_WITHOUT_INDEX) runCatching { files.deleteRecursively(path) }
+            for (path in files.list(root)) if (path.name !in KEPT_WITHOUT_INDEX && !path.name.startsWith(PARKED)) runCatching { files.deleteRecursively(path) }
         }
     }
 
@@ -394,11 +394,14 @@ class OfflineStore(
      * Drops the least recently used articles until the store fits; articles in [keep] (the listen
      * queue) go last.
      */
+    /** Articles evicted last whatever [evict] is told: the listen queue, set when keeping for offline. */
+    var pinned: Set<String> = emptySet()
+
     fun evict(keep: Set<String> = emptySet()) = batch {
         var used = usedBytes()
         if (used <= limitBytes) return@batch
         val candidates = index.items.entries
-            .sortedWith(compareBy<Map.Entry<String, StoredItem>> { it.key.removePrefix("entry:") in keep }.thenBy { it.value.usedAt })
+            .sortedWith(compareBy<Map.Entry<String, StoredItem>> { it.key.removePrefix("entry:").let { id -> id in keep || id in pinned } }.thenBy { it.value.usedAt })
         for ((key, item) in candidates) {
             if (used <= limitBytes) break
             when {
@@ -415,13 +418,16 @@ class OfflineStore(
     /** Forgets everything: on disconnect, or from Settings. */
     /**
      * Deletes everything kept, except, with [keepChangesFor], the changes still to send (and what
-     * they need), which wait for the phone to connect to that instance again.
+     * they need), which wait for the phone to connect to that instance again; changes parked for
+     * other instances stay too.
      */
     fun clear(keepChangesFor: String? = null) {
         locked {
             val changes = if (keepChangesFor != null) changes() else emptyList()
             val notes = if (changes.isNotEmpty()) syncNotes() else null
+            val parked = if (keepChangesFor != null) files.list(root).filter { it.name.startsWith(PARKED) }.associate { it.name to files.read(it) { readByteArray() } } else emptyMap()
             wipe()
+            for ((name, bytes) in parked) files.write(root / name) { write(bytes) }
             if (changes.isNotEmpty()) {
                 putChanges(changes)
                 notes?.let { putSyncNotes(it) }
@@ -431,19 +437,38 @@ class OfflineStore(
     }
 
     /**
-     * Connected to [baseUrl]: changes kept from an earlier connection to another instance are dropped,
-     * and ones kept for this one are sent with the next sync.
+     * Connected to [baseUrl]. Changes kept from a connection to another instance are parked for it
+     * (sent if the phone connects to that one again); changes parked for this one come back.
      */
     fun adoptChanges(baseUrl: String) {
         locked {
-            val owner = read(root / "changes-owner", String.serializer()) ?: return@locked
-            if (owner != baseUrl) {
-                putChanges(emptyList())
-                putSyncNotes(SyncNotes())
-            }
+            val owner = read(root / "changes-owner", String.serializer())
             files.delete(root / "changes-owner")
+            if (owner != null && owner != baseUrl) {
+                if (changes().isNotEmpty()) {
+                    files.atomicMove(root / "changes", parkedChanges(owner))
+                    if (files.exists(root / "sync-notes")) files.atomicMove(root / "sync-notes", parkedNotes(owner))
+                } else {
+                    files.delete(root / "changes")
+                    files.delete(root / "sync-notes")
+                }
+            }
+            if (!files.exists(parkedChanges(baseUrl))) return@locked
+            val current = changes()
+            if (current.isEmpty()) {
+                files.atomicMove(parkedChanges(baseUrl), root / "changes")
+                if (files.exists(parkedNotes(baseUrl))) files.atomicMove(parkedNotes(baseUrl), root / "sync-notes")
+            } else {
+                val parked = read(parkedChanges(baseUrl), ListSerializer(Change.serializer())).orEmpty()
+                putChanges(parked + current)
+                files.delete(parkedChanges(baseUrl))
+                files.delete(parkedNotes(baseUrl))
+            }
         }
     }
+
+    private fun parkedChanges(baseUrl: String) = root / "$PARKED-changes-${safe(baseUrl)}"
+    private fun parkedNotes(baseUrl: String) = root / "$PARKED-notes-${safe(baseUrl)}"
 
     private fun wipe() {
         locked {
@@ -570,6 +595,7 @@ class OfflineStore(
         private const val TOUCH_WRITE_MS = 60_000L
         const val PAGES = 12
         /** Files that don't depend on the index: changes still to send and what sending them needs. */
+        private const val PARKED = "parked"
         private val KEPT_WITHOUT_INDEX = setOf("changes", "sync-notes", "changes-owner", "changes.unreadable", "offered-link", "tags")
     }
 }

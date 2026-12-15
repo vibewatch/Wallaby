@@ -72,7 +72,7 @@ final class AppModel {
 
     func connect(_ connection: Connection) {
         // Another instance (a connect link): what this phone keeps, and changes not yet sent, belong
-        // to the one before. They are kept for it, so the new one never receives them.
+        // to the one before. They are parked for it (sent if the phone connects to it again), so the new one never receives them.
         if let previous = graph, previous.connection.baseUrl != connection.baseUrl {
             let library = previous.library
             close()

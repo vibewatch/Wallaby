@@ -251,6 +251,17 @@ class LibraryTest {
         again.clearKeepingChanges()
         val other = Library(WallabyApi(Connection("https://other.example", "t")) { _, _, _, _ -> HttpResponse(500, "") }, kept)
         assertEquals(0, other.unsentChanges())
+        // ...and wait, parked, for the phone to connect to that one again.
+        other.clearKeepingChanges()
+        server.online = true
+        val back = Library(server.api, kept)
+        assertEquals(1, back.unsentChanges())
+        assertTrue(back.sync())
+        assertTrue("new2" in server.articles)
+        // A full disconnect drops what was parked.
+        back.clearKeepingChanges()
+        kept.clear()
+        assertEquals(0, Library(server.api, kept).unsentChanges())
     }
 
     @Test fun readsAndListensToKeptArticlesWithoutAConnection() = runTest {
@@ -591,6 +602,29 @@ class LibraryTest {
         assertEquals(listOf("https://example.com/busy"), library.waitingLinks())
         library.dismissRefusedLinks()
         assertTrue(library.refusedLinks().isEmpty())
+    }
+
+    @Test fun aHighlightChangedWhileItIsBeingSentEndsUpAsTheReaderLeftIt() = runTest {
+        val server = Server()
+        val library = Library(server.api, store())
+        val texts = library.paragraphs("e3")
+        server.online = false
+        val edited = library.highlight("e3", selection(texts, 0, "First paragraph"))
+        val deleted = library.highlight("e3", selection(texts, 1, "Second"))
+        server.online = true
+        // While each is being sent, the reader adds a note to the first and deletes the second.
+        server.beforeAnswer = { method, path ->
+            if (method == "POST" && path == "entries/e3/annotations") {
+                if (server.notes.isEmpty()) library.store.addChange(Change.EditAnnotation(edited.id, "e3", "tides"))
+                else library.store.addChange(Change.DeleteAnnotation(deleted.id, "e3"))
+            }
+        }
+        assertTrue(library.sync())
+        server.beforeAnswer = null
+        assertTrue(library.sync())
+        assertTrue(library.store.changes().isEmpty(), library.store.changes().toString())
+        // One highlight, with its note; the deleted one is gone from the server too.
+        assertEquals(listOf("First paragraph" to "tides"), server.notes.map { it.quote to it.text })
     }
 
     @Test fun keepsChangesThatSomethingInFrontOfTheInstanceAnswered() = runTest {
