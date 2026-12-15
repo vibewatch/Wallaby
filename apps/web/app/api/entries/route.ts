@@ -12,6 +12,7 @@ import { pageNumber, positiveInteger } from "@/lib/pagination";
 import { PdfUploadError, pdfUploadLimits, savePdfUpload } from "@/lib/pdf-upload";
 import { highlightedContent } from "@/lib/highlighted-content";
 import { findEntryPage, resolveEntryQuery } from "@/lib/search";
+import { readBodyWithLimit } from "@/lib/request-body";
 import { recordUsageEvent } from "@/lib/usage";
 
 /**
@@ -143,11 +144,17 @@ function isMultipart(request: Request): boolean {
 /** `file` is the PDF; `tags` is optional and comma-separated. */
 async function uploadPdf(request: Request, userId: string): Promise<Response> {
   const { maxBytes } = pdfUploadLimits();
-  // The form is read into memory, so an oversized upload is refused before that when its size is declared.
-  if (Number(request.headers.get("content-length") ?? 0) > maxBytes + 64 * 1024) return apiError(413, "pdf_too_large", `This PDF is larger than the ${Math.floor(maxBytes / 1024 / 1024)} MB limit`);
+  // The form is read into memory, so an oversized upload is refused before that when its size is
+  // declared, and otherwise as soon as more than the limit (plus room for the form's own fields) arrives.
+  const limit = maxBytes + 64 * 1024;
+  const tooLarge = () => apiError(413, "pdf_too_large", `This PDF is larger than the ${Math.floor(maxBytes / 1024 / 1024)} MB limit`);
+  if (Number(request.headers.get("content-length") ?? 0) > limit) return tooLarge();
   let form: FormData;
-  try { form = await request.formData(); }
-  catch { return apiError(400, "invalid_request", "The upload could not be read as multipart/form-data"); }
+  try {
+    const body = await readBodyWithLimit(request.body, limit);
+    if (!body) return tooLarge();
+    form = await new Response(body, { headers: { "content-type": request.headers.get("content-type") ?? "" } }).formData();
+  } catch { return apiError(400, "invalid_request", "The upload could not be read as multipart/form-data"); }
   const file = form.get("file");
   if (!(file instanceof File)) return apiError(400, "invalid_request", "Attach the PDF as the form field \"file\"");
   const tags = form.get("tags");
