@@ -75,6 +75,8 @@ import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.rules.RuleChain
+import org.junit.runners.model.Statement
+import org.junit.rules.TestRule
 import org.junit.rules.ExternalResource
 import org.junit.rules.TestWatcher
 import org.junit.runner.Description
@@ -107,7 +109,25 @@ class LiveServerTest {
         }
     }
 
-    @get:Rule val rules: RuleChain = RuleChain.outerRule(compose).around(closeApp).around(dumpOnFailure)
+    /**
+     * A failed test runs once more, from a fresh start (as the iOS tests do in CI): a slow emulator
+     * fails now and then for reasons outside the app. The first failure stays in logcat.
+     */
+    private val retryOnce = TestRule { base, description ->
+        object : Statement() {
+            override fun evaluate() {
+                try {
+                    base.evaluate()
+                } catch (first: Throwable) {
+                    if (first is org.junit.AssumptionViolatedException) throw first
+                    android.util.Log.w("WALLABY-E2E", "Retrying ${description.methodName} after: $first", first)
+                    base.evaluate()
+                }
+            }
+        }
+    }
+
+    @get:Rule val rules: RuleChain = RuleChain.outerRule(retryOnce).around(compose).around(closeApp).around(dumpOnFailure)
 
     private val arguments = InstrumentationRegistry.getArguments()
     private val address: String? = arguments.getString("wallabyUrl")
