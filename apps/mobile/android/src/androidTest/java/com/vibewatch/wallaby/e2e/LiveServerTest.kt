@@ -5,6 +5,7 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.os.Build
 import androidx.work.testing.TestListenableWorkerBuilder
+import androidx.work.WorkManager
 import com.vibewatch.wallaby.work.BackgroundWork
 import com.vibewatch.wallaby.work.BriefingWorker
 import java.time.LocalDate
@@ -70,11 +71,11 @@ import androidx.media3.session.SessionToken
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.After
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.rules.RuleChain
+import org.junit.rules.ExternalResource
 import org.junit.rules.TestWatcher
 import org.junit.runner.Description
 import org.junit.Test
@@ -99,7 +100,14 @@ class LiveServerTest {
         }
     }
 
-    @get:Rule val rules: RuleChain = RuleChain.outerRule(compose).around(dumpOnFailure)
+    /** Closes the app after the dump above, so a failure's screen is still there to print. */
+    private val closeApp = object : ExternalResource() {
+        override fun after() {
+            scenario?.close()
+        }
+    }
+
+    @get:Rule val rules: RuleChain = RuleChain.outerRule(compose).around(closeApp).around(dumpOnFailure)
 
     private val arguments = InstrumentationRegistry.getArguments()
     private val address: String? = arguments.getString("wallabyUrl")
@@ -114,10 +122,6 @@ class LiveServerTest {
         scenario = ActivityScenario.launch(MainActivity::class.java)
         waitFor(hasTestTag("address"))
         compose.onNodeWithTag("address").performTextInput(address!!)
-    }
-
-    @After fun close() {
-        scenario?.close()
     }
 
     /** Signing in with the username and password, a wrong one first; then the introduction, page by page. */
@@ -375,6 +379,8 @@ class LiveServerTest {
             runBlocking { TestListenableWorkerBuilder<BriefingWorker>(context).build().doWork() }
             return manager.activeNotifications.firstOrNull { it.notification.channelId == BackgroundWork.CHANNEL }?.notification
         }
+        // The app's own hourly check may run at any moment; stop it, so only the test's runs count.
+        WorkManager.getInstance(context).cancelAllWork().result.get(10, TimeUnit.SECONDS)
         try {
             seen.edit().clear().commit()
             BackgroundWork.setNotifyBriefing(context, false)

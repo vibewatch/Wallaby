@@ -85,6 +85,12 @@ struct ArticleWebView: UIViewRepresentable {
             if gesture.state == .began { parent.onManualScroll() }
         }
 
+        /// The system can end the web content process (to free memory); show the article again where
+        /// the reader was, instead of a blank page.
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            load(html, in: webView, at: progress)
+        }
+
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
             if action.navigationType == .linkActivated, let url = action.request.url {
                 if url.scheme == "http" || url.scheme == "https" { await UIApplication.shared.open(url) }

@@ -8,6 +8,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.RenderProcessGoneDetail
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -596,8 +597,13 @@ private fun ArticleView(
         val web = view ?: return@LaunchedEffect
         if (follow == null) web.clearMatches() else web.findAllAsync(follow)
     }
+    // The system can stop the WebView's renderer (to free memory, or after an update); the article is
+    // then shown again in a new WebView instead of a blank page or the app closing.
+    var renderers by remember { mutableIntStateOf(0) }
+    key(renderers) {
     AndroidView(
         modifier = Modifier.fillMaxSize().testTag("article"),
+        onRelease = { it.destroy() },
         factory = { viewContext ->
             WebView(viewContext).apply {
                 settings.javaScriptEnabled = false
@@ -618,6 +624,12 @@ private fun ArticleView(
                     override fun onPageFinished(view: WebView, url: String?) {
                         if (initialProgress > 0.0 && initialProgress < 0.98) view.postDelayed({ view.scrollTo(0, (scrollableHeight(view) * initialProgress).toInt()) }, 250)
                     }
+
+                    override fun onRenderProcessGone(gone: WebView, detail: RenderProcessGoneDetail): Boolean {
+                        if (view === gone) view = null
+                        renderers += 1
+                        return true
+                    }
                 }
                 setOnScrollChangeListener { view, _, scrollY, _, _ ->
                     val height = scrollableHeight(view as WebView)
@@ -635,6 +647,7 @@ private fun ArticleView(
             }
         },
     )
+    }
 }
 
 private fun scrollableHeight(view: WebView): Int = (view.contentHeight * view.resources.displayMetrics.density - view.height).toInt()
