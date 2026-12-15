@@ -95,3 +95,15 @@ describe("request ids", () => {
     expect(parseRequestId(made)).toBe(made);
   });
 });
+
+describe("trace ids in log lines", () => {
+  it("names the caller's trace from its traceparent when no span is recorded here", async () => {
+    const { requestContextFor, runWithRequestContext, traceIdFrom } = await import("@/lib/request-context");
+    expect(traceIdFrom("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")).toBe("4bf92f3577b34da6a3ce929d0e0e4736");
+    expect(traceIdFrom("00-00000000000000000000000000000000-00f067aa0ba902b7-01")).toBeNull();
+    expect(traceIdFrom("garbage")).toBeNull();
+    const request = new Request("https://wallaby.test/api/entries", { headers: { traceparent: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01", "x-request-id": "phone-request-1" } });
+    const line = runWithRequestContext(requestContextFor(request), () => formatLogLine("info", "test.event", { traceId: "spoofed" }));
+    expect(JSON.parse(line!)).toMatchObject({ requestId: "phone-request-1", traceId: "4bf92f3577b34da6a3ce929d0e0e4736" });
+  });
+});

@@ -1,9 +1,12 @@
-import { currentRequestId } from "./request-context";
+import { trace } from "@opentelemetry/api";
+
+import { currentRequestId, currentTraceId } from "./request-context";
 
 /**
  * Wallaby's server log: one JSON object per line on stdout/stderr, for the container's log
  * driver. Every line has `level`, `event`, `service`, `version`, and `timestamp`; an API request's
- * lines add its `requestId`. Fields carry internal ids and counts only, never titles, URLs,
+ * lines add its `requestId`, and lines inside a trace add `traceId` and `spanId` (lib/tracing.ts),
+ * or the caller's `traceId` from its `traceparent` when traces aren't recorded here. Fields carry internal ids and counts only, never titles, URLs,
  * article text, tokens, or email addresses. A failure adds `error`: its name, a code when it has
  * one, a sanitized message, and the first stack frames.
  *
@@ -17,7 +20,7 @@ export type LogFields = Record<string, unknown>;
 const service = "wallaby";
 const maximumMessageLength = 300;
 const maximumStackFrames = 5;
-const reserved = new Set(["level", "event", "service", "version", "timestamp", "requestId", "error"]);
+const reserved = new Set(["level", "event", "service", "version", "timestamp", "requestId", "traceId", "spanId", "error"]);
 
 function configuredLevel(): LogLevel {
   const value = process.env.LOG_LEVEL?.trim().toLowerCase();
@@ -65,10 +68,18 @@ export function describeError(error: unknown): LoggedError {
 export function formatLogLine(level: LogLevel, event: string, fields: LogFields = {}, error?: unknown, { always = false }: { always?: boolean } = {}): string | null {
   if (!always && !logLevelEnabled(level)) return null;
   const requestId = currentRequestId();
-  const line: Record<string, unknown> = { level, event, service, version: serviceVersion(), timestamp: new Date().toISOString(), ...(requestId ? { requestId } : {}) };
+  const line: Record<string, unknown> = { level, event, service, version: serviceVersion(), timestamp: new Date().toISOString(), ...(requestId ? { requestId } : {}), ...traceFields() };
   for (const [key, value] of Object.entries(fields)) if (value !== undefined && !reserved.has(key)) line[key] = value;
   if (error !== undefined) line.error = describeError(error);
   return JSON.stringify(line);
+}
+
+/** The span being recorded, or the caller's trace when none is. */
+function traceFields(): { traceId?: string; spanId?: string } {
+  const span = trace.getActiveSpan()?.spanContext();
+  if (span && trace.isSpanContextValid(span)) return { traceId: span.traceId, spanId: span.spanId };
+  const traceId = currentTraceId();
+  return traceId ? { traceId } : {};
 }
 
 const writers: Record<LogLevel, (line: string) => void> = {

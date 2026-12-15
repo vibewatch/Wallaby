@@ -29,7 +29,7 @@ describe("apiRoute", () => {
     const response = await route(new Request("http://localhost/api/entries/cmabc123", { method: "PATCH", headers: { "X-Request-Id": "ios-request-0002" } }), { params: Promise.resolve({ id: "cmabc123" }) });
     expect(response.status).toBe(500);
     expect((await response.json()).error).toMatchObject({ code: "internal_error", requestId: "ios-request-0002" });
-    expect(JSON.parse(write.mock.calls[0][0] as string)).toMatchObject({ event: "request.failed", requestId: "ios-request-0002", method: "PATCH", route: "/api/entries/:id", error: { message: "database is locked" } });
+    expect(JSON.parse(write.mock.calls[0][0] as string)).toMatchObject({ event: "request.failed", requestId: "ios-request-0002", method: "PATCH", route: "/api/entries/[id]", error: { message: "database is locked" } });
   });
 
   it("sets the header on responses whose headers are immutable", async () => {

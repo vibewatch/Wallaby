@@ -4,7 +4,9 @@ export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
   // Node-only work lives in modules imported here, so the Edge build never sees Node APIs.
   // A new instance prints its one-time setup code; see lib/setup.ts.
-  const [{ announceSetupCode }, { announceServerStart }] = await Promise.all([import("./lib/setup"), import("./lib/server-start")]);
+  const [{ announceSetupCode }, { announceServerStart }, { startTracing }] = await Promise.all([import("./lib/setup"), import("./lib/server-start"), import("./lib/tracing")]);
+  // Before anything else runs, so Next.js's request spans are recorded (when an OTLP endpoint is set).
+  startTracing("wallaby-web");
   await announceSetupCode();
   announceServerStart();
 }

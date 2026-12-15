@@ -2,7 +2,11 @@ import { unstable_rethrow } from "next/navigation";
 import type { z } from "zod";
 
 import { log } from "@/lib/log";
-import { currentRequestId, requestIdFor, requestIdHeader, runWithRequestContext } from "@/lib/request-context";
+import { httpDuration, httpRequests, routePattern } from "@/lib/metrics";
+import { currentRequestId, requestContextFor, requestIdHeader, runWithRequestContext } from "@/lib/request-context";
+
+/** An API request slower than this is logged as a warning. */
+const slowRequestSeconds = 2.5;
 
 /**
  * Every API failure has the same shape: `{ "error": { "code", "message", "details"?, "requestId"? } }`.
@@ -32,18 +36,25 @@ function withRequestIdHeader(response: Response, requestId: string): Response {
  */
 export function apiRoute<Request_ extends Request, Rest extends unknown[]>(handler: (request: Request_, ...rest: Rest) => Response | Promise<Response>): (request: Request_, ...rest: Rest) => Promise<Response> {
   return (request, ...rest) => {
-    const requestId = requestIdFor(request);
-    return runWithRequestContext({ requestId }, async () => {
+    const context = requestContextFor(request);
+    return runWithRequestContext(context, async () => {
+      const started = performance.now();
+      const route = routePattern(new URL(request.url).pathname);
       let response: Response;
       try {
         response = await handler(request, ...rest);
       } catch (error) {
         // Next.js's own control flow (notFound, redirect, dynamic rendering bailouts) is not a failure.
         unstable_rethrow(error);
-        log("error", "request.failed", { method: request.method, route: new URL(request.url).pathname.replace(/\/[^/]*\d[^/]*/g, "/:id") }, error);
+        log("error", "request.failed", { method: request.method, route }, error);
         response = apiError(500, "internal_error", "Something went wrong on the server. Try again.");
       }
-      return withRequestIdHeader(response, requestId);
+      // Until the handler returns: a streamed body may take longer to finish.
+      const seconds = (performance.now() - started) / 1000;
+      httpRequests.inc({ method: request.method, route, status: String(response.status) });
+      httpDuration.observe({ method: request.method, route }, seconds);
+      log(seconds >= slowRequestSeconds ? "warn" : "debug", seconds >= slowRequestSeconds ? "request.slow" : "request.completed", { method: request.method, route, status: response.status, durationMs: Math.round(seconds * 1000) });
+      return withRequestIdHeader(response, context.requestId);
     });
   };
 }

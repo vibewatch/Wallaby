@@ -122,6 +122,41 @@ The web server and the worker write one JSON object per line (errors and warning
 - Lines written while serving an API request carry its `requestId`. A client may send `X-Request-Id` (8 to 64 letters, digits, or hyphens) with each request; otherwise the server makes one. Either way the response echoes it in `X-Request-Id`, and API error bodies include it as `error.requestId`, so a reader's report of a failure can be matched with the server's lines. Clients should send a new one with each request.
 - The worker logs `maintenance.storage` hourly, after pruning, with the bytes and files in each top-level folder of the storage volume (`media`, `speech-models`, and `.` for the database files at the top).
 
+- Lines inside a trace carry `traceId` and `spanId` (see Tracing below). When traces aren't recorded but the caller sent a W3C `traceparent` header (a tracing proxy or load balancer), API lines carry the caller's `traceId`, so they can still be found from its trace.
+- API requests are logged as `request.completed` at `debug` with `method`, `route` (the pattern, such as `/api/entries/[id]`), `status`, and `durationMs`; a request that takes 2.5 seconds or more is logged as `request.slow` at `warn`.
+
+### Metrics
+
+Set `WALLABY_METRICS_TOKEN` to a long random string to serve Prometheus metrics at `GET /api/metrics`, read with `Authorization: Bearer <token>`. Without the token the endpoint answers 404. The worker serves the same format on `http://<worker>:<WALLABY_WORKER_METRICS_PORT>/metrics` when that port is set, with the same token; don't publish that port outside the host's private network.
+
+| Metric | Type | Labels | Meaning |
+|---|---|---|---|
+| `wallaby_http_requests_total` | counter | `method`, `route`, `status` | API requests answered |
+| `wallaby_http_request_duration_seconds` | histogram | `method`, `route` | Time to answer API requests |
+| `wallaby_jobs_total` | counter | `kind`, `outcome` | Background jobs finished (worker) |
+| `wallaby_job_duration_seconds` | histogram | `kind` | Time background jobs took (worker) |
+| `wallaby_ai_calls_total` | counter | `feature`, `outcome` | Calls to the AI provider |
+| `wallaby_ai_tokens_total` | counter | `feature`, `direction` | Tokens the AI provider reported |
+| `wallaby_page_fetches_total` | counter | `outcome` | Article pages fetched to save or refetch |
+| `wallaby_auth_failures_total` | counter | `kind` | Rejected sign-ins, codes and API tokens |
+| `wallaby_queue_items` | gauge | `queue`, `status` | Imports and Studio items waiting or running |
+| `wallaby_queue_oldest_seconds` | gauge | `queue` | Age of the oldest waiting item; growing means the worker is stuck |
+| `wallaby_queue_failed_last_hour` | gauge | `queue` | Items that failed in the last hour |
+| `wallaby_worker_heartbeat_age_seconds` | gauge | `host` | Seconds since each worker's heartbeat (written every 30 s) |
+| `wallaby_ai_calls_in_flight` | gauge | | AI calls holding credits |
+| `wallaby_feeds_failing` | gauge | | Feed subscriptions whose last check failed |
+| `wallaby_process` | gauge | `role`, `measure` | Resident memory, heap used, uptime, event loop delay (p99) of the web or worker process |
+| `wallaby_build_info` | gauge | `role`, `version` | 1, labelled with the running version |
+| `wallaby_metrics_collector_failed` | gauge | `collector` | 1 when a scrape couldn't read the database gauges |
+
+Counters start again from zero when a process restarts. Suggested alerts: `wallaby_worker_heartbeat_age_seconds > 120`, `wallaby_queue_oldest_seconds{queue="imports"} > 1800`, a rising share of `status=~"5.."` in `wallaby_http_requests_total`, `wallaby_metrics_collector_failed == 1`, and the p95 of `wallaby_http_request_duration_seconds` above a second or two.
+
+Product usage (what readers listen to and which features they use) is a separate thing, kept in the database for administrators: see [Product metrics](metrics.md).
+
+### Tracing
+
+Set `OTEL_EXPORTER_OTLP_ENDPOINT` (for example `http://otel-collector:4318`) to send traces over OTLP/HTTP to an OpenTelemetry collector; the standard `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_SERVICE_NAME` and `OTEL_TRACES_SAMPLER_ARG` (the share of new traces kept, 0 to 1, default 1) apply. Without an endpoint nothing is recorded. The web app records a span for each request, continuing the caller's `traceparent`, with Next.js's own spans inside it; the worker (`wallaby-worker`) records one per job. Spans carry ids and counts only, like the log.
+
 ## Worker and external boundaries
 
 Run the import worker continuously. The default Compose profile starts it only after the web container is healthy. Every 30 seconds the worker writes its heartbeat to the database (shown on the **Administration** page) and then touches `worker-heartbeat` in the storage folder; both Compose files mark the worker unhealthy when that file is more than two minutes old, so a worker that hangs or loses its database shows up in `docker compose ps`. The **Background work** card on the Administration page shows queued, running, and failed counts for imports, Studio items, feeds, newsletters, and briefings, the oldest queued item's age, the last heartbeat, and the latest failures with their stored errors. Jobs and their initial items are published atomically, active claims renew every 30 seconds, and abandoned claims are recovered after five minutes. Unique claim tokens prevent stale workers from publishing results after recovery, and retries are bounded. For the SQLite profile, keep one worker process; its internal concurrency already processes three items at once.
