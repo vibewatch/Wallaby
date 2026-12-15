@@ -3,6 +3,7 @@ import { JSDOM, VirtualConsole } from "jsdom";
 import sanitizeHtml from "sanitize-html";
 
 import { createDom } from "./dom";
+import { escapeHtml } from "./html";
 import type { ExtractedContent } from "./types";
 import { SiteConfig } from "./types";
 import { absoluteUrl } from "./url";
@@ -739,8 +740,4 @@ function uniqueStrings(values: string[]): string[] {
 function excerpt(value: string, length = 250): string {
   const text = cleanText(value);
   return text.length <= length ? text : `${text.slice(0, length).replace(/\s+\S*$/, "")} …`;
-}
-
-function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" })[character]!);
 }

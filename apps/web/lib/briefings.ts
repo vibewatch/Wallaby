@@ -195,7 +195,7 @@ export async function runBriefingScheduler({ once = false, signal }: { once?: bo
   return started;
 }
 
-export function serializeBriefing(briefing: Briefing) {
+function serializeBriefing(briefing: Briefing) {
   return {
     id: briefing.id,
     date: briefing.date,

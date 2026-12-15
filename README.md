@@ -66,8 +66,10 @@ The full index is [docs/README.md](docs/README.md).
 
 ## Licenses
 
-The interface uses Mona Sans, Noto Sans SC, and JetBrains Mono, self-hosted
-through Fontsource under the SIL Open Font License; their license texts ship in
+The interface uses Mona Sans, Noto Sans SC, and JetBrains Mono; the reader
+offers OpenDyslexic and Atkinson Hyperlegible; and PDF exports embed Unifont.
+All are self-hosted through Fontsource under the SIL Open Font License; their
+license texts ship in
 [apps/web/public/font-licenses.txt](apps/web/public/font-licenses.txt). The site
 rules are CC0, and the voice models are Apache-2.0
 ([Listening → Licenses](docs/architecture/listening.md#licenses)).

@@ -2,6 +2,7 @@ import { JSDOM } from "jsdom";
 
 import { db } from "@/lib/db";
 import { blockText, readableBlocks } from "@/lib/ai/blocks";
+import { escapeHtml } from "@/lib/text";
 
 /** A numbered source: a whole article, or (when asking the library) one `paragraph` of it. */
 export type Source = { n: number; entryId: string; title: string; url: string; domain: string | null; paragraphs: string[]; paragraph?: number; page?: number | null };
@@ -91,17 +92,13 @@ export async function loadSources(userId: string, target: { entryId?: string | n
   throw new SourceNotFoundError("entry");
 }
 
-function escapeAttribute(value: string): string {
-  return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
-}
-
 /**
  * Sources as delimited blocks. Article text is data: a closing tag inside it is neutralised so a
  * page cannot end its own block and speak as the reader.
  */
 export function formatSources(sources: Source[]): string {
   return sources.map((source) => [
-    `<source id="${source.n}" title="${escapeAttribute(source.title)}" url="${escapeAttribute(source.url)}">`,
+    `<source id="${source.n}" title="${escapeHtml(source.title)}" url="${escapeHtml(source.url)}">`,
     source.paragraphs.join("\n\n").replace(/<\/?source\b/gi, (tag) => tag.replace("<", "‹")),
     "</source>",
   ].join("\n")).join("\n\n");

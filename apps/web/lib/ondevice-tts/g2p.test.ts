@@ -4,7 +4,8 @@
  */
 import assert from "node:assert/strict";
 import { afterEach, describe, test } from "vitest";
-import { fetchCachedBytes, ONDEVICE_TTS_CACHE_NAME, phonemizeParadeeEnglish, toMisaki } from "@/lib/ondevice-tts/paradee-g2p";
+import { fetchCachedBytes, ONDEVICE_TTS_CACHE_NAME } from "@/lib/ondevice-tts/paradee-g2p";
+import { phonemizeParadeeEnglish, toMisaki } from "@/lib/ondevice-tts/paradee-phonemes";
 import type { ModelLoadProgress } from "@/lib/ondevice-tts/types";
 
 const globals = globalThis as unknown as { caches?: unknown; fetch: typeof fetch };

@@ -12,8 +12,10 @@ in [Architecture → Mobile apps](../../docs/architecture/mobile.md).
   queue, the speech engines, and Studio. Android uses its JVM build; iOS links
   it as the static framework `WallabyCore`.
 - `android/`: the Android app, with Jetpack Compose and Media3.
-- `ios/`: the iOS app and its share extension, in SwiftUI, generated with
-  XcodeGen from `ios/project.yml`.
+- `ios/`: the iOS app, its share extension (`WallabyShare`), and the Continue
+  listening widget (`WallabyWidget`, which reads what the app writes into the
+  App Group and links neither the shared core nor ONNX Runtime), in SwiftUI,
+  generated with XcodeGen from `ios/project.yml`.
 
 ## Build iOS
 
@@ -36,12 +38,19 @@ used.
 Xcode's first build phase runs Gradle to build `WallabyCore` and fetch the voice
 model, and a later phase copies the model into the app. Tests run with
 `xcodebuild test -scheme Wallaby -destination 'platform=iOS Simulator,name=iPhone 17'`:
-unit tests speak with the bundled voice and check the core from Swift, and a UI
-test checks a fresh install opens on the connect screen. CI runs both on every
-push, in the `ios` job.
+unit tests (`WallabyTests`) speak with the bundled voice and check the core from
+Swift, and the UI tests (`WallabyUITests`) check a fresh install opens on the
+connect screen (`LaunchTests`) and, given a seeded server through
+`TEST_RUNNER_WALLABY_E2E_URL`, `_TOKEN`, `_USERNAME`, and `_PASSWORD`, sign in,
+read, listen, queue, change settings, select several articles, and answer
+today's review (`LiveServerTests`, skipped without a server). `DocsScreenshots`
+takes the documentation's screenshots and is skipped unless
+`TEST_RUNNER_WALLABY_DOCS_*` is set. CI runs all of them on every push, in the
+`ios` job, against a seeded server.
 
 To run on a phone, set your team in the project's signing settings. The app and
-its extension share the Keychain group `com.vibewatch.wallaby.shared`.
+its share extension share the Keychain group `com.vibewatch.wallaby.shared`,
+and all three targets share the App Group `group.com.vibewatch.wallaby`.
 
 ## Build Android
 

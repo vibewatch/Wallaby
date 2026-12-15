@@ -2,6 +2,7 @@ import { ConfigBuilder, mergeSiteConfig } from "./site-config";
 import { createDom } from "./dom";
 import { ContentExtractor, type ContentExtractorOptions } from "./content-extractor";
 import { HttpFetcher } from "./fetcher";
+import { escapeHtml } from "./html";
 import { evaluateLoginExpression } from "./login-expression";
 import { extractPdf } from "./pdf";
 import type { Content, ContentTypeAction, ExtractedContent, ExtractionPreferences, FetchRequestOptions, FetchResult, ExtractorLogger, ExtractorOptions, HeadersRecord, SiteCredential } from "./types";
@@ -146,8 +147,8 @@ export class Extractor {
     }
     if (mimeAction && fetched.mimeType?.startsWith("image/")) {
       this.logger.info("extractor.fetch.mime", { host: effectiveUrl.hostname, mimeType: fetched.mimeType, status: fetched.status });
-      const escaped = escapeAttribute(effectiveUrl.toString());
-      const name = escapeAttribute(mimeAction.name);
+      const escaped = escapeHtml(effectiveUrl.toString());
+      const name = escapeHtml(mimeAction.name);
       return this.mimeContent(fetched, mimeAction.name, `<a href="${escaped}"><img src="${escaped}" alt="${name}" referrerpolicy="no-referrer"></a>`);
     }
     if (mimeAction && fetched.mimeType === "text/plain") {
@@ -155,7 +156,7 @@ export class Extractor {
       return this.mimeContent(fetched, mimeAction.name, `<pre>${escapeHtml(fetched.body)}</pre>`);
     }
     if (mimeAction && fetched.mimeType === "application/pdf") {
-      const escaped = escapeAttribute(effectiveUrl.toString());
+      const escaped = escapeHtml(effectiveUrl.toString());
       if (fetched.bytes) {
         try {
           const pdf = await extractPdf(fetched.bytes);
@@ -184,12 +185,12 @@ export class Extractor {
     }
     if (mimeAction) {
       this.logger.info("extractor.fetch.mime", { host: effectiveUrl.hostname, mimeType: fetched.mimeType, status: fetched.status });
-      const escaped = escapeAttribute(effectiveUrl.toString());
+      const escaped = escapeHtml(effectiveUrl.toString());
       return this.mimeContent(fetched, mimeAction.name, downloadLink(escaped, mimeAction.name));
     }
     if (fetched.mimeType && !fetched.mimeType.includes("html") && !fetched.mimeType.includes("xml")) {
       this.logger.info("extractor.fetch.mime", { host: effectiveUrl.hostname, mimeType: fetched.mimeType, status: fetched.status });
-      const escaped = escapeAttribute(effectiveUrl.toString());
+      const escaped = escapeHtml(effectiveUrl.toString());
       return this.mimeContent(fetched, "Download", `<a href="${escaped}">Download file</a>`);
     }
 
@@ -498,14 +499,6 @@ function contentLanguageHeader(headers: Record<string, string>): string | null {
     if (name.toLowerCase() === "content-language" && value.trim()) return value.trim();
   }
   return null;
-}
-
-function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" })[character]!);
-}
-
-function escapeAttribute(value: string): string {
-  return escapeHtml(value);
 }
 
 /** An image on the page's own site, as the archive captured it alongside the page; any other URL unchanged. */

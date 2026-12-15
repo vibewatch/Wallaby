@@ -4,6 +4,8 @@
  * its moment in the video. Only the public watch page and its caption URL are requested.
  */
 
+import { escapeHtml } from "./html";
+
 const videoIdPattern = /^[A-Za-z0-9_-]{11}$/;
 const youtubeHosts = new Set(["youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"]);
 
@@ -49,7 +51,7 @@ export interface VideoDetails {
 }
 
 /** The JSON object assigned to `name` in a script of the page, read with its strings and nesting. */
-export function assignedJson(html: string, name: string): unknown {
+function assignedJson(html: string, name: string): unknown {
   const pattern = new RegExp(`(?:var\\s+|window\\[["']|\\b)${name}(?:["']\\])?\\s*=\\s*\\{`, "g");
   for (const match of html.matchAll(pattern)) {
     const start = match.index + match[0].length - 1;
@@ -271,14 +273,12 @@ export function transcriptParagraphs(cues: Cue[]): TranscriptParagraph[] {
   return paragraphs;
 }
 
-export function clockTime(seconds: number): string {
+function clockTime(seconds: number): string {
   const hours = Math.floor(seconds / 3600);
   const minutes = Math.floor((seconds % 3600) / 60);
   const rest = String(Math.floor(seconds % 60)).padStart(2, "0");
   return hours ? `${hours}:${String(minutes).padStart(2, "0")}:${rest}` : `${minutes}:${rest}`;
 }
-
-const escapeHtml = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /**
  * The saved page: a link to the video, then each paragraph after a link to its moment. The links

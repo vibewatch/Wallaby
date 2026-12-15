@@ -1,10 +1,11 @@
-import { createHash, randomInt, timingSafeEqual } from "node:crypto";
+import { randomInt, timingSafeEqual } from "node:crypto";
 
 import { hash } from "bcryptjs";
 
 import { checkAuthThrottle, clearIdentityThrottle, recordAuthFailure } from "@/lib/auth-throttle";
 import { type AdministratorInput } from "@/lib/administrator";
 import { db } from "@/lib/db";
+import { sha256Hex } from "@/lib/hash";
 
 type HeaderSource = { get(name: string): string | null } | undefined;
 
@@ -31,7 +32,7 @@ export async function issueSetupCode(now = new Date()): Promise<string | null> {
     return null;
   }
   const code = Array.from({ length: CODE_LENGTH }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join("");
-  const data = { setupCodeHash: digest(code), setupCodeExpiresAt: new Date(now.getTime() + SETUP_CODE_LIFETIME_MS) };
+  const data = { setupCodeHash: sha256Hex(code), setupCodeExpiresAt: new Date(now.getTime() + SETUP_CODE_LIFETIME_MS) };
   await db.instanceConfiguration.upsert({ where: { id: "default" }, create: { id: "default", ...data }, update: data });
   return formatSetupCode(code);
 }
@@ -57,7 +58,7 @@ export async function completeSetup(code: string, input: AdministratorInput, hea
   if (!await needsSetup()) return "complete";
   // A wrong code is turned away before the password is hashed, so guessing costs the server no bcrypt work.
   // The transaction below claims the code again, so this check cannot let two attempts both succeed.
-  const offered = Buffer.from(digest(normalizeSetupCode(code)));
+  const offered = Buffer.from(sha256Hex(normalizeSetupCode(code)));
   const issued = await db.instanceConfiguration.findUnique({ where: { id: "default" }, select: { setupCodeHash: true, setupCodeExpiresAt: true } });
   const expected = Buffer.from(issued?.setupCodeHash ?? "");
   if (!issued?.setupCodeExpiresAt || issued.setupCodeExpiresAt <= now || expected.length !== offered.length || !timingSafeEqual(expected, offered)) {
@@ -67,7 +68,7 @@ export async function completeSetup(code: string, input: AdministratorInput, hea
   const passwordHash = await hash(input.password, 12);
   const outcome = await db.$transaction(async (transaction): Promise<"created" | "invalid" | "taken"> => {
     const claimed = await transaction.instanceConfiguration.updateMany({
-      where: { id: "default", setupCodeHash: digest(normalizeSetupCode(code)), setupCodeExpiresAt: { gt: now } },
+      where: { id: "default", setupCodeHash: sha256Hex(normalizeSetupCode(code)), setupCodeExpiresAt: { gt: now } },
       data: { setupCodeHash: null, setupCodeExpiresAt: null },
     });
     if (claimed.count !== 1) return "invalid";
@@ -115,6 +116,3 @@ export async function announceSetupCode(log: (line: string) => void = console.in
 
 class UsernameTakenError extends Error {}
 
-function digest(value: string): string {
-  return createHash("sha256").update(value).digest("hex");
-}

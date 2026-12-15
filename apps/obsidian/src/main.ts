@@ -22,7 +22,7 @@ const syncEveryMinutes = 30;
 const requestTimeoutMs = 60_000;
 
 /** The API of the reader's instance; requests go nowhere else. */
-export function instanceClient(settings: Settings): WallabyClient {
+function instanceClient(settings: Settings): WallabyClient {
   const address = instanceBase(settings.url);
   if ("problem" in address) throw new Error(`${address.problem[0]!.toUpperCase()}${address.problem.slice(1)}.`);
   const { base } = address;

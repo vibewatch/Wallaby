@@ -135,7 +135,7 @@ from paragraph N**.
 
 Drag articles, or use their arrow buttons, to reorder the queue; play or remove
 any of them. Finished articles leave the queue, and are archived if you turn on
-**Settings → Listening → Archive articles when finished**.
+**Settings → Listening → Archive articles when I finish listening to them**.
 
 ## Tags, import, and export
 
@@ -188,7 +188,7 @@ Press <kbd>?</kbd> anywhere to see every shortcut.
 | --- | --- |
 | Anywhere | <kbd>/</kbd> search; <kbd>g</kbd> then <kbd>u</kbd>, <kbd>s</kbd>, <kbd>a</kbd>, <kbd>l</kbd>, <kbd>n</kbd>, or <kbd>t</kbd> goes to Unread, Starred, Archive, All entries, Annotated, or Untagged |
 | Library | <kbd>j</kbd> and <kbd>k</kbd> move between articles; <kbd>o</kbd> or <kbd>Enter</kbd> opens one; <kbd>s</kbd> stars; <kbd>e</kbd> archives; <kbd>v</kbd> opens the original |
-| Reader | <kbd>j</kbd> and <kbd>k</kbd> scroll; <kbd>s</kbd> stars; <kbd>e</kbd> archives; <kbd>r</kbd> fetches again; <kbd>n</kbd> and <kbd>p</kbd> step through the list you came from; <kbd>b</kbd> goes back |
+| Reader | <kbd>j</kbd> and <kbd>k</kbd> scroll; <kbd>s</kbd> stars; <kbd>e</kbd> archives; <kbd>r</kbd> fetches again; <kbd>v</kbd> opens the original; <kbd>n</kbd> and <kbd>p</kbd> step through the list you came from; <kbd>b</kbd> goes back |
 
 ## On a phone's browser
 

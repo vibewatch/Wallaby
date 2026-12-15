@@ -5,6 +5,7 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 
 import { rangeForTextOffsets, readableBlocks } from "@/lib/ai/blocks";
 import type { Anchor, RangeSelector } from "@/lib/annotation-anchors";
+import { rangeFromSelector, selectorFromRange } from "@/lib/range-selectors";
 
 type HighlightAnnotation = { id: string; quote: string; color: string; ranges: RangeSelector[]; anchors: Anchor[] };
 type PendingSelection = { quote: string; prefix: string; suffix: string; range: RangeSelector };
@@ -34,7 +35,7 @@ export function ArticleAnnotator({ entryId, html, annotations }: { entryId: stri
         return range ? [range] : [];
       });
       const selector = annotation.ranges[0];
-      const ranges = anchored.length ? anchored : [(selector ? rangeFromSelector(root, selector) : null) ?? quoteRange(root, annotation.quote)].filter((range): range is Range => range !== null);
+      const ranges = anchored.length ? anchored : [(selector ? rangeFromSelector(document, root, selector) : null) ?? quoteRange(root, annotation.quote)].filter((range): range is Range => range !== null);
       return ranges.map((range, index) => ({ annotation, range, first: index === 0 }));
     });
     highlights.sort((left, right) => right.range.compareBoundaryPoints(Range.START_TO_START, left.range));
@@ -139,56 +140,6 @@ function pendingSelection(root: Node): PendingSelection | null {
     suffix: after.toString().replace(/\s+/g, " ").slice(0, contextLength),
     range: selectorFromRange(root, range),
   };
-}
-
-function selectorFromRange(root: Node, range: Range): RangeSelector {
-  return {
-    start: pathForNode(root, range.startContainer),
-    startOffset: range.startOffset,
-    end: pathForNode(root, range.endContainer),
-    endOffset: range.endOffset,
-  };
-}
-
-function pathForNode(root: Node, node: Node): string {
-  const indexes: number[] = [];
-  let current: Node | null = node;
-  while (current && current !== root) {
-    const parent: Node | null = current.parentNode;
-    if (!parent) break;
-    indexes.push(Array.prototype.indexOf.call(parent.childNodes, current) as number);
-    current = parent;
-  }
-  return indexes.reverse().join("/");
-}
-
-function rangeFromSelector(root: Node, selector: RangeSelector): Range | null {
-  const start = nodeAtPath(root, selector.start);
-  const end = nodeAtPath(root, selector.end);
-  if (!start || !end || selector.startOffset > nodeLength(start) || selector.endOffset > nodeLength(end)) return null;
-  try {
-    const range = document.createRange();
-    range.setStart(start, selector.startOffset);
-    range.setEnd(end, selector.endOffset);
-    return range.collapsed ? null : range;
-  } catch {
-    return null;
-  }
-}
-
-function nodeAtPath(root: Node, path: string): Node | null {
-  let node: Node = root;
-  if (!path) return node;
-  for (const part of path.split("/")) {
-    const index = Number(part);
-    if (!Number.isInteger(index) || index < 0 || !node.childNodes[index]) return null;
-    node = node.childNodes[index];
-  }
-  return node;
-}
-
-function nodeLength(node: Node): number {
-  return node.nodeType === Node.TEXT_NODE ? node.textContent?.length ?? 0 : node.childNodes.length;
 }
 
 function quoteRange(root: Node, quote: string): Range | null {

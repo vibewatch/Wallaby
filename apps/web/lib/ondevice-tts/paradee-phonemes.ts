@@ -71,7 +71,7 @@ export function toMisaki(ps: string, british = false): string {
   return out.split("ɾ").join("T").split("ʔ").join("t");
 }
 
-export function normalizeParadeeEnglishText(text: string): string {
+function normalizeParadeeEnglishText(text: string): string {
   return normalizeText(text).replace(/«/g, "(").replace(/»/g, ")");
 }
 

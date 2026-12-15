@@ -17,18 +17,18 @@ Tokens are shown once and stored only as hashes. Revoke them in Settings; an ema
 Signs in with a username (or email) and password for a new personal token, the way the phone apps connect. It takes no `Authorization` header. The token is named after `deviceName` and listed under **Settings → API access**.
 
 ```json
-{ "username": "reader", "password": "…", "deviceName": "Pixel 9 (Android app)" }
+{ "username": "reader", "password": "…", "deviceName": "Google Pixel 9 (Android app)" }
 ```
 
 - `201 { "token": "wby_…" }`: signed in. The token is shown only in this response.
 - `202 { "challenge": "…", "method": "TOTP" | "EMAIL", "destination": "r•••@example.com" }`: the account has two-step verification. Send `{ "challenge", "code", "deviceName" }` to the same endpoint with the code from the authenticator app, a recovery code, or the emailed code (`destination` is set for email). A challenge works once and expires like the web's.
-- `401 invalid_credentials` for a wrong username or password, `401 invalid_code` for a wrong or expired code, `429 rate_limited` after repeated failures (the same limits as signing in on the web), and `503 two_factor_unavailable` when the instance can't send the emailed code.
+- `400 invalid_request` for a body that is neither shape, `401 invalid_credentials` for a wrong username or password, `401 invalid_code` for a wrong or expired code, `429 rate_limited` after repeated failures (the same limits as signing in on the web), and `503 two_factor_unavailable` when the instance can't send the emailed code.
 
-Responses are never cached.
+Unlike the rest of the API, this endpoint reads the body as JSON whatever its `Content-Type`, ignores unknown fields, and answers a body that is not JSON with `400 invalid_request` (not `invalid_json`). `deviceName` is 1–100 characters. Responses are never cached.
 
 ## Conventions
 
-- Bodies are JSON only (`Content-Type: application/json`); anything else returns `415`. Unknown fields are rejected, not ignored. The exceptions are file uploads: a PDF to `POST /api/entries` and an OPML file to `POST /api/feeds/opml`.
+- Bodies are JSON only (`Content-Type: application/json`); anything else returns `415`. Unknown fields are rejected, not ignored. The exceptions are file uploads (a PDF to `POST /api/entries` and an OPML file to `POST /api/feeds/opml`) and [`POST /api/tokens`](#post-apitokens).
 - Fields are camelCase; times are ISO 8601 strings; IDs are opaque strings.
 - Every error has one shape, with a stable `code`:
 
@@ -38,14 +38,17 @@ Responses are never cached.
 
 | Status | Codes |
 |---|---|
-| 400 | `invalid_request`, `invalid_json`, `invalid_url` |
+| 400 | `invalid_request`, `invalid_json`, `invalid_url`, `too_many_ids` |
 | 401 | `access_denied`, `invalid_credentials`, `invalid_code` |
+| 402 | `plan_required`, `credits_exhausted` |
 | 404 | `not_found` |
+| 409 | `not_ready` |
 | 413 | `pdf_too_large`, `opml_too_large`, `plan_too_large` |
-| 415 | `unsupported_media_type` |
+| 415 | `unsupported_media_type`, `pdf_invalid` |
+| 422 | `page_unavailable`, `pdf_scanned`, `pdf_invalid`, `feed_not_found`, `feed_unavailable`, `invalid_opml`, `quote_not_found`, `unsupported_language`, `declined` |
 | 429 | `rate_limited` |
-| 503 | `two_factor_unavailable` |
-| 422 | `page_unavailable`, `pdf_scanned`, `pdf_invalid`, `feed_not_found`, `feed_unavailable`, `invalid_opml` |
+| 502 | `provider_error`, `model_unavailable` |
+| 503 | `two_factor_unavailable`, `unavailable` |
 
 ## Entries
 
@@ -113,7 +116,7 @@ Returns `{ "items": [entry], "page", "perPage", "total" }`.
 | `domain`, `language`, `httpStatus` | Domain contains, language code, HTTP status |
 | `notParsed`, `hasPreview`, `hasAnnotations`, `isShared` | `1` to require |
 | `url` | Look up one address instead: `items` holds the saved entry, or is empty |
-| `ids` | Load these entries instead, comma-separated, at most 100: `items` holds them in that order, leaving out unknown ones. The apps keep articles offline this way, with `include=content&highlights=1` |
+| `ids` | Load these entries instead, comma-separated, at most 100 (more answers `400` with `too_many_ids`): `items` holds them in that order, leaving out unknown ones. The apps keep articles offline this way, with `include=content&highlights=1` |
 
 ### `POST /api/entries`
 
@@ -176,14 +179,15 @@ Deleting an entry or an audio overview removes its queue items. When a queued ar
 
 ## Preferences
 
-`GET /api/preferences` returns the preferences the apps share. `PATCH /api/preferences` changes any of them (a partial `briefing` is merged into the current one) and returns them all.
+`GET /api/preferences` returns the preferences the apps share. `PATCH /api/preferences` changes any of them (a partial `briefing` or `review` is merged into the current one) and returns them all.
 
 ```json
 {
   "autoArchiveListened": false,
   "usageMetrics": true,
   "translationLanguage": "zh-CN",
-  "briefing": { "enabled": true, "time": "06:30", "timezone": "Asia/Shanghai", "source": { "kind": "recent", "limit": 10 }, "length": 10 }
+  "briefing": { "enabled": true, "time": "06:30", "timezone": "Asia/Shanghai", "source": { "kind": "recent", "limit": 10 }, "length": 10 },
+  "review": { "enabled": true, "perDay": 5, "inBriefing": false }
 }
 ```
 
@@ -305,19 +309,24 @@ A feed:
 - `POST /api/feeds` with `{ "url": "https://example.com/blog", "tags": ["blogs"] }` subscribes. `url` may be the feed or a page that links to it (`<link rel="alternate" type="application/rss+xml">`). The feed's 10 latest items are saved right away and older ones are skipped. Returns `201`, or `200` with the existing subscription. `422` with `feed_not_found` when there is no feed, or `feed_unavailable` when it could not be fetched.
 - `DELETE /api/feeds/:id` unsubscribes and returns `204`. Entries already saved stay.
 - `GET /api/feeds/opml` downloads every subscription as OPML 2.0.
-- `POST /api/feeds/opml` subscribes to every feed of an OPML file (up to 500, folders flattened), sent as the XML body (`Content-Type: text/x-opml`, `text/xml`, or `application/xml`) or as the multipart field `file` with optional comma-separated `tags`. Returns `{ "added", "skipped", "items": [feed] }`; the worker checks the new feeds within a minute, each saving its 10 latest items.
+- `POST /api/feeds/opml` subscribes to every feed of an OPML file (up to 500, folders flattened), sent as the XML body (`Content-Type: text/x-opml`, `text/xml`, or `application/xml`) or as the multipart field `file` with optional comma-separated `tags`. Returns `{ "added", "skipped", "items": [feed] }`; the worker checks the new feeds within a minute, each saving its 10 latest items. A file over 2 MB answers `413` with `opml_too_large`.
 
 ## Studio
 
-Summaries, questions, Studio documents, audio overview scripts, illustrations, and translations are under `/api/ai/*` and `/api/entries/:id/summary`, with the reader's plan and credits applied. A feature outside the reader's plan answers `402` with `plan_required`, spent credits `402` with `credits_exhausted`, and a provider that is not set up `503`. Clients voice articles and audio overview scripts on the device ([Listening](../architecture/listening.md)).
+Summaries, questions, Studio documents, audio overview scripts, illustrations, and translations are under `/api/ai/*` and `/api/entries/:id/summary`, with the reader's plan and credits applied. A feature outside the reader's plan answers `402` with `plan_required`, spent credits `402` with `credits_exhausted`, and a feature whose provider is not set up on the instance `503` with `unavailable` (each with `details.feature`). When the provider fails the answer is `502` with `provider_error`, and when the model declines the request `422` with `declined`; neither is charged. Clients voice articles and audio overview scripts on the device ([Listening](../architecture/listening.md)).
 
 ### `POST /api/entries/:id/summary`
 
-Returns the article's summary as an artifact whose `content` is `{ "tldr", "keyPoints": [], "questions": [] }`: `200` when it is ready, or `202` while it is being made (poll `GET /api/ai/artifacts/:id`). It is made once; later requests return it free.
+Returns the article's summary as an artifact whose `content` is `{ "tldr", "keyPoints": [], "questions": [] }`. A new summary is made during the request and returned with `200`; when another request is already making it, the answer is `202` with that artifact (poll `GET /api/ai/artifacts/:id`). It is made once; later requests return it free. A summary that fails answers `502` with `provider_error`.
 
 ### `POST /api/ai/artifacts`
 
-`{ "kind", "entryId" | "notebookId", "language"? }` queues a Studio document (`briefing`, `study_guide`, `faq`, `timeline`, `mind_map`), an `audio_overview` script, an `illustration`, or, for one entry, a `translation` (below). It returns `202` with the queued artifact. `GET /api/ai/artifacts/:id` reports its `status` and, when ready, its `content` (an audio overview's `content.segments` are the turns to voice). `GET /api/ai/artifacts/:id/media` serves an illustration to its owner.
+`{ "kind", "entryId" | "notebookId", "language"?, "regenerate"? }` queues a Studio document (`briefing`, `study_guide`, `faq`, `timeline`, `mind_map`), an `audio_overview` script, an `illustration`, or, for one entry, a `summary` or a `translation` (below). It returns `202` with the queued artifact, which starts at once. The same request while one is still queued or running returns that one (`202`). A `summary` or `translation` that already exists is returned with `200` instead of being made again, unless `regenerate` is `true`.
+
+- `GET /api/ai/artifacts/:id` reports an artifact's `status` and, when ready, its `content` (an audio overview's `content.segments` are the turns to voice).
+- `GET /api/ai/artifacts?entryId=…` or `?notebookId=…` (exactly one) lists what was made for that entry or notebook, newest first, at most 100: `{ "items": [artifact] }`.
+- `DELETE /api/ai/artifacts/:id` deletes an artifact (and an illustration's image) and returns `204`.
+- `GET /api/ai/artifacts/:id/media` serves an illustration to its owner.
 
 ### `POST /api/ai/ask`
 
@@ -331,7 +340,8 @@ Asks about one article (`entryId`), one notebook (`notebookId`), or the reader's
 `library.tag` (a tag label or slug) and `library.since` (a date or ISO timestamp, compared with
 when the entry was saved) are optional. `threadId` continues that conversation (`404` when it is
 not the reader's conversation about the same target); without it, the latest conversation about
-the target continues. A library question costs the `library_ask` credits, others the `ask` credits.
+the target continues. `question` is at most 4,000 characters (`400` with `invalid_request`
+otherwise). A library question costs the `library_ask` credits, others the `ask` credits.
 
 The response is newline-delimited JSON: `{ "type": "delta", "text" }` while the answer is
 written, then `{ "type": "done", "threadId", "message" }`, or `{ "type": "error", "message" }`.

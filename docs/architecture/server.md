@@ -47,10 +47,15 @@ flowchart TB
 
 ## Requests and authentication
 
-- **Route protection.** `proxy.ts` runs before every request. It sends
-  signed-out visitors to the sign-in page, except on public paths: the API,
-  feeds, share links, media, and setup. It also issues the nonce for the
-  content security policy.
+- **Route protection.** `proxy.ts` runs before page requests. Its matcher
+  skips `/api/`, `/media/`, `/feed/`, Next's static files and image
+  optimizer (`/_next/static`, `/_next/image`), and the install assets
+  (`favicon.ico`, `manifest.webmanifest`, `apple-icon.png`, `sw.js`, and the
+  `/icon…` files); those routes check access themselves. On every other path
+  it sends signed-out visitors to the sign-in page (keeping the path and query
+  as `callbackUrl`), except on sign-in, two-step verification, password
+  reset, `/setup`, `/offline`, and share links (`/share/`). It also issues the
+  nonce for the content security policy on every path it runs on.
 - **Browsers** sign in with Auth.js credentials and a JWT session, with
   optional authenticator-app or email two-factor authentication.
 - **API clients** send `Authorization: Bearer <token>`. `lib/api-auth.ts`

@@ -8,7 +8,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { test } from "vitest";
 import { toSpeechWords } from "@/lib/ondevice-tts/narration";
 import { PARADEE_DURATIONS_TENSOR, ParadeeTTS, patchOnnxGraphOutput } from "@/lib/ondevice-tts/paradee";
-import { toMisaki } from "@/lib/ondevice-tts/paradee-g2p";
+import { toMisaki } from "@/lib/ondevice-tts/paradee-phonemes";
 import { buildChunkAlignment, splitTextWithOffsets } from "@/lib/ondevice-tts/word-timestamps";
 
 const MODEL_DIR = `${import.meta.dirname}/../../public/tts/paradee-8m-v1.3`;

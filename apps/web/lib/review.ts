@@ -15,9 +15,9 @@ import { serializeAnnotation } from "@/lib/entry-serializer";
 
 const dayMs = 86_400_000;
 /** Days between reviews, in order; "remembered" moves to the next. */
-export const reviewLadder = [1, 3, 7, 21, 60] as const;
-export const firstReviewDelayDays = 7;
-export const maximumReviewsPerDay = 10;
+const reviewLadder = [1, 3, 7, 21, 60] as const;
+const firstReviewDelayDays = 7;
+const maximumReviewsPerDay = 10;
 
 export type ReviewResult = "remembered" | "again";
 
@@ -48,7 +48,7 @@ const dueAt = (annotation: Pick<Annotation, "reviewDueAt" | "createdAt">) => ann
 
 type ReviewEntry = { id: string; title: string; url: string; domainName: string | null };
 
-export function serializeReviewItem(annotation: Annotation & { entry: ReviewEntry }) {
+function serializeReviewItem(annotation: Annotation & { entry: ReviewEntry }) {
   const anchors = parseAnchors(annotation.anchors);
   return {
     annotation: { ...serializeAnnotation(annotation), reviewInterval: annotation.reviewInterval, reviewDueAt: dueAt(annotation).toISOString() },
@@ -79,7 +79,7 @@ export async function dailyReview(userId: string, now = new Date()) {
 }
 
 /** Highlights due now, oldest due first: scheduled ones by their date, never-reviewed ones a week after they were made. */
-export async function dueHighlights(userId: string, limit: number, now = new Date()): Promise<ReviewItem[]> {
+async function dueHighlights(userId: string, limit: number, now = new Date()): Promise<ReviewItem[]> {
   const include = { entry: { select: { id: true, title: true, url: true, domainName: true } } };
   const [scheduled, fresh] = await Promise.all([
     db.annotation.findMany({ where: { userId, quote: { not: "" }, reviewDueAt: { lte: now } }, include, orderBy: [{ reviewDueAt: "asc" }, { id: "asc" }], take: limit }),

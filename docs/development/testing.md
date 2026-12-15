@@ -1,17 +1,33 @@
 # Testing
 
-Every suite, what it covers, and how to run it. CI runs all of them except the
-billed AI evaluation on every push to `main` (`.github/workflows/release.yml`).
+Every suite, what it covers, and how to run it. CI (`.github/workflows/release.yml`,
+on every pull request and push to `main`) runs:
+
+- the web suites through `npm run release`: unit and integration, extraction
+  corpus, browser end-to-end, container, and PostgreSQL;
+- the browser companion in Chromium and Firefox;
+- the shared mobile core on the JVM and the iOS simulator;
+- Android lint and a debug build, then on an emulator only `LiveServerTest`
+  and `ContinueListeningWidgetTest` against a seeded server;
+- iOS `xcodebuild test` (unit, system, UI, and live-server tests) against a
+  seeded server.
+
+CI does not run the other Android instrumented tests (`BrowseTreeTest`,
+`VoiceModelTest`, `ChineseVoiceTest`), the billed AI prompt evaluation, or the
+library retrieval evaluation (`eval:library`). Tagging an Android release
+(`android-release.yml`) runs every Android instrumented test against the
+minified release build; without a server or the Chinese model files, the
+tests that need them are skipped.
 
 | Suite | Where | Run |
 | --- | --- | --- |
-| Unit and integration | `apps/web/**/*.test.ts`, `packages/*/tests`, `apps/extension/tests/*.test.ts` (Vitest; SQLite; IMAP against an in-process server) | `npm test` (part of `npm run verify`) |
+| Unit and integration | `apps/web/lib/**/*.test.ts`, `packages/extractor/tests/**/*.test.ts`, `packages/shared/src/**/*.test.ts`, `apps/extension/tests/**/*.test.ts`, `apps/obsidian/tests/**/*.test.ts` (Vitest; SQLite; IMAP against an in-process server) | `npm test` (part of `npm run verify`) |
 | Extraction corpus | `packages/extractor-site-config` reconciled with the engine | `npm run test:site-configs` |
 | Browser end-to-end | `apps/web/e2e/` (Playwright, desktop and mobile Chromium) | `npm run test:e2e` |
 | Browser companion | `apps/extension/tests/*.spec.ts` (Chromium and Firefox) | `npm run test:extension`, `npm run test:extension:firefox` |
 | Container and PostgreSQL | `apps/web/scripts/verify-container.ts`, `verify-postgresql.ts` | `npm run test:container`, `npm run test:postgresql` (part of `npm run release`) |
 | Shared mobile core | `apps/mobile/shared/src/commonTest` | `./gradlew :shared:jvmTest`, `:shared:iosSimulatorArm64Test` |
-| Android | instrumented tests and lint | `./gradlew :android:connectedDebugAndroidTest :android:lintDebug` |
+| Android | instrumented tests (`androidTest`) and lint | `./gradlew :android:connectedDebugAndroidTest :android:lintDebug` |
 | iOS | `WallabyTests` (unit and system), `WallabyUITests` (UI and live server) | `xcodebuild test -scheme Wallaby …` on a Mac; CI's `ios` job |
 | AI prompts (billed) | `apps/web/scripts/prompt-evaluation/` | `npx tsx scripts/prompt-evaluation/evaluate.ts` |
 | Library retrieval | `apps/web/lib/ai/library-evaluation.ts` | `npm run eval:library -w @wallaby/web` |
@@ -83,9 +99,16 @@ tests. A manual screen-reader audit is still to be done.
   notice. CI then checks the instance received the changes.
 - **Android live-server tests.** `LiveServerTest` (in `androidTest`) runs on
   an emulator against the same seeded server, reached as `http://10.0.2.2:3400`.
-  It signs in with the account (after a wrong password), answers today's review,
-  highlights a paragraph and notes it, tags an article, and filters by the tag.
-  The server address and credentials come as instrumentation arguments
+  Each test starts from the seeded library. It signs in with the account (after
+  a wrong password); highlights a paragraph and notes it, tags an article,
+  filters by the tag, and answers today's review; plays and pauses the queue
+  from the widget; saves through the launcher shortcuts and selected text from
+  another app; sorts oldest first and filters by reading time; continues an
+  article read elsewhere; archives and opens the next article; notifies why
+  there is no briefing today; archives several articles at once and undoes it;
+  keeps a link shared offline and sends it once back online; adds a passage
+  from a photographed book page; and asks for the screen lock with the app
+  lock on. A failed test runs once more from a fresh start. The server address and credentials come as instrumentation arguments
   (`wallabyUrl`, `wallabyToken`, `wallabyUsername`, `wallabyPassword`); without
   them the tests are skipped. CI then checks the instance received the changes.
 - **Widgets.** `ListenWidgetTest` (shared) covers what the widget shows and its
@@ -97,8 +120,12 @@ tests. A manual screen-reader audit is still to be done.
   driven by a test.
 - **iOS system tests.** `SystemTests` speaks with the bundled voice and checks
   the shared core from Swift.
-- **Android release build.** `android-release.yml` runs `VoiceModelTest`
-  against the minified release build, to catch R8 rules that break the voice.
+- **Android release build.** `android-release.yml` runs the instrumented
+  tests, `VoiceModelTest` among them, against the minified release build, to
+  catch R8 rules that break the voice.
+- **Android media browsing.** `BrowseTreeTest` checks what Android Auto and
+  other media browsers see; it needs a connected app or `wallabyUrl` and
+  `wallabyToken`.
 
 ## The Obsidian plugin
 

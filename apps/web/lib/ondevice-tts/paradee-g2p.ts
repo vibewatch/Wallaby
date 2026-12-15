@@ -11,8 +11,6 @@
 import * as ort from "onnxruntime-web/wasm";
 import type { ModelLoadProgress } from "./types";
 
-export { normalizeParadeeEnglishText, phonemizeParadeeEnglish, toMisaki } from "./paradee-phonemes";
-
 export const ONDEVICE_TTS_ASSET_PATHS = {
   modelConfig: "/tts/paradee-8m-v1.3/config.json",
   model: "/tts/paradee-8m-v1.3/paradee_int8.onnx",

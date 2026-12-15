@@ -30,7 +30,7 @@ export type BookPassage = { book: { id: string; title: string; author: string };
  * Text recognized from a photo keeps the page's line breaks and hyphenation. Joins words broken
  * across lines, then lines into one paragraph (a blank line still starts a new one).
  */
-export function tidyPassage(text: string): string {
+function tidyPassage(text: string): string {
   return text
     .replace(/\r\n?/g, "\n")
     .replace(/(\p{L})-\n(\p{Ll})/gu, "$1$2")
