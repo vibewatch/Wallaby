@@ -257,6 +257,8 @@ model UserPreference {
   reviewEnabled       Boolean @default(true)
   reviewPerDay        Int     @default(5)
   reviewInBriefing    Boolean @default(false)
+  /// Single-key keyboard shortcuts (j, k, s, e, …); a reader can turn them off (WCAG 2.1.4).
+  keyboardShortcuts   Boolean @default(true)
   user                User    @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 

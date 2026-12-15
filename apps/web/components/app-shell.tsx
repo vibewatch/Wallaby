@@ -21,6 +21,8 @@ type AppShellProps = {
   /** The most used tags, at most eight. */
   tags: { id: string; label: string; slug: string; _count: { entries: number } }[];
   tagCount: number;
+  /** Whether the reader keeps single-key shortcuts on (Settings → Reading & library). */
+  keyboardShortcuts: boolean;
   listening: { naturalAccess: FeatureAccess; autoArchiveListened: boolean; queued: number };
 };
 
@@ -33,7 +35,7 @@ const navigation = [
   { key: "untagged", label: "Untagged", icon: Tags },
 ];
 
-export function AppShell({ children, user, theme, counts, tags, tagCount, listening }: AppShellProps) {
+export function AppShell({ children, user, theme, counts, tags, tagCount, keyboardShortcuts, listening }: AppShellProps) {
   return (
     <ToastProvider>
       <ListeningProvider naturalAccess={listening.naturalAccess} autoArchiveListened={listening.autoArchiveListened}>
@@ -94,7 +96,7 @@ export function AppShell({ children, user, theme, counts, tags, tagCount, listen
             <ThemeToggle theme={theme} />
           </aside>
           <main className="main-stage" id="main-content" tabIndex={-1}>{children}</main>
-          <Suspense fallback={null}><KeyboardShortcuts /></Suspense>
+          <Suspense fallback={null}><KeyboardShortcuts enabled={keyboardShortcuts} /></Suspense>
         </div>
         <ListenBar />
       </ListeningProvider>

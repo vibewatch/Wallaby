@@ -181,6 +181,7 @@ Deleting an entry or an audio overview removes its queue items. When a queued ar
 ```json
 {
   "autoArchiveListened": false,
+  "keyboardShortcuts": true,
   "usageMetrics": true,
   "translationLanguage": "zh-CN",
   "briefing": { "enabled": true, "time": "06:30", "timezone": "Asia/Shanghai", "source": { "kind": "recent", "limit": 10 }, "length": 10 }
@@ -190,6 +191,7 @@ Deleting an entry or an audio overview removes its queue items. When a queued ar
 | Field | Meaning |
 |---|---|
 | `autoArchiveListened` | Archive an article once it has been listened to the end. |
+| `keyboardShortcuts` | `true` (the default) turns on the web app's single-key keyboard shortcuts; `false` turns them off. |
 | `usageMetrics` | `true` (the default) lets Wallaby record the reader's usage events for the instance's administrator. Setting it to `false` stops recording and deletes the events already recorded. See [Product metrics](../operations/metrics.md). |
 | `translationLanguage` | The language for parallel translations, a BCP 47 tag (`400` otherwise). Until the reader sets it, it follows their interface language, or `zh-CN` when that is English. |
 | `briefing` | The [daily briefing](#daily-briefing): `time` is `HH:MM` (24-hour) in the IANA `timezone`; `source.kind` is `recent` (saved in the last day), `unread` (newest unread), or `tag` (with `tag`); `source.limit` is 1–10; `length` is 5, 10, or 15 minutes. |

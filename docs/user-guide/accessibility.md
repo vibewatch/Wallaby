@@ -15,7 +15,8 @@ on every device):
 - a **background tint**: cream, blue, green, or grey, with matching dark-theme
   versions.
 
-Light, dark, and system themes are at the bottom of the sidebar.
+Light, dark, and system themes are at the bottom of the sidebar. When your
+system asks to reduce motion, Wallaby jumps instead of scrolling smoothly.
 
 Listening is another way to read: see [Listening](web.md#listening). The
 paragraph being read stays in view, and with the natural voice each word is
@@ -26,11 +27,19 @@ highlighted.
 Everything works from the keyboard:
 - a skip link goes straight to the content, and the focus outline is always
   visible;
-- <kbd>?</kbd> lists the [shortcuts](web.md#keyboard-shortcuts);
+- <kbd>?</kbd> lists the [shortcuts](web.md#keyboard-shortcuts). They are
+  single keys, so speech input or a stray key press can set one off: turn them
+  off with **Use single-key keyboard shortcuts** under **Settings → Reading &
+  library**;
+- deleting, unsubscribing from a feed, and clearing the listen queue each ask
+  you to confirm on the page first;
 - the reader's **Notes** and **Assistant** tabs follow the standard tabs
   pattern (arrow keys, <kbd>Home</kbd>, <kbd>End</kbd>).
 
 ## Screen readers
+
+Toggle buttons such as **Star**, **Archive**, and **Public sharing** say whether
+they are on.
 
 Listening announces when it starts, pauses, resumes, finishes, stops, or
 switches voice, and while the natural voice is being prepared. It never

@@ -122,7 +122,7 @@ export default async function EntriesPage({ searchParams }: { searchParams: Sear
         {sourceEntryId ? <input type="hidden" name="entry" value={sourceEntryId} /> : null}
         {advancedFilterNames.map((name) => stringValue(params[name]) ? <input key={name} type="hidden" name={name} value={stringValue(params[name])} /> : null)}
         {sort !== "newest" && sort !== "relevance" ? <input type="hidden" name="sort" value={sort} /> : null}
-        <kbd>/</kbd>
+        {preference?.keyboardShortcuts === false ? null : <kbd>/</kbd>}
         <button type="submit" aria-label="Search library"><ArrowRight size={18} /></button>
         <button type="submit" formAction="/entries/ask" className="search-ask" title="Ask a question across your library, with citations"><Sparkles size={15} /> Ask my library</button>
       </form>

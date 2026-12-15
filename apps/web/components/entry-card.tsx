@@ -59,8 +59,8 @@ export function EntryCard({ entry, list = "", selectionFormId, highlight = null,
             {entry.tags.slice(0, 3).map((tag) => <Link key={tag.id} href={`/entries?tag=${tag.slug}`}>#{tag.label}</Link>)}
           </div>
           <div className="card-actions">
-            <ActionForm action={starAction}><button data-shortcut="star" className={entry.starred ? "active" : ""} aria-label={entry.starred ? "Remove star" : "Star entry"}><Star size={17} fill={entry.starred ? "currentColor" : "none"} /></button></ActionForm>
-            <ActionForm action={archiveAction}><button data-shortcut="archive" className={entry.archived ? "active" : ""} aria-label={entry.archived ? "Mark unread" : "Archive entry"}><Archive size={17} /></button></ActionForm>
+            <ActionForm action={starAction}><button data-shortcut="star" className={entry.starred ? "active" : ""} aria-label="Star entry" aria-pressed={entry.starred}><Star size={17} fill={entry.starred ? "currentColor" : "none"} /></button></ActionForm>
+            <ActionForm action={archiveAction}><button data-shortcut="archive" className={entry.archived ? "active" : ""} aria-label="Archive entry" aria-pressed={entry.archived}><Archive size={17} /></button></ActionForm>
             <QueueButton entryId={entry.id} language={entry.language} title={entry.title} iconOnly />
             {original ? <a href={original} target="_blank" rel="noopener noreferrer" aria-label="Open original" data-shortcut="original"><ExternalLink size={17} /></a> : null}
             <Link href={`/entries?view=same-domain&entry=${entry.id}`} aria-label={`More from ${entry.domainName ?? "this domain"}`}><Globe2 size={17} /></Link>

@@ -4,6 +4,7 @@ import { Keyboard, X } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { scrollBehavior } from "@/lib/motion";
 import {
   CHORD_TIMEOUT_MS,
   goToViews,
@@ -20,8 +21,10 @@ const CARD_SELECTOR = "[data-entry-card]";
  * Global keyboard layer for the signed-in app. Actions live in server-action
  * forms already rendered on the page, so a shortcut clicks the matching
  * `[data-shortcut]` control rather than duplicating the mutation logic.
+ * With `enabled` false (the reader turned single-key shortcuts off in
+ * Settings) no key does anything here except Escape leaving the search box.
  */
-export function KeyboardShortcuts() {
+export function KeyboardShortcuts({ enabled = true }: { enabled?: boolean }) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -82,7 +85,7 @@ export function KeyboardShortcuts() {
       const target = list[nextIndex(current, delta, list.length)];
       if (!target) return;
       setActiveId(target.dataset.entryCard ?? null);
-      target.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      target.scrollIntoView({ block: "nearest", behavior: scrollBehavior() });
     };
 
     const activeCard = () => cards().find((card) => card.dataset.entryCard === activeId) ?? null;
@@ -92,7 +95,7 @@ export function KeyboardShortcuts() {
         // Escape inside the search field returns control to the shortcut layer.
         if (document.activeElement.closest(".search-bar")) document.activeElement.blur();
       }
-      if (!shouldHandleKey(event)) return;
+      if (!shouldHandleKey(event, enabled)) return;
       const key = shortcutKey(event);
 
       if (helpOpen) {
@@ -133,11 +136,11 @@ export function KeyboardShortcuts() {
         switch (key) {
           case "j":
             event.preventDefault();
-            window.scrollBy({ top: window.innerHeight * 0.45, behavior: "smooth" });
+            window.scrollBy({ top: window.innerHeight * 0.45, behavior: scrollBehavior() });
             return;
           case "k":
             event.preventDefault();
-            window.scrollBy({ top: -window.innerHeight * 0.45, behavior: "smooth" });
+            window.scrollBy({ top: -window.innerHeight * 0.45, behavior: scrollBehavior() });
             return;
           case "b":
             event.preventDefault();
@@ -180,7 +183,7 @@ export function KeyboardShortcuts() {
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeId, clearChord, focusSearch, helpOpen, router]);
+  }, [activeId, clearChord, enabled, focusSearch, helpOpen, router]);
 
   useEffect(() => clearChord, [clearChord]);
 

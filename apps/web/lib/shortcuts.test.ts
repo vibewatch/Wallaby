@@ -38,6 +38,13 @@ describe("shouldHandleKey", () => {
     expect(shouldHandleKey({ key: "?", target })).toBe(true);
   });
 
+  it("handles no key at all once the reader turns single-key shortcuts off", () => {
+    for (const key of ["j", "?", "/", "g", "Enter", "Escape"]) {
+      expect(shouldHandleKey({ key, target }, false)).toBe(false);
+      expect(shouldHandleKey({ key, target }, true)).toBe(true);
+    }
+  });
+
   it("handles Enter and Escape but no other named keys", () => {
     expect(shouldHandleKey({ key: "Enter", target })).toBe(true);
     expect(shouldHandleKey({ key: "Escape", target })).toBe(true);

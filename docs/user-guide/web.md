@@ -182,7 +182,10 @@ step. Revoke a token there to disconnect whatever uses it.
 
 ## Keyboard shortcuts
 
-Press <kbd>?</kbd> anywhere to see every shortcut.
+Press <kbd>?</kbd> anywhere to see every shortcut. If you use speech input or
+tend to press keys by accident, turn them off: clear **Use single-key keyboard
+shortcuts** under **Settings → Reading & library** and press **Save
+preferences**. Keys typed into a field are never taken as shortcuts.
 
 | Where | Keys |
 | --- | --- |

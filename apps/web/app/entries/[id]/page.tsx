@@ -101,14 +101,14 @@ export default async function EntryPage({ params, searchParams }: PageProps) {
       <header className="reader-toolbar">
         <Link href={libraryHref(list)} className="back-link" data-shortcut="back"><ArrowLeft size={17} /> Library</Link>
         <div className="reader-actions">
-          <ActionForm action={toggleStarred.bind(null, entry.id)}><button data-shortcut="star" className={entry.starred ? "active" : ""} title="Star"><Star size={17} fill={entry.starred ? "currentColor" : "none"} /></button></ActionForm>
-          <ActionForm action={toggleArchivedInReader.bind(null, entry.id)}><input type="hidden" name="list" value={list} /><button data-shortcut="archive" className={entry.archived ? "active" : ""} title={entry.archived ? "Mark unread" : "Archive"}><Archive size={17} /></button></ActionForm>
-          <ActionForm action={refetchEntry.bind(null, entry.id)}><button data-shortcut="refetch" title="Fetch article again"><RefreshCw size={17} /></button></ActionForm>
-          <form action={toggleShare.bind(null, entry.id)}><button className={entry.shareToken ? "active" : ""} title="Public sharing"><Share2 size={17} /></button></form>
-          {original ? <a href={original} target="_blank" rel="noopener noreferrer" title={entry.originalPath ? "Download the original PDF" : "Open original"} data-shortcut="original"><ExternalLink size={17} /></a> : null}
+          <ActionForm action={toggleStarred.bind(null, entry.id)}><button data-shortcut="star" className={entry.starred ? "active" : ""} title="Star" aria-label="Star" aria-pressed={entry.starred}><Star size={17} fill={entry.starred ? "currentColor" : "none"} /></button></ActionForm>
+          <ActionForm action={toggleArchivedInReader.bind(null, entry.id)}><input type="hidden" name="list" value={list} /><button data-shortcut="archive" className={entry.archived ? "active" : ""} title={entry.archived ? "Mark unread" : "Archive"} aria-label="Archive" aria-pressed={entry.archived}><Archive size={17} /></button></ActionForm>
+          <ActionForm action={refetchEntry.bind(null, entry.id)}><button data-shortcut="refetch" title="Fetch article again" aria-label="Fetch article again"><RefreshCw size={17} /></button></ActionForm>
+          <form action={toggleShare.bind(null, entry.id)}><button className={entry.shareToken ? "active" : ""} title="Public sharing" aria-label="Public sharing" aria-pressed={Boolean(entry.shareToken)}><Share2 size={17} /></button></form>
+          {original ? <a href={original} target="_blank" rel="noopener noreferrer" title={entry.originalPath ? "Download the original PDF" : "Open original"} aria-label={entry.originalPath ? "Download the original PDF" : "Open original"} data-shortcut="original"><ExternalLink size={17} /></a> : null}
           <ConfirmForm action={deleteEntry.bind(null, entry.id)} confirm={`Delete “${entry.title}”? This removes the saved copy and cannot be undone.`}>
             <input type="hidden" name="list" value={list} />
-            <button className="danger-action" title="Delete"><Trash2 size={17} /></button>
+            <button className="danger-action" title="Delete" aria-label="Delete"><Trash2 size={17} /></button>
           </ConfirmForm>
         </div>
       </header>

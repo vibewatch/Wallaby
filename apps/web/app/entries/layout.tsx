@@ -8,7 +8,7 @@ export default async function EntriesLayout({ children }: { children: React.Reac
   const user = await requireUser();
   const [profile, preference, all, unread, archive, starred, annotated, untagged, tags, tagCount, queued, studio] = await Promise.all([
     db.user.findUniqueOrThrow({ where: { id: user.id }, select: { name: true, email: true, role: true } }),
-    db.userPreference.findUnique({ where: { userId: user.id }, select: { theme: true, autoArchiveListened: true } }),
+    db.userPreference.findUnique({ where: { userId: user.id }, select: { theme: true, autoArchiveListened: true, keyboardShortcuts: true } }),
     db.entry.count({ where: { userId: user.id } }),
     db.entry.count({ where: { userId: user.id, archived: false } }),
     db.entry.count({ where: { userId: user.id, archived: true } }),
@@ -28,6 +28,7 @@ export default async function EntriesLayout({ children }: { children: React.Reac
       counts={{ all, unread, archive, starred, annotated, untagged }}
       tags={tags}
       tagCount={tagCount}
+      keyboardShortcuts={preference?.keyboardShortcuts ?? true}
       listening={{ naturalAccess: studio.access.narration, autoArchiveListened: preference?.autoArchiveListened ?? false, queued }}
     >
       {children}
