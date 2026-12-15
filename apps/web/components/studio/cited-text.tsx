@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { Fragment } from "react";
 
 /** `paragraph` is set when the citation is one paragraph of the source; `page` only for PDFs. */

@@ -1,5 +1,5 @@
 import { Sparkles } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 
 export type FeatureAccess = { included: boolean; available: boolean; planName: string };
 

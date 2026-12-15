@@ -1,7 +1,7 @@
 "use client";
 
 import { Loader2, Moon, Pause, Play, SkipBack, SkipForward, Sparkles, X } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 

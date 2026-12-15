@@ -9,10 +9,16 @@ import WallabyCore
 /// (`com.apple.developer.carplay-audio`), which then goes in `project.yml`.
 final class CarPlayScene: UIResponder, CPTemplateApplicationSceneDelegate, CPTabBarTemplateDelegate {
     private var interface: CPInterfaceController?
+    /// The two lists shown, updated in place, so a refresh neither resets the chosen tab nor rebuilds the tab bar.
+    private var lists: (queue: CPListTemplate, unread: CPListTemplate)?
+    private var loadedAt = Date.distantPast
+    private var loading = false
 
     func templateApplicationScene(_ scene: CPTemplateApplicationScene, didConnect interfaceController: CPInterfaceController) {
         interface = interfaceController
-        let tabs = CPTabBarTemplate(templates: [CarPlayLists.queue([]), CarPlayLists.unread([])])
+        let queue = CarPlayLists.queue([]), unread = CarPlayLists.unread([])
+        lists = (queue, unread)
+        let tabs = CPTabBarTemplate(templates: [queue, unread])
         tabs.delegate = self
         interfaceController.setRootTemplate(tabs, animated: false, completion: nil)
         Task { await reload(tabs) }
@@ -20,15 +26,23 @@ final class CarPlayScene: UIResponder, CPTemplateApplicationSceneDelegate, CPTab
 
     func templateApplicationScene(_ scene: CPTemplateApplicationScene, didDisconnectInterfaceController interfaceController: CPInterfaceController) {
         interface = nil
+        lists = nil
+        loadedAt = .distantPast
     }
 
     func tabBarTemplate(_ tabBarTemplate: CPTabBarTemplate, didSelect selectedTemplate: CPTemplate) {
+        // Switching tabs refreshes the lists at most once a minute, not with every tap.
+        guard Date().timeIntervalSince(loadedAt) > 60 else { return }
         Task { await reload(tabBarTemplate) }
     }
 
     @MainActor
     private func reload(_ tabs: CPTabBarTemplate) async {
+        guard !loading else { return }
+        loading = true
+        defer { loading = false }
         guard let graph = AppModel.shared.graph else {
+            lists = nil
             tabs.updateTemplates([CarPlayLists.notConnected()])
             return
         }
@@ -41,10 +55,16 @@ final class CarPlayScene: UIResponder, CPTemplateApplicationSceneDelegate, CPTab
             AppModel.shared.play(track)
             self?.interface?.pushTemplate(CPNowPlayingTemplate.shared, animated: true, completion: nil)
         }
-        tabs.updateTemplates([
-            CarPlayLists.queue(items, play: play),
-            CarPlayLists.unread(unread.prefix(20).map { CarPlayLists.Playable(Track.Article(entryId: $0.id, title: $0.displayTitle, site: $0.site, imageUrl: nil, resumeParagraph: $0.listenParagraph, queueItemId: nil)) }, play: play),
-        ])
+        let queueList = CarPlayLists.queue(items, play: play)
+        let unreadList = CarPlayLists.unread(unread.prefix(20).map { CarPlayLists.Playable(Track.Article(entryId: $0.id, title: $0.displayTitle, site: $0.site, imageUrl: nil, resumeParagraph: $0.listenParagraph, queueItemId: nil)) }, play: play)
+        if let lists {
+            lists.queue.updateSections(queueList.sections)
+            lists.unread.updateSections(unreadList.sections)
+        } else {
+            lists = (queueList, unreadList)
+            tabs.updateTemplates([queueList, unreadList])
+        }
+        loadedAt = Date()
     }
 }
 

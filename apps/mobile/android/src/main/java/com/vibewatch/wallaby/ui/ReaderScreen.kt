@@ -125,8 +125,15 @@ fun ReaderScreen(
     val textList = rememberLazyListState()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    val listen by graph.listen.states.collectAsStateWithLifecycle()
-    val listeningHere = (listen.track as? Track.Article)?.entryId == entryId && listen.narration.status != NarrationStatus.Idle
+    // The session changes with every sentence read; the screen only follows what it shows, so it
+    // isn't composed again a few times a minute while something else, or nothing on it, changes.
+    val listenState = graph.listen.states.collectAsStateWithLifecycle()
+    val listeningHere by remember(entryId) {
+        derivedStateOf { listenState.value.let { (it.track as? Track.Article)?.entryId == entryId && it.narration.status != NarrationStatus.Idle } }
+    }
+    val readingParagraph by remember(entryId) {
+        derivedStateOf { if (listeningHere) listenState.value.narration.takeIf { it.paragraphCount > 0 }?.paragraph else null }
+    }
     val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     BackHandler(onBack = onBack)
@@ -313,7 +320,7 @@ fun ReaderScreen(
                         ArticleTextView(
                             paragraphs = shown,
                             style = style,
-                            narration = if (listeningHere) listen.narration else null,
+                            reading = readingParagraph,
                             words = graph.narrator.words,
                             list = textList,
                             following = following,
@@ -325,15 +332,17 @@ fun ReaderScreen(
                         // A new style, or newer text from the instance, re-sets the article, keeping the reader's place.
                         key(style, current.content) {
                             val resumeAt = remember { progress }
-                            val sentence = if (listeningHere && following) ArticleText.findableSentence(listen.narration.text, listen.narration.sentence) else null
+                            val sentence by remember {
+                                derivedStateOf { if (listeningHere && following) listenState.value.narration.let { ArticleText.findableSentence(it.text, it.sentence) } else null }
+                            }
                             ArticleView(current, api.baseUrl, dark, style, initialProgress = resumeAt, jumpTo = jumpTo, follow = sentence, onManualScroll = { scrolled = true; if (listeningHere) following = false }) { progress = it }
                         }
                     }
                     if (listeningHere) {
                         ListenPanel(
-                            state = listen,
+                            states = listenState,
                             session = graph.listen,
-                            onVoice = { graph.narrator.setVoice(it); graph.listenSettings.save(graph.narrator.state.voicePreference, listen.narration.speed) },
+                            onVoice = { graph.narrator.setVoice(it); graph.listenSettings.save(graph.narrator.state.voicePreference, graph.narrator.state.speed) },
                             onSpeed = { graph.narrator.setSpeed(it); graph.listenSettings.save(graph.narrator.state.voicePreference, it) },
                             onClose = graph.listen::stop,
                             onFollow = if (following) null else ({ following = true }),

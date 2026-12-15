@@ -3,13 +3,13 @@
 import { ListPlus } from "lucide-react";
 import { useState } from "react";
 
-import { naturalVoiceSpeaks, useOptionalListening } from "@/components/listening/listening-provider";
+import { naturalVoiceSpeaks, useQueueChanged } from "@/components/listening/listening-provider";
 import { useToast } from "@/components/toast";
 
 /** Adds an article (or an audio overview) to the end of the listen queue. */
 export function QueueButton({ entryId, artifactId, language = null, title, iconOnly = false }: { entryId?: string; artifactId?: string; language?: string | null; title: string; iconOnly?: boolean }) {
   const toast = useToast();
-  const listening = useOptionalListening();
+  const queueChanged = useQueueChanged();
   const [busy, setBusy] = useState(false);
 
   async function add() {
@@ -17,7 +17,7 @@ export function QueueButton({ entryId, artifactId, language = null, title, iconO
     try {
       const response = await fetch("/api/listen-queue", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(entryId ? { entryId } : { artifactId }) });
       if (!response.ok) { toast({ message: "This could not be added to your listen queue.", tone: "danger" }); return; }
-      listening?.queueChanged();
+      queueChanged();
       const already = response.status === 200;
       const foreign = entryId && !naturalVoiceSpeaks(language);
       toast({

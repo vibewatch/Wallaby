@@ -30,6 +30,11 @@ export function mediaThumbnail(source: string, width: 160 | 320 | 640): string {
   return storedImagePath.test(source) ? `${source}?w=${width}` : source;
 }
 
+/** Every thumbnail of a stored image, as a `srcset` the browser picks the smallest sharp one from; undefined for other addresses. */
+export function mediaThumbnailSet(source: string): string | undefined {
+  return storedImagePath.test(source) ? ([160, 320, 640] as const).map((width) => `${source}?w=${width} ${width}w`).join(", ") : undefined;
+}
+
 function signingKey(): Buffer | null {
   const secret = process.env.AUTH_SECRET;
   if (!secret || secret.length < 16) return null;

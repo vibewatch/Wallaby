@@ -24,17 +24,20 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -48,7 +51,6 @@ import androidx.compose.ui.unit.sp
 import com.vibewatch.wallaby.R
 import com.vibewatch.wallaby.core.reader.ReaderStyle
 import com.vibewatch.wallaby.core.reader.TextParagraph
-import com.vibewatch.wallaby.core.speech.NarrationState
 
 /**
  * The article as plain paragraphs, drawn natively: select words to highlight them, read a
@@ -59,7 +61,8 @@ import com.vibewatch.wallaby.core.speech.NarrationState
 fun ArticleTextView(
     paragraphs: List<TextParagraph>,
     style: ReaderStyle,
-    narration: NarrationState?,
+    /** The paragraph being read aloud, if this article is. */
+    reading: Int?,
     /** The word being spoken ([com.vibewatch.wallaby.core.speech.Narrator.words]); only the paragraph read redraws as it moves. */
     words: StateFlow<IntRange?>,
     list: LazyListState,
@@ -68,7 +71,6 @@ fun ArticleTextView(
     modifier: Modifier = Modifier,
 ) {
     var selection by remember { mutableStateOf<Pair<Int, TextRange>?>(null) }
-    val reading = narration?.takeIf { it.paragraphCount > 0 }?.paragraph
     LaunchedEffect(reading, following) { if (following && reading != null && reading in paragraphs.indices) list.animateScrollToItem(reading) }
     Box(modifier.fillMaxSize()) {
         LazyColumn(
@@ -87,7 +89,7 @@ fun ArticleTextView(
                     SelectableParagraph(
                         paragraph = paragraph,
                         style = style,
-                        word = if (current) words.collectAsStateWithLifecycle().value else null,
+                        word = if (current) words.collectAsStateWithLifecycle() else null,
                         onSelection = { range -> selection = if (range.collapsed) selection?.takeIf { it.first != paragraph.index } else paragraph.index to range },
                     )
                     paragraph.translation?.let {
@@ -109,11 +111,11 @@ fun ArticleTextView(
 }
 
 @Composable
-private fun SelectableParagraph(paragraph: TextParagraph, style: ReaderStyle, word: IntRange?, onSelection: (TextRange) -> Unit) {
+private fun SelectableParagraph(paragraph: TextParagraph, style: ReaderStyle, word: State<IntRange?>?, onSelection: (TextRange) -> Unit) {
     var value by remember(paragraph.text) { mutableStateOf(TextFieldValue(paragraph.text)) }
     val mark = MaterialTheme.colorScheme.tertiaryContainer
     val spoken = MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)
-    val styled = remember(paragraph, word, mark, spoken) {
+    val styled = remember(paragraph, mark) {
         VisualTransformation { text ->
             val annotated = buildAnnotatedString {
                 append(text.text)
@@ -122,11 +124,13 @@ private fun SelectableParagraph(paragraph: TextParagraph, style: ReaderStyle, wo
                     val end = (highlight.range.last + 1).coerceIn(start, text.length)
                     if (end > start) addStyle(SpanStyle(background = mark), start, end)
                 }
-                if (word != null && word.last < text.length) addStyle(SpanStyle(background = spoken), word.first, word.last + 1)
             }
             TransformedText(annotated, OffsetMapping.Identity)
         }
     }
+    // The spoken word is drawn behind the text from its laid-out position: as it moves a few times a
+    // second only this paragraph is redrawn, never styled or laid out again.
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     // Read-only: the field is here for its native text selection, which reports the selected range.
     BasicTextField(
         value = value,
@@ -136,6 +140,7 @@ private fun SelectableParagraph(paragraph: TextParagraph, style: ReaderStyle, wo
         },
         readOnly = true,
         visualTransformation = styled,
+        onTextLayout = { layout = it },
         textStyle = MaterialTheme.typography.bodyLarge.copy(
             fontSize = style.fontSize.sp,
             lineHeight = style.lineHeight.em,
@@ -144,6 +149,12 @@ private fun SelectableParagraph(paragraph: TextParagraph, style: ReaderStyle, wo
             color = MaterialTheme.colorScheme.onBackground,
         ),
         cursorBrush = SolidColor(androidx.compose.ui.graphics.Color.Transparent),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().drawBehind {
+            val range = word?.value ?: return@drawBehind
+            val laid = layout ?: return@drawBehind
+            val length = laid.layoutInput.text.length
+            if (range.first < 0 || range.last >= length) return@drawBehind
+            drawPath(laid.getPathForRange(range.first, range.last + 1), spoken)
+        },
     )
 }

@@ -221,6 +221,8 @@ fun LibraryScreen(
     val scope = rememberCoroutineScope()
     val list = rememberLazyListState()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    // The bar collapses a little with every scrolled frame; the title only changes where it crosses half.
+    val headerShown by remember { derivedStateOf { scrollBehavior.state.collapsedFraction < 0.5f } }
 
     // Load the next page as the reader nears the end of the list.
     val nearEnd by remember { derivedStateOf { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index?.let { it >= list.layoutInfo.totalItemsCount - 5 } ?: false } }
@@ -318,7 +320,7 @@ fun LibraryScreen(
                         title = {
                             Column {
                                 Text(state.view.label, style = MaterialTheme.typography.headlineMedium)
-                                if (scrollBehavior.state.collapsedFraction < 0.5f) {
+                                if (headerShown) {
                                     Text(
                                         headerLine(state),
                                         style = MaterialTheme.typography.bodyMedium,
@@ -498,9 +500,9 @@ fun LibraryScreen(
                         }
                     }
                     val picking = selection
-                    if (picking != null) items(state.items, key = { it.id }) { entry ->
+                    if (picking != null) items(state.items, key = { it.id }, contentType = { "entry" }) { entry ->
                         ArticleCard(entry, api.baseUrl, onClick = { pick(entry) }, offline = library.isOffline(entry.id), onLongClick = { pick(entry) }, selected = entry.id in picking, modifier = Modifier.animateItem())
-                    } else items(state.items, key = { it.id }) { entry ->
+                    } else items(state.items, key = { it.id }, contentType = { "entry" }) { entry ->
                         SwipeableCard(entry, onStar = { toggle(entry, archive = false) }, onArchive = { toggle(entry, archive = true) }, modifier = Modifier.animateItem()) {
                             ArticleCard(entry, api.baseUrl, onClick = { onOpen(entry) }, offline = library.isOffline(entry.id), onLongClick = { menuFor = entry })
                         }

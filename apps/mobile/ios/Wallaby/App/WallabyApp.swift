@@ -25,6 +25,10 @@ struct WallabyApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var app = AppModel.shared
     @Environment(\.scenePhase) private var phase
+    /// Whether the app went to the background since it was last active. Coming back from only
+    /// inactive (Control Center, a notification pulled down, the Face ID prompt) is not a return:
+    /// nothing is synced or asked for again then.
+    @State private var away = true
 
     init() {
         // Article pictures (small thumbnails from the instance) are kept on disk, so scrolling back or
@@ -48,8 +52,14 @@ struct WallabyApp: App {
                 }
         }
         .onChange(of: phase) { _, now in
-            if now == .background { BackgroundRefresh.schedule(); app.refreshWidget(); app.left(); app.setFollowing(false) }
-            if now == .active { app.setFollowing(true); app.returned(); app.becameActive() }
+            if now == .background { away = true; BackgroundRefresh.schedule(); app.refreshWidget(); app.left(); app.setFollowing(false) }
+            if now == .active {
+                app.setFollowing(true)
+                guard away else { return }
+                away = false
+                app.returned()
+                app.becameActive()
+            }
         }
     }
 }

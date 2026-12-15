@@ -314,11 +314,13 @@ form.dragging .pdf-upload-field, .pdf-upload-field:focus-within { color: var(--f
 .entry-card.compact .entry-summary { -webkit-line-clamp: 1; }
 .entry-list.grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); gap: 12px; }
 .entry-list.grid > .empty-state { grid-column: 1 / -1; }
-.entry-list.grid .entry-card, .entry-list.grid .entry-card.compact { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
+.entry-list.grid .entry-card, .entry-list.grid .entry-card.compact { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; contain-intrinsic-size: auto 360px; }
 .entry-list.grid .entry-card.compact .entry-cover, .entry-list.grid .entry-card.compact .entry-cover > :is(span, img) { min-height: 96px; }
 .entry-list.grid .entry-card.compact .entry-card-body { min-height: 0; }
 .entry-list.grid .entry-card-footer { flex-wrap: wrap; }
 .entry-select { width: 18px; height: 18px; position: absolute; z-index: 2; top: 12px; left: 12px; accent-color: var(--forest); filter: drop-shadow(0 1px 2px var(--shadow-strong)); }
+/* Cards off screen are not laid out or painted until scrolled near; "auto" keeps each card's last size. */
+.entry-card { content-visibility: auto; contain-intrinsic-size: auto 170px; }
 .entry-card:hover { border-color: var(--line-strong); box-shadow: 0 10px 30px var(--shadow-soft); transform: translateY(-1px); }
 .entry-card[data-active] { border-color: var(--forest); box-shadow: 0 0 0 1px var(--forest), 0 10px 30px var(--shadow-soft); }
 .entry-card[data-active]::before { content: ""; width: 3px; position: absolute; z-index: 3; inset: 0 auto 0 0; background: var(--forest); }
@@ -366,7 +368,7 @@ form.dragging .pdf-upload-field, .pdf-upload-field:focus-within { color: var(--f
 /* Reader */
 .reader-page { min-height: 100vh; background: var(--white); }
 .reading-progress-bar { position: fixed; z-index: 6; inset: 0 0 auto; height: 2px; background: transparent; pointer-events: none; }
-.reading-progress-bar > span { display: block; height: 100%; background: var(--forest); transform-origin: left; transition: transform .12s linear; }
+.reading-progress-bar > span { display: block; height: 100%; background: var(--forest); transform-origin: left; }
 .resume-notice { position: fixed; z-index: 7; left: 50%; bottom: 74px; padding: 8px 10px 8px 14px; display: flex; align-items: center; gap: 12px; color: var(--ink); background: var(--white); border: 1px solid var(--line-strong); border-radius: 20px; box-shadow: 0 12px 34px var(--shadow-strong); font-size: .7rem; transform: translateX(-50%); }
 .resume-notice button { padding: 5px 9px; display: inline-flex; align-items: center; gap: 5px; color: var(--forest); background: var(--forest-soft); border: 0; border-radius: 14px; font-size: .7rem; font-weight: 700; }
 .resume-notice .resume-dismiss { padding: 5px; color: var(--quiet); background: transparent; }

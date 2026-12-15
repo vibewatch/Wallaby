@@ -31,16 +31,7 @@ struct MainView: View {
                     }
                 }
         }
-        .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 8) {
-                if app.copiedLinkOffered { CopiedLinkOffer() }
-                if let listen = app.listen, listen.active, !readingPlayingArticle(listen) {
-                    MiniPlayer(state: listen, session: graph.listen) {
-                        if let article = listen.track as? Track.Article { path.append(.entry(article.entryId)) } else { path.append(.queue) }
-                    }
-                }
-            }
-        }
+        .safeAreaInset(edge: .bottom) { BottomBars(graph: graph, path: $path) }
         .onChange(of: app.requestedEntry, initial: true) { _, id in
             guard let id else { return }
             app.requestedEntry = nil
@@ -50,6 +41,26 @@ struct MainView: View {
             guard requested else { return }
             app.requestedPassage = false
             if path.last != .passage { path.append(.passage) }
+        }
+    }
+
+}
+
+/// The copied-link offer and the mini player. Their own view, as the listening session changes with
+/// every sentence: only these are drawn again then, not the navigation stack above them.
+private struct BottomBars: View {
+    let graph: WallabyGraph
+    @Binding var path: [Route]
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        VStack(spacing: 8) {
+            if app.copiedLinkOffered { CopiedLinkOffer() }
+            if let listen = app.listen, listen.active, !readingPlayingArticle(listen) {
+                MiniPlayer(state: listen, session: graph.listen) {
+                    if let article = listen.track as? Track.Article { path.append(.entry(article.entryId)) } else { path.append(.queue) }
+                }
+            }
         }
     }
 

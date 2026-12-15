@@ -1,7 +1,7 @@
 "use client";
 
 import { Play, Radio } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 
 import { useListening, type QueueItemJson } from "@/components/listening/listening-provider";
 import type { SerializedBriefing } from "@/lib/briefings";

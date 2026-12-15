@@ -172,7 +172,8 @@ final class NowPlaying {
         guard let base = app.graph?.connection.baseUrl, let url = ImageAddress.url(base: base, image: track.imageUrl, width: 640) else { return }
         let key = track.key
         Task {
-            guard let (data, _) = try? await URLSession.shared.data(from: url), let image = UIImage(data: data) else { return }
+            // Decoded at the size the lock screen and CarPlay show, not the picture's own.
+            guard let image = await Thumbnails.load(url, fill: 600) else { return }
             guard artworkFor == key else { return }
             artwork = NowPlaying.artwork(image)
             if let state = app.listen { update(state) }

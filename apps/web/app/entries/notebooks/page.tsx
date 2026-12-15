@@ -1,6 +1,6 @@
 import { BookOpen, Plus } from "lucide-react";
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 
 import { UpgradeNote } from "@/components/studio/upgrade-note";
 import { requireUser } from "@/lib/auth-user";

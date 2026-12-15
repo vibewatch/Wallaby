@@ -35,6 +35,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,7 +52,7 @@ import com.vibewatch.wallaby.core.api.Entry
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
 fun ArticleCard(entry: Entry, baseUrl: String, onClick: () -> Unit, modifier: Modifier = Modifier, offline: Boolean = false, onLongClick: (() -> Unit)? = null, selected: Boolean? = null) {
-    val image = previewAddress(baseUrl, entry.previewImage)
+    val image = remember(baseUrl, entry.previewImage) { previewAddress(baseUrl, entry.previewImage) }
     val savedOffline = stringResource(R.string.cards_saved_offline)
     Surface(
         shape = MaterialTheme.shapes.large,
@@ -127,8 +128,10 @@ private fun SourceLine(entry: Entry, offline: Boolean = false) {
 @Composable
 private fun Footer(entry: Entry) {
     val inProgress = entry.readingProgress in 0.03..0.97
+    val resources = LocalResources.current
+    val saved = remember(entry.createdAt, resources) { savedAgo(resources, entry.createdAt) }
     if (entry.tags.isEmpty() && !inProgress && !entry.extractionFailed) {
-        savedAgo(LocalResources.current, entry.createdAt)?.let {
+        saved?.let {
             Spacer(Modifier.height(10.dp))
             Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
         }
@@ -154,7 +157,7 @@ private fun Footer(entry: Entry) {
             )
             Text("${(entry.readingProgress * 100).toInt()}%", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
         } else {
-            savedAgo(LocalResources.current, entry.createdAt)?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline) }
+            saved?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline) }
         }
     }
 }

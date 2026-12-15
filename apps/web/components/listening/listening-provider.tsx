@@ -163,8 +163,14 @@ export function useListening(): ListeningContext {
 }
 
 /** For components that also render outside the library, where nothing plays. */
-export function useOptionalListening(): ListeningContext | null {
-  return useContext(Context);
+/**
+ * Tells the player the listen queue changed, outside a provider too (then it does nothing). Its own
+ * context never changes, so the many buttons that use it (one per library card) are not redrawn
+ * with every paragraph the player moves to.
+ */
+const QueueChangedContext = createContext<() => void>(() => {});
+export function useQueueChanged(): () => void {
+  return useContext(QueueChangedContext);
 }
 
 export function ListeningProvider({ children, naturalAccess, autoArchiveListened }: { children: React.ReactNode; naturalAccess: FeatureAccess; autoArchiveListened: boolean }) {
@@ -194,6 +200,8 @@ export function ListeningProvider({ children, naturalAccess, autoArchiveListened
   const sessionRef = useRef(0);
   const speechRef = useRef<SpeechQueue | null>(null);
   const spokenRef = useRef<{ index: number; speech: RenderedSpeech } | null>(null);
+  // The word marked last, so the article is redrawn only when the spoken word changes.
+  const markedWord = useRef<object | null>(null);
   const readerRef = useRef<{ entryId: string; blocks: Element[]; findBlocks: () => Element[] } | null>(null);
   const sleepRef = useRef<SleepTimer | null>(null);
   const volumeRef = useRef(1);
@@ -272,7 +280,10 @@ export function ListeningProvider({ children, naturalAccess, autoArchiveListened
     if (options.now) reporterRef.current?.flush();
   }, []);
 
-  const clearWord = useCallback(() => highlightApi()?.registry.delete(wordHighlight), []);
+  const clearWord = useCallback(() => {
+    markedWord.current = null;
+    highlightApi()?.registry.delete(wordHighlight);
+  }, []);
 
   /** The reader's blocks for the track playing, when its article is open. */
   const attachedBlocks = useCallback((): Element[] | null => {
@@ -651,31 +662,41 @@ export function ListeningProvider({ children, naturalAccess, autoArchiveListened
     };
   }, [close, jump, pause, resume, trackId]);
 
+  // The title and artwork change with the track only, so pausing doesn't make the system fetch the artwork again.
   useEffect(() => {
     if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
     const session = navigator.mediaSession;
-    if (!track) { session.metadata = null; session.playbackState = "none"; return; }
+    if (!track) { session.metadata = null; return; }
     if (typeof MediaMetadata !== "undefined") {
       session.metadata = new MediaMetadata({
         title: track.title,
         artist: track.kind === "entry" ? track.domain ?? "Wallaby" : "Audio overview",
         album: "Wallaby",
-        artwork: track.kind === "entry" && track.image ? [{ src: track.image }] : [{ src: "/icon.png", sizes: "512x512", type: "image/png" }],
+        // A stored cover as its small thumbnail: the lock screen shows it a few hundred pixels wide.
+        artwork: track.kind === "entry" && track.image ? [{ src: /^\/media\/[\w-]+$/.test(track.image) ? `${track.image}?w=320` : track.image }] : [{ src: "/icon.png", sizes: "512x512", type: "image/png" }],
       });
     }
-    session.playbackState = playing ? "playing" : "paused";
+  }, [track]);
+
+  useEffect(() => {
+    if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
+    navigator.mediaSession.playbackState = !track ? "none" : playing ? "playing" : "paused";
   }, [playing, track]);
 
   useEffect(() => () => { stopAll(); resetSpeech(); }, [resetSpeech, stopAll]);
 
   function markSpokenWord(audio: HTMLAudioElement) {
+    // Nobody sees the page: no work at all until it is shown again.
+    if (document.visibilityState === "hidden") return;
     const spoken = spokenRef.current;
     const api = highlightApi();
     const block = spoken ? attachedBlocks()?.[spoken.index] : null;
     if (!spoken || !api || !block) return;
     const ms = audio.currentTime * 1_000;
     const word = spoken.speech.words.find((item) => ms >= item.startMs && ms < item.endMs);
-    const range = word ? rangeForTextOffsets(block, word.textStart, word.textEnd) : null;
+    if (!word || word === markedWord.current) return;
+    markedWord.current = word;
+    const range = rangeForTextOffsets(block, word.textStart, word.textEnd);
     if (range) api.registry.set(wordHighlight, new api.Highlight(range));
   }
 
@@ -723,7 +744,7 @@ export function ListeningProvider({ children, naturalAccess, autoArchiveListened
 
   return (
     <Context.Provider value={value}>
-      {children}
+      <QueueChangedContext.Provider value={queueChanged}>{children}</QueueChangedContext.Provider>
       <p className="visually-hidden" role="status" aria-live="polite">{announcement}</p>
       <audio
         ref={audioRef}

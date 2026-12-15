@@ -1,7 +1,7 @@
 import { Braces, ChartNoAxesColumn, Download, Headphones, Highlighter, KeyRound, LockKeyhole, Mail, Newspaper, Play, Route, Rss, Save, SlidersHorizontal, Sparkles, Tags, Trash2, Upload } from "lucide-react";
 import type { Metadata } from "next";
 
-import Link from "next/link";
+import Link from "@/components/link";
 
 import { AccountSettings } from "@/components/account-settings";
 import { ActionForm } from "@/components/action-form";

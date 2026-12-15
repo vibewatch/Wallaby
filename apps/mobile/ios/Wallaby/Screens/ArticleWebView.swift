@@ -89,24 +89,26 @@ struct ArticleWebView: UIViewRepresentable {
                 let height = scroll.contentSize.height - scroll.bounds.height
                 guard height > 0 else { return }
                 let fraction = min(1, max(0, (scroll.contentOffset.y + scroll.adjustedContentInset.top) / height))
-                DispatchQueue.main.async {
-                    MainActor.assumeIsolated {
-                        // One step of more than a fifth of the article that the reader didn't scroll
-                        // themselves is a jump (a footnote link): the place before it counts until they're back.
-                        let previous = self.last
-                        self.last = fraction
-                        if !self.restoring, self.jumpedFrom == nil, abs(fraction - previous) > 0.2 { self.jumpedFrom = self.progress; self.scrolled = true }
-                        if let from = self.jumpedFrom {
-                            guard abs(fraction - from) <= 0.1 else { return }
-                            self.jumpedFrom = nil
-                        }
-                        self.progress = fraction
-                        if abs(fraction - self.reported) >= 0.005 || (fraction != self.reported && (fraction == 0 || fraction == 1)) {
-                            self.reported = fraction
-                            self.parent.onProgress(fraction)
-                        }
+                // UIKit moves the scroll view on the main thread, every frame while scrolling: the
+                // place is worked out right here, and only a report to the screen waits for the next
+                // turn of the main loop (the offset can change while SwiftUI is updating the view).
+                let handle = { MainActor.assumeIsolated {
+                    // One step of more than a fifth of the article that the reader didn't scroll
+                    // themselves is a jump (a footnote link): the place before it counts until they're back.
+                    let previous = self.last
+                    self.last = fraction
+                    if !self.restoring, self.jumpedFrom == nil, abs(fraction - previous) > 0.2 { self.jumpedFrom = self.progress; self.scrolled = true }
+                    if let from = self.jumpedFrom {
+                        guard abs(fraction - from) <= 0.1 else { return }
+                        self.jumpedFrom = nil
                     }
-                }
+                    self.progress = fraction
+                    if abs(fraction - self.reported) >= 0.005 || (fraction != self.reported && (fraction == 0 || fraction == 1)) {
+                        self.reported = fraction
+                        DispatchQueue.main.async { MainActor.assumeIsolated { self.parent.onProgress(fraction) } }
+                    }
+                } }
+                if Thread.isMainThread { handle() } else { DispatchQueue.main.async(execute: handle) }
             }
             web.scrollView.panGestureRecognizer.addTarget(self, action: #selector(dragged(_:)))
         }

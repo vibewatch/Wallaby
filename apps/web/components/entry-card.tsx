@@ -1,16 +1,22 @@
 import { Archive, Clock3, ExternalLink, Globe2, Play, Star } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 
 import { ActionForm } from "@/components/action-form";
 import { QueueButton } from "@/components/listening/queue-button";
 import { toggleArchived, toggleStarred } from "@/lib/actions";
 import { entryHref } from "@/lib/entry-list";
-import { mediaThumbnail } from "@/lib/media-access";
+import { mediaThumbnail, mediaThumbnailSet } from "@/lib/media-access";
 import { originalHref } from "@/lib/original-link";
 import { clampProgress, isFinished, isStarted, progressLabel } from "@/lib/reading-progress";
 import { searchSnippet, type LibraryEntry, type SearchTokens } from "@/lib/search";
 
-export function EntryCard({ entry, list = "", selectionFormId, highlight = null, compact = false, displayThumbnail = true, readingSpeed = 200 }: {
+/** How wide a card's cover is drawn (CSS pixels), per layout: phones show list covers across the card. */
+function coverSizes(grid: boolean, compact: boolean): string {
+  if (grid) return "(max-width: 720px) 100vw, 400px";
+  return compact ? "(max-width: 720px) 85px, 112px" : "(max-width: 720px) 100vw, 160px";
+}
+
+export function EntryCard({ entry, list = "", selectionFormId, highlight = null, compact = false, grid = false, displayThumbnail = true, readingSpeed = 200 }: {
   entry: LibraryEntry;
   /** The library query this card is listed under, so the reader can return to it. */
   list?: string;
@@ -18,6 +24,8 @@ export function EntryCard({ entry, list = "", selectionFormId, highlight = null,
   /** Search terms to preview in context instead of the stored summary. */
   highlight?: SearchTokens | null;
   compact?: boolean;
+  /** Listed in the grid layout rather than as rows. */
+  grid?: boolean;
   displayThumbnail?: boolean;
   readingSpeed?: number;
 }) {
@@ -33,7 +41,7 @@ export function EntryCard({ entry, list = "", selectionFormId, highlight = null,
       {selectionFormId ? <input className="entry-select" type="checkbox" name="ids" value={entry.id} form={selectionFormId} aria-label={`Select ${entry.title}`} /> : null}
       {displayThumbnail ? <Link href={href} className="entry-cover" aria-hidden="true" tabIndex={-1}>
         {/* eslint-disable-next-line @next/next/no-img-element -- stored images have their own thumbnails (/media/<id>?w=), and next/image would fetch any site's images from the server */}
-        {entry.previewPicture ? <img src={mediaThumbnail(entry.previewPicture, 640)} alt="" loading="lazy" decoding="async" /> : <span className="cover-placeholder"><span>{entry.domainName?.slice(0, 1).toUpperCase() ?? "W"}</span><small>{entry.domainName ?? "Saved reading"}</small></span>}
+        {entry.previewPicture ? <img src={mediaThumbnail(entry.previewPicture, 640)} srcSet={mediaThumbnailSet(entry.previewPicture)} sizes={coverSizes(grid, compact)} alt="" loading="lazy" decoding="async" /> : <span className="cover-placeholder"><span>{entry.domainName?.slice(0, 1).toUpperCase() ?? "W"}</span><small>{entry.domainName ?? "Saved reading"}</small></span>}
       </Link> : null}
       <div className="entry-card-body">
         <div className="entry-meta">

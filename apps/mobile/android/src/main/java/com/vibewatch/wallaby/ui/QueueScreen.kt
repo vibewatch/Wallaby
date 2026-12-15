@@ -38,6 +38,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,7 +67,10 @@ import kotlinx.coroutines.launch
 fun QueueScreen(graph: AppGraph, onBack: () -> Unit, bottomInset: Dp = 0.dp) {
     val context = LocalContext.current
     val resources = LocalResources.current
-    val listen by graph.listen.states.collectAsStateWithLifecycle()
+    // The queue and what plays, not each sentence read: the list isn't composed again as the voice reads.
+    val listenState = graph.listen.states.collectAsStateWithLifecycle()
+    val queue by remember { derivedStateOf { listenState.value.queue } }
+    val playingKey by remember { derivedStateOf { listenState.value.track?.key } }
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var confirmClear by remember { mutableStateOf(false) }
@@ -92,7 +96,7 @@ fun QueueScreen(graph: AppGraph, onBack: () -> Unit, bottomInset: Dp = 0.dp) {
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.action_back)) } },
                 actions = {
                     IconButton(onClick = { change { graph.library.api.enqueueUnread().second } }) { Icon(Icons.Rounded.PlaylistAdd, stringResource(R.string.queue_add_unread)) }
-                    if (listen.queue.isNotEmpty()) IconButton(onClick = { confirmClear = true }) { Icon(Icons.Rounded.DeleteSweep, stringResource(R.string.queue_clear)) }
+                    if (queue.isNotEmpty()) IconButton(onClick = { confirmClear = true }) { Icon(Icons.Rounded.DeleteSweep, stringResource(R.string.queue_clear)) }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )
@@ -100,7 +104,7 @@ fun QueueScreen(graph: AppGraph, onBack: () -> Unit, bottomInset: Dp = 0.dp) {
         snackbarHost = { SnackbarHost(snackbar) },
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
-        if (listen.queue.isEmpty()) {
+        if (queue.isEmpty()) {
             Box(Modifier.padding(padding).fillMaxSize()) {
                 EmptyState(Icons.Rounded.Podcasts, stringResource(R.string.queue_empty_title), stringResource(R.string.queue_empty_body), stringResource(R.string.queue_add_unread), onAction = {
                     change { graph.library.api.enqueueUnread().second }
@@ -113,20 +117,20 @@ fun QueueScreen(graph: AppGraph, onBack: () -> Unit, bottomInset: Dp = 0.dp) {
                 modifier = Modifier.padding(padding).fillMaxSize().testTag("queue"),
             ) {
                 item(key = "play") {
-                    Button(onClick = { listen.queue.firstOrNull()?.let(::play) }, modifier = Modifier.fillMaxWidth()) {
+                    Button(onClick = { queue.firstOrNull()?.let(::play) }, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Rounded.PlayArrow, null)
                         Text("  ${stringResource(R.string.queue_play)}")
                     }
                 }
-                itemsIndexed(listen.queue, key = { _, item -> item.id }) { index, item ->
+                itemsIndexed(queue, key = { _, item -> item.id }) { index, item ->
                     val track = Track.of(item) ?: return@itemsIndexed
-                    val playing = listen.track?.key == track.key
+                    val playing = playingKey == track.key
                     QueueRow(
                         track = track,
                         playing = playing,
                         onPlay = { play(item) },
                         onUp = if (index > 0) ({ change { graph.library.api.moveQueueItem(item.id, index - 1) } }) else null,
-                        onDown = if (index < listen.queue.lastIndex) ({ change { graph.library.api.moveQueueItem(item.id, index + 1) } }) else null,
+                        onDown = if (index < queue.lastIndex) ({ change { graph.library.api.moveQueueItem(item.id, index + 1) } }) else null,
                         onRemove = { change { graph.library.dequeue(item) } },
                         modifier = Modifier.animateItem(),
                     )

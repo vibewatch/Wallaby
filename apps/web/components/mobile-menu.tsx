@@ -1,7 +1,7 @@
 "use client";
 
 import { CircleHelp, Headphones, Highlighter, Import, LogOut, Menu, Search, Settings, Shield, Tags, NotebookPen, Sparkles, MessageCircleQuestion } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useState } from "react";
 
 import { logout } from "@/lib/actions";

@@ -1,7 +1,7 @@
 import { ArrowLeft, Search, Trash2, X } from "lucide-react";
 import type { Metadata } from "next";
 import Form from "next/form";
-import Link from "next/link";
+import Link from "@/components/link";
 import { notFound } from "next/navigation";
 
 import { ActionForm } from "@/components/action-form";

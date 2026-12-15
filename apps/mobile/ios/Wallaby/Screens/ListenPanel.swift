@@ -122,12 +122,16 @@ struct ListenPanel: View {
 private struct SpokenText: View {
     let text: String
     let spoken: Spoken
+    @Environment(AppModel.self) private var app
 
     var body: some View {
         Text(attributed)
             .font(.system(.body, design: .serif))
             .lineLimit(3)
             .accessibilityHidden(true)
+            // The voice follows each word only while a view like this one shows it.
+            .onAppear { app.wordsShown(true) }
+            .onDisappear { app.wordsShown(false) }
     }
 
     private var attributed: AttributedString {

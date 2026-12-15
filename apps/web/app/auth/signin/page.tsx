@@ -1,6 +1,6 @@
 import { ArrowDownToLine, BookOpenText, Highlighter, LockKeyhole } from "lucide-react";
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { redirect } from "next/navigation";
 
 import { SignInForm } from "@/components/sign-in-form";

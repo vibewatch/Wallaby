@@ -16,6 +16,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -257,10 +259,14 @@ class MainActivity : FragmentActivity() {
         requestedRoute.value?.let { route -> if (stack.lastOrNull() != route) stack = stack + route; requestedRoute.value = null }
         fun push(route: String) { stack = stack + route }
         fun pop() { stack = stack.dropLast(1) }
-        val listen by graph.listen.states.collectAsStateWithLifecycle()
-        val playing = listen.track != null && listen.narration.status != NarrationStatus.Idle
+        // Only what is playing matters here, not each sentence read: the mini player follows those itself.
+        val listenState = graph.listen.states.collectAsStateWithLifecycle()
+        val playingTrack by remember(listenState) {
+            derivedStateOf { listenState.value.let { if (it.narration.status != NarrationStatus.Idle) it.track else null } }
+        }
+        val playing = playingTrack != null
         val top = stack.lastOrNull()
-        val readingTrack = top != null && top.startsWith("entry:") && (listen.track as? Track.Article)?.entryId == top.split(":")[1]
+        val readingTrack = top != null && top.startsWith("entry:") && (playingTrack as? Track.Article)?.entryId == top.split(":")[1]
         val showMini = playing && !readingTrack
         val inset = if (showMini) 76.dp else 0.dp
 
@@ -304,10 +310,9 @@ class MainActivity : FragmentActivity() {
             }
             if (showMini) {
                 MiniPlayer(
-                    state = listen,
                     session = graph.listen,
                     onOpen = {
-                        when (val track = listen.track) {
+                        when (val track = graph.listen.state.track) {
                             is Track.Article -> push("entry:${track.entryId}")
                             else -> if (top != "queue") push("queue")
                         }

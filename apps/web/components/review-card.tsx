@@ -1,5 +1,5 @@
 import { Check, Highlighter, RotateCcw } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 
 import { ActionForm } from "@/components/action-form";
 import { reviewHighlight } from "@/lib/actions";

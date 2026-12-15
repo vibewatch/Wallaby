@@ -37,6 +37,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -53,8 +54,8 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -76,7 +77,8 @@ import kotlinx.coroutines.delay
  */
 @Composable
 fun ListenPanel(
-    state: ListenState,
+    /** Read here rather than by the caller, so only the panel is composed again as sentences change. */
+    states: State<ListenState>,
     session: ListenSession,
     onVoice: (NarrationVoice) -> Unit,
     onSpeed: (Float) -> Unit,
@@ -84,6 +86,7 @@ fun ListenPanel(
     modifier: Modifier = Modifier,
     onFollow: (() -> Unit)? = null,
 ) {
+    val state = states.value
     val narration = state.narration
     Surface(
         modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp).navigationBarsPadding().padding(bottom = 12.dp).testTag("listen-panel"),
@@ -128,7 +131,8 @@ fun ListenPanel(
 
 /** A slim player above the library and queue while something is being listened to. */
 @Composable
-fun MiniPlayer(state: ListenState, session: ListenSession, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+fun MiniPlayer(session: ListenSession, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+    val state by session.states.collectAsStateWithLifecycle()
     val track = state.track ?: return
     val narration = state.narration
     Surface(
@@ -221,17 +225,25 @@ private fun SpokenText(state: NarrationState, words: StateFlow<IntRange?>) {
     val start = sentence.first.coerceIn(0, state.text.length)
     val end = (sentence.last + 1).coerceIn(start, state.text.length)
     val highlight = MaterialTheme.colorScheme.primaryContainer
-    // Read here, so only this text redraws as the voice moves from word to word.
-    val word = words.collectAsStateWithLifecycle().value
-    val text = buildAnnotatedString {
-        append(state.text.substring(start, end))
-        if (word != null && word.first >= start && word.last < end) {
-            addStyle(SpanStyle(background = highlight, color = MaterialTheme.colorScheme.onPrimaryContainer), word.first - start, word.last + 1 - start)
-        }
-    }
+    val shown = remember(state.text, start, end) { state.text.substring(start, end) }
+    // The word is drawn behind the sentence from where it was laid out, and read only while drawing:
+    // as the voice moves from word to word this text is redrawn, not composed or laid out again.
+    val word = words.collectAsStateWithLifecycle()
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     Column(Modifier.heightIn(max = 120.dp).verticalScroll(rememberScrollState()).padding(end = 10.dp)) {
         // The sentence as a whole for screen readers; the moving word would be read out constantly.
-        Text(text, style = MaterialTheme.typography.bodyLarge, fontFamily = FontFamily.Serif, modifier = Modifier.testTag("listen-sentence"))
+        Text(
+            shown,
+            style = MaterialTheme.typography.bodyLarge,
+            fontFamily = FontFamily.Serif,
+            onTextLayout = { layout = it },
+            modifier = Modifier.testTag("listen-sentence").drawBehind {
+                val range = word.value ?: return@drawBehind
+                val laid = layout ?: return@drawBehind
+                if (range.first < start || range.last >= end || laid.layoutInput.text.length != end - start) return@drawBehind
+                drawPath(laid.getPathForRange(range.first - start, range.last + 1 - start), highlight)
+            },
+        )
     }
 }
 

@@ -194,7 +194,8 @@ Credits are shared with the web; see [Using Wallaby Studio](studio.md).
   plan). Nothing is said on a day with nothing new. The phone checks your
   instance itself, without a push service, so on iPhone the notice can come
   later than the briefing: iOS decides when apps refresh in the background.
-- **Keep articles for offline**: on Wi-Fi, the app keeps your listen queue,
+- **Keep articles for offline**: on Wi-Fi, and in the background only while
+  the phone charges, the app keeps your listen queue,
   then the newest unread and starred articles, with their voice and their
   pictures, within the storage limit you choose. **Save now** fills it at
   once, and **Clear** empties it. Very large pictures (over 1.5 MB) and
@@ -297,5 +298,5 @@ the link itself is read when you tap **Paste**, so iOS doesn't ask.
 | Saving from other apps | **Share → Save to Wallaby**, the text selection menu, the **Save copied link** shortcut | **Share → Wallaby** (the share extension), the **Save link** shortcut |
 | Highlight sentence | Media notification, lock screen, Android Auto | Siri and Shortcuts, CarPlay |
 | Reading a book page | ML Kit text recognition (bundled Latin-script model) | Vision text recognition |
-| Keeping articles offline | Background work on Wi-Fi with enough battery | Background app refresh on networks that are not metered |
+| Keeping articles offline | Background work on Wi-Fi while charging | Background processing while charging, not in Low Power Mode; voices only on networks that are not metered |
 | Where the token is kept | Android Keystore | iOS Keychain, on this device only |

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { serializeEntry, serializeExportEntry } from "@/lib/entry-serializer";
-import { mediaAccessToken, mediaThumbnail, verifyMediaAccess, withMediaAccess } from "@/lib/media-access";
+import { mediaAccessToken, mediaThumbnail, mediaThumbnailSet, verifyMediaAccess, withMediaAccess } from "@/lib/media-access";
 
 const imageId = "1b4e28ba-2fa1-41d2-883f-0016d3cca427";
 const day = 24 * 60 * 60 * 1_000;
@@ -15,6 +15,8 @@ describe("mediaThumbnail", () => {
     expect(mediaThumbnail(`/media/${imageId}?access=1.x`, 640)).toBe(`/media/${imageId}?access=1.x`);
     expect(mediaThumbnail(`https://elsewhere.example/media/${imageId}`, 640)).toBe(`https://elsewhere.example/media/${imageId}`);
     expect(mediaThumbnail("https://cdn.example/a.jpg", 320)).toBe("https://cdn.example/a.jpg");
+    expect(mediaThumbnailSet(`/media/${imageId}`)).toBe(`/media/${imageId}?w=160 160w, /media/${imageId}?w=320 320w, /media/${imageId}?w=640 640w`);
+    expect(mediaThumbnailSet("https://cdn.example/a.jpg")).toBeUndefined();
   });
 });
 

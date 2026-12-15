@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Form from "next/form";
-import Link from "next/link";
+import Link from "@/components/link";
 
 import { requireUser } from "@/lib/auth-user";
 import { db } from "@/lib/db";

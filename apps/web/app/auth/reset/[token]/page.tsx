@@ -1,6 +1,6 @@
 import { BookOpenText } from "lucide-react";
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 
 import { ResetPasswordForm } from "@/components/password-reset-forms";
 import { completePasswordReset } from "@/lib/actions";

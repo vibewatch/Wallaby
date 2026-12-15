@@ -3,19 +3,19 @@ package com.vibewatch.wallaby.ui
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import kotlinx.coroutines.Dispatchers
@@ -53,41 +53,42 @@ internal object PreviewImages {
             val scheme = URI(address).scheme?.lowercase()
             if (scheme != "https" && scheme != "http") return null
             val connection = URI(address).toURL().openConnection() as HttpURLConnection
-            try {
-                connection.instanceFollowRedirects = false
-                connection.connectTimeout = 10_000
-                connection.readTimeout = 15_000
-                connection.setRequestProperty("Accept", "image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8")
-                val status = connection.responseCode
-                if (status in 300..399) {
-                    address = URI(address).resolve(connection.getHeaderField("Location") ?: return null).toString()
-                    return@repeat
-                }
-                if (status !in 200..299) return null
-                val bytes = connection.inputStream.use { input ->
-                    val out = ByteArrayOutputStream()
-                    val buffer = ByteArray(16 * 1024)
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read < 0) break
-                        out.write(buffer, 0, read)
-                        if (out.size() > MAX_BYTES) return null
-                    }
-                    out.toByteArray()
-                }
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-                if (bounds.outWidth <= 0) return null
-                var sample = 1
-                while (bounds.outWidth / (sample * 2) >= targetWidth) sample *= 2
-                return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
-            } finally {
-                connection.disconnect()
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = 10_000
+            connection.readTimeout = 15_000
+            connection.setRequestProperty("Accept", "image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8")
+            // The body is read to its end or closed rather than the connection disconnected, so the
+            // connection goes back to the pool: the next image from the same host skips a new TLS handshake.
+            val status = connection.responseCode
+            if (status !in 200..299) {
+                runCatching { (connection.errorStream ?: connection.inputStream)?.use { it.skip(Long.MAX_VALUE) } }
+                if (status !in 300..399) return null
+                address = URI(address).resolve(connection.getHeaderField("Location") ?: return null).toString()
+                return@repeat
             }
+            val bytes = connection.inputStream.use { input ->
+                val out = ByteArrayOutputStream()
+                val buffer = ByteArray(16 * 1024)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    out.write(buffer, 0, read)
+                    if (out.size() > MAX_BYTES) { connection.disconnect(); return null }
+                }
+                out.toByteArray()
+            }
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            if (bounds.outWidth <= 0) return null
+            var sample = 1
+            while (bounds.outWidth / (sample * 2) >= targetWidth) sample *= 2
+            return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
         }
         return null
     }
 }
+
+private val WIDTH_PARAMETER = Regex("(^|&)w=")
 
 /**
  * Resolves a preview address against the instance, for images Wallaby stored itself under /media/;
@@ -98,7 +99,7 @@ internal fun previewAddress(baseUrl: String, image: String?, width: Int = 320): 
     if (image.isNullOrBlank()) return null
     val address = runCatching { URI("$baseUrl/").resolve(image.trim()) }.getOrNull() ?: return null
     val text = address.toString().takeIf { it.startsWith("https://") || it.startsWith("http://") } ?: return null
-    val stored = text.startsWith("${baseUrl.trimEnd('/')}/media/") && address.rawQuery?.let { Regex("(^|&)w=").containsMatchIn(it) } != true
+    val stored = text.startsWith("${baseUrl.trimEnd('/')}/media/") && address.rawQuery?.let { WIDTH_PARAMETER.containsMatchIn(it) } != true
     return if (stored) "$text${if (address.rawQuery == null) "?" else "&"}w=$width" else text
 }
 
@@ -114,13 +115,21 @@ fun RemoteImage(
     contentScale: ContentScale = ContentScale.Crop,
     placeholder: @Composable () -> Unit = {},
 ) {
-    var image by remember(url) { mutableStateOf<ImageBitmap?>(url?.let { PreviewImages.cached(it)?.asImageBitmap() }) }
-    val alpha by animateFloatAsState(if (image == null) 0f else 1f, tween(260), label = "image")
+    val cached = remember(url) { url?.let { PreviewImages.cached(it)?.asImageBitmap() } }
+    var image by remember(url) { mutableStateOf(cached) }
+    // An image already in memory shows at once; one that arrives fades in, drawn with a changing
+    // alpha rather than composed again each frame.
+    val alpha = remember(url) { Animatable(if (cached != null) 1f else 0f) }
     LaunchedEffect(url) {
-        if (url != null && image == null) image = PreviewImages.load(url, targetWidth)?.asImageBitmap()
+        if (url != null && image == null) {
+            image = PreviewImages.load(url, targetWidth)?.asImageBitmap() ?: return@LaunchedEffect
+            alpha.animateTo(1f, tween(260))
+        }
     }
+    val faded by remember(url) { derivedStateOf { alpha.value >= 1f } }
+    val shown = image
     Box(modifier) {
-        if (image == null || alpha < 1f) placeholder()
-        image?.let { Image(it, contentDescription = null, contentScale = contentScale, modifier = Modifier.matchParentSize().alpha(alpha)) }
+        if (shown == null || !faded) placeholder()
+        shown?.let { Image(it, contentDescription = null, contentScale = contentScale, modifier = Modifier.matchParentSize().graphicsLayer { this.alpha = alpha.value }) }
     }
 }

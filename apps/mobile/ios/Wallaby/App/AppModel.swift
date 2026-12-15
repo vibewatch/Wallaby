@@ -67,8 +67,11 @@ final class AppModel {
     @ObservationIgnored private var watching: Watching?
     @ObservationIgnored private var watchingWidget: Watching?
     @ObservationIgnored private var watchingWord: Watching?
-    /// Whether the app is in front, so the voice follows each word for the highlight.
+    /// Whether the app is in front, so the voice can follow each word for the highlight.
     @ObservationIgnored private var following = true
+    /// How many views showing the spoken word are on screen: with none (the library under the mini
+    /// player), the voice doesn't follow each word either.
+    @ObservationIgnored private var showingWords = 0
     @ObservationIgnored private lazy var nowPlaying = NowPlaying(app: self)
     @ObservationIgnored private lazy var liveListening = LiveListening()
 
@@ -162,6 +165,19 @@ final class AppModel {
     /// listening with the phone locked wakes it only now and then.
     func setFollowing(_ on: Bool) {
         following = on
+        applyFollowing()
+    }
+
+    /// A view showing the spoken word appeared ([shown]) or went away.
+    func wordsShown(_ shown: Bool) {
+        showingWords = max(0, showingWords + (shown ? 1 : -1))
+        applyFollowing()
+    }
+
+    private var followsWords: Bool { following && showingWords > 0 }
+
+    private func applyFollowing() {
+        let on = followsWords
         graph?.setFollowing(on: on)
         if !on { spoken.word = nil }
     }
@@ -266,7 +282,7 @@ final class AppModel {
             onRejected: { [weak self] in self?.rejected(connection) }
         )
         self.graph = graph
-        graph.setFollowing(on: following)
+        graph.setFollowing(on: followsWords)
         watching = graph.watchListen { [weak self] state in
             self?.listen = state
             self?.nowPlaying.update(state)

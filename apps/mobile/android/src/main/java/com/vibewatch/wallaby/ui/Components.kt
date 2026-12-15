@@ -30,10 +30,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -133,14 +133,17 @@ fun EmptyState(icon: ImageVector, title: String, body: String, action: String? =
     }
 }
 
-/** A shimmering stand-in for an article card while the library loads. */
+/**
+ * A shimmering stand-in for an article card while the library loads. The shimmer only changes the
+ * layer's alpha, so each frame is redrawn from the same picture: nothing is composed or laid out again.
+ */
 @Composable
 fun SkeletonCard() {
     val transition = rememberInfiniteTransition(label = "skeleton")
-    val shimmer by transition.animateFloat(0.35f, 0.8f, infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Reverse), label = "shimmer")
-    val tone = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = shimmer)
+    val shimmer = transition.animateFloat(0.35f, 0.8f, infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Reverse), label = "shimmer")
+    val tone = MaterialTheme.colorScheme.surfaceContainerHighest
     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(Modifier.padding(16.dp).graphicsLayer { alpha = shimmer.value }, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(Modifier.width(120.dp).height(12.dp).clip(CircleShape).background(tone))
                 Box(Modifier.fillMaxWidth().height(18.dp).clip(CircleShape).background(tone))

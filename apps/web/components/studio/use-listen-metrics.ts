@@ -15,31 +15,31 @@ function send(events: { kind: "listen_seconds" | "listen_completed"; entryId: st
  * the instance's own usage metrics (`POST /api/usage`, ignored when the reader opted out). Only
  * seconds and the entry id are sent; nothing about the article itself.
  */
-export function useListenMetrics(entryId: string | undefined, playing: boolean, paused: () => boolean = () => false): { completed: () => void } {
+export function useListenMetrics(entryId: string | undefined, playing: boolean): { completed: () => void } {
   const seconds = useRef(0);
-  // Read at each tick; kept out of the effect's dependencies so re-renders do not restart the count.
-  const pausedRef = useRef(paused);
-  useEffect(() => { pausedRef.current = paused; });
+  // When the listening now under way started being counted; null while nothing plays.
+  const since = useRef<number | null>(null);
 
   const flush = useCallback(() => {
+    if (since.current !== null) {
+      const now = performance.now();
+      seconds.current += (now - since.current) / 1_000;
+      since.current = now;
+    }
     const value = Math.round(seconds.current);
     seconds.current = 0;
     if (entryId && value > 0) send([{ kind: "listen_seconds", entryId, value }]);
   }, [entryId]);
 
+  // Time is measured from timestamps, so the page wakes once a minute while listening, not every second.
   useEffect(() => {
     if (!playing || !entryId) return;
-    let last = performance.now();
-    const timer = window.setInterval(() => {
-      const now = performance.now();
-      if (!pausedRef.current()) seconds.current += (now - last) / 1_000;
-      last = now;
-      if (seconds.current >= flushEverySeconds) flush();
-    }, 1_000);
+    since.current = performance.now();
+    const timer = window.setInterval(flush, flushEverySeconds * 1_000);
     return () => {
       window.clearInterval(timer);
-      if (!pausedRef.current()) seconds.current += (performance.now() - last) / 1_000;
       flush();
+      since.current = null;
     };
   }, [entryId, flush, playing]);
 

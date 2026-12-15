@@ -147,8 +147,11 @@ private struct SummaryTab: View {
         defer { loading = false }
         do {
             var artifact = try await graph.api.summary(entryId: entryId)
+            // Soon at first, then less often: each question wakes the radio.
+            var wait = 1.5
             while artifact.pending {
-                try await Task.sleep(for: .seconds(1.5))
+                try await Task.sleep(for: .seconds(wait))
+                wait = min(wait * 1.5, 10)
                 artifact = try await graph.api.artifact(id: artifact.id)
             }
             if let made = Summary.Companion.shared.of(artifact: artifact) { summary = made } else { error = artifact.error ?? "The summary could not be made." }
@@ -234,9 +237,15 @@ struct AskTab: View {
         streaming = ""
         Task {
             do {
+                // The answer streams in on the network's thread, a few characters at a time: they are
+                // gathered and shown at most ten times a second, not laid out again for every piece.
+                let pieces = StreamedPieces()
                 let answer = try await graph.api.ask(target: target, question: text, threadId: threadId) { delta in
-                    // The answer streams in on the network's thread.
-                    DispatchQueue.main.async { streaming = (streaming ?? "") + delta }
+                    guard pieces.add(delta) else { return }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                        let text = pieces.take()
+                        if !text.isEmpty, streaming != nil { streaming = (streaming ?? "") + text }
+                    }
                 }
                 threadId = answer.first as? String
                 if let message = answer.second { messages.append(message) }
@@ -290,11 +299,15 @@ private struct OverviewTab: View {
                     .buttonStyle(.borderless)
                 }
             }
-            .task {
-                await refresh()
-                while !Task.isCancelled {
-                    try? await Task.sleep(for: .seconds(3))
-                    if overviews.contains(where: { $0.pending }) { await refresh() }
+            .task { await refresh() }
+            // Asked after only while one is being written, soon at first and then less often.
+            .task(id: overviews.contains { $0.pending }) {
+                var wait = 3.0
+                while !Task.isCancelled, overviews.contains(where: { $0.pending }) {
+                    try? await Task.sleep(for: .seconds(wait))
+                    guard !Task.isCancelled else { return }
+                    wait = min(wait * 1.5, 20)
+                    await refresh()
                 }
             }
         }
@@ -321,5 +334,26 @@ private struct OverviewTab: View {
         Task {
             if let items = try? await graph.library.enqueueOverview(artifactId: overview.id, next: false) { graph.listen.setQueue(items: items) }
         }
+    }
+}
+
+/// Pieces of an answer arriving on the network's thread, gathered for the main thread to show together.
+private final class StreamedPieces: @unchecked Sendable {
+    private let lock = NSLock()
+    private var waiting = ""
+
+    /// Adds [piece]; true when it is the first since the last [take], so one showing should be planned.
+    func add(_ piece: String) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        let first = waiting.isEmpty
+        waiting += piece
+        return first && !piece.isEmpty
+    }
+
+    func take() -> String {
+        lock.lock(); defer { lock.unlock() }
+        let taken = waiting
+        waiting = ""
+        return taken
     }
 }

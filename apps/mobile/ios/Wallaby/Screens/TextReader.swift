@@ -118,17 +118,44 @@ struct ParagraphText: UIViewRepresentable {
 
     func updateUIView(_ view: UITextView, context: Context) {
         context.coordinator.onSelect = onSelect
-        let text = attributed()
-        if context.coordinator.shown != text {
-            context.coordinator.shown = text
-            view.attributedText = text
+        // The reader is drawn again as the voice moves from sentence to sentence; only a paragraph
+        // whose own marks changed is styled and laid out again.
+        let inputs = Inputs(paragraph: paragraph, style: style, sentence: sentence, word: word, size: view.traitCollection.preferredContentSizeCategory)
+        guard context.coordinator.inputs != inputs else { return }
+        context.coordinator.inputs = inputs
+        view.attributedText = attributed()
+    }
+
+    /// What the styled text is made from: the paragraph (the same object until the article's
+    /// paragraphs are made again), the style, the marks, and the Dynamic Type size.
+    struct Inputs: Equatable {
+        let paragraph: TextParagraph
+        let style: ReaderStyle
+        let sentence: NSRange?
+        let word: NSRange?
+        let size: UIContentSizeCategory
+
+        static func == (a: Inputs, b: Inputs) -> Bool {
+            a.paragraph === b.paragraph && a.style == b.style && a.sentence == b.sentence && a.word == b.word && a.size == b.size
         }
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
         let width = proposal.width ?? uiView.window?.bounds.width ?? 390
+        let coordinator = context.coordinator
+        // Laying the text out is the costly part: a paragraph whose text and width are unchanged keeps its size.
+        if let measured = coordinator.measured, measured.width == width, measured.inputs == coordinator.inputs { return measured.size }
         let size = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
-        return CGSize(width: width, height: ceil(size.height))
+        let fitted = CGSize(width: width, height: ceil(size.height))
+        coordinator.measured = Measured(width: width, inputs: coordinator.inputs, size: fitted)
+        return fitted
+    }
+
+    /// The size last worked out, for the width and the inputs it was worked out for.
+    struct Measured {
+        let width: CGFloat
+        let inputs: Inputs?
+        let size: CGSize
     }
 
     private func attributed() -> NSAttributedString {
@@ -159,7 +186,8 @@ struct ParagraphText: UIViewRepresentable {
 
     final class Coordinator: NSObject, UITextViewDelegate {
         var onSelect: (NSRange) -> Void
-        var shown: NSAttributedString?
+        var inputs: Inputs?
+        var measured: Measured?
 
         init(onSelect: @escaping (NSRange) -> Void) { self.onSelect = onSelect }
 

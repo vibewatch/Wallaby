@@ -530,8 +530,7 @@ struct ArticleRow: View {
             }
             Spacer(minLength: 0)
             if let url = ImageAddress.url(base: baseUrl, image: entry.previewImage) {
-                AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { Color(.secondarySystemBackground) }
-                    .frame(width: 72, height: 72)
+                Thumbnail(url: url, side: 72)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                     .accessibilityHidden(true)
             }

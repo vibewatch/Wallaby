@@ -43,11 +43,14 @@ object BackgroundWork {
 
     fun schedule(context: Context) {
         val work = WorkManager.getInstance(context)
-        // Wi-Fi only, and not when the battery is low: a full article's voice plan can be a few megabytes.
-        val wifi = Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED).setRequiresBatteryNotLow(true).build()
-        work.enqueueUniquePeriodicWork(PREFETCH, ExistingPeriodicWorkPolicy.KEEP, PeriodicWorkRequestBuilder<PrefetchWorker>(6, TimeUnit.HOURS).setConstraints(wifi).build())
-        val online = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
-        work.enqueueUniquePeriodicWork(BRIEFING, ExistingPeriodicWorkPolicy.KEEP, PeriodicWorkRequestBuilder<BriefingWorker>(1, TimeUnit.HOURS).setConstraints(online).build())
+        // Wi-Fi only, and while charging: a full article's voice plan can be a few megabytes, and
+        // images and voices add up, so the regular top-up waits for the charger (usually overnight).
+        // Save now in Settings still runs at once.
+        val wifi = Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED).setRequiresCharging(true).build()
+        work.enqueueUniquePeriodicWork(PREFETCH, ExistingPeriodicWorkPolicy.UPDATE, PeriodicWorkRequestBuilder<PrefetchWorker>(6, TimeUnit.HOURS).setConstraints(wifi).build())
+        // The hourly look for today's briefing waits while the battery is low.
+        val online = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).setRequiresBatteryNotLow(true).build()
+        work.enqueueUniquePeriodicWork(BRIEFING, ExistingPeriodicWorkPolicy.UPDATE, PeriodicWorkRequestBuilder<BriefingWorker>(1, TimeUnit.HOURS).setConstraints(online).build())
     }
 
     /** Saves for offline now, from Settings or after the queue changed. */

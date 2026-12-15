@@ -104,8 +104,9 @@ Android uses the core's JVM build. iOS links it as the static framework
   highlight, since sending one twice would make two. Selecting several
   articles goes through `Library.updateAll`, `tagAll`, `enqueueAll` and
   `deleteAll`: the same per-article calls, four at a time, inside one store
-  batch, so offline each still folds into its own change. Android uses WorkManager, on an unmetered network with enough battery.
-  iOS uses background app refresh, and `NetworkCost` skips voice downloads on
+  batch, so offline each still folds into its own change. Android uses WorkManager, on an unmetered network while charging.
+  iOS uses a background processing task that needs a network and external
+  power and skips Low Power Mode, and `NetworkCost` skips voice downloads on
   costly networks.
 
 ## Playback

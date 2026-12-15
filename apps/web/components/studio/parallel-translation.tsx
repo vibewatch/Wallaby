@@ -1,7 +1,7 @@
 "use client";
 
 import { Languages, Loader2 } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useEffect, useRef, useState } from "react";
 
 import type { FeatureAccess } from "@/components/studio/upgrade-note";

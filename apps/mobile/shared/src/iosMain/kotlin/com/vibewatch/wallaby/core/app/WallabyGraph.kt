@@ -39,6 +39,8 @@ import com.vibewatch.wallaby.core.widget.ListenWidgetFeed
 import platform.Foundation.NSCalendar
 import platform.Foundation.NSDateFormatter
 import platform.Foundation.NSLocale
+import platform.Foundation.NSTimeZone
+import platform.Foundation.localTimeZone
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -112,8 +114,6 @@ class WallabyGraph(
     /** Delivers what the Continue listening widget should show, each time it changes. */
     fun watchWidget(onEach: (ListenWidget) -> Unit): Watching = watch(widget.filterNotNull(), onEach)
 
-    /** A library list for one screen, cleared with the graph. */
-    /** The library list; [savedOrder] and [saveOrder] keep the order chosen for each view on the phone. */
     /** What "Copy diagnostics" puts on the clipboard; the app names its own version and the system's. */
     @Throws(Exception::class)
     suspend fun diagnosticsReport(app: String, system: String, lastExit: String?): String = Diagnostics.report(
@@ -122,6 +122,7 @@ class WallabyGraph(
         lastExit = lastExit,
     )
 
+    /** The library list; [savedOrder] and [saveOrder] keep the order chosen for each view on the phone. */
     fun libraryModel(savedOrder: (LibraryView) -> LibraryOrder, saveOrder: (LibraryView, LibraryOrder) -> Unit): LibraryModel = LibraryModel(scope, kept = library::keptPage, waiting = library::waitingLinks, refused = library::refusedLinks, dismissRefused = library::dismissRefusedLinks, stuck = library::stuckChange, discardStuck = library::discardStuckChange, reading = library::continueReading, savedOrder = savedOrder, saveOrder = saveOrder) { request -> library.entries(request.view, request.query, request.page, request.tag, request.site, request.order, request.length) }
 
     @Throws(Exception::class)
@@ -170,12 +171,19 @@ class WallabyGraph(
     }
 }
 
+/** Made once: a date formatter is costly to set up, and the widget asks for the date with each change. */
+private val dayFormatter by lazy {
+    NSDateFormatter().apply {
+        calendar = NSCalendar(calendarIdentifier = platform.Foundation.NSCalendarIdentifierGregorian)!!
+        locale = NSLocale(localeIdentifier = "en_US_POSIX")
+        dateFormat = "yyyy-MM-dd"
+        // Follows the phone's time zone as it changes (travelling), though the formatter is kept.
+        timeZone = NSTimeZone.localTimeZone
+    }
+}
+
 /** The reader's local date, `YYYY-MM-DD`, as the briefing's date is written. */
-private fun localDate(): String = NSDateFormatter().apply {
-    calendar = NSCalendar(calendarIdentifier = platform.Foundation.NSCalendarIdentifierGregorian)!!
-    locale = NSLocale(localeIdentifier = "en_US_POSIX")
-    dateFormat = "yyyy-MM-dd"
-}.stringFromDate(NSDate())
+private fun localDate(): String = dayFormatter.stringFromDate(NSDate())
 
 /** Work started for Swift that it can stop (iOS ending background time): Swift's task cancellation doesn't reach Kotlin. */
 class Cancellable(private val stop: () -> Unit) {

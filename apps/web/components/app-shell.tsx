@@ -1,5 +1,5 @@
 import { Archive, BookOpenText, Headphones, CircleHelp, CircleUserRound, Clock3, Highlighter, Import, Library, LogOut, Plus, Search, Settings, Shield, Star, Tags, NotebookPen, Sparkles, MessageCircleQuestion } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { Suspense } from "react";
 
 import { logout } from "@/lib/actions";
