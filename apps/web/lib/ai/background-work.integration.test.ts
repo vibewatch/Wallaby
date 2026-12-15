@@ -154,6 +154,23 @@ describe("stale Studio items", () => {
     expect(artifacts.aiProviderPauseRemainingMs()).toBe(0);
   });
 
+  it("puts an item the provider failed on behind the rest of the queue", async () => {
+    const Anthropic = (await import("@anthropic-ai/sdk")).default;
+    artifacts.resetAiProviderOutage();
+    await db.aiArtifact.updateMany({ where: { status: "queued" }, data: { status: "failed" } });
+    const userId = await newUser();
+    const entryId = await newEntry(userId);
+    const first = await artifacts.requestArtifact(userId, "faq", { entryId });
+    const second = await artifacts.requestArtifact(userId, "timeline", { entryId });
+    await db.aiArtifact.update({ where: { id: first.id }, data: { createdAt: minutesAgo(10), updatedAt: minutesAgo(10) } });
+    expect(await artifacts.nextQueuedArtifactId()).toBe(first.id);
+
+    replies.push(async () => { throw new Anthropic.InternalServerError(500, undefined, "Internal error", new Headers()); });
+    expect(await artifacts.processArtifact(first.id, { retryProviderOutages: true })).toBeNull();
+    expect(await artifacts.nextQueuedArtifactId()).toBe(second.id);
+    artifacts.resetAiProviderOutage();
+  });
+
   it("uses an attempt for a call that timed out, and fails an item that has waited a day for its provider", async () => {
     const Anthropic = (await import("@anthropic-ai/sdk")).default;
     const { aiCalls } = await import("@/lib/metrics");

@@ -705,6 +705,7 @@ model FeedItem {
   /// SHA-256 of the item's id (or link).
   key            String
   url            String
+  /// When a check last found it in the feed (refreshed at most daily); pruning keeps what the feed still lists.
   createdAt      DateTime         @default(now())
   subscription   FeedSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
 

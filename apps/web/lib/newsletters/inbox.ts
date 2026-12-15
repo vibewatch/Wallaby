@@ -13,7 +13,7 @@ import { parseNewsletter, senderAllowed, type Newsletter } from "@/lib/newslette
 import { decryptSecret, encryptSecret } from "@/lib/secret-box";
 import { escapeHtml, parseTags, stripHtml } from "@/lib/text";
 import { guessTextLanguage } from "@/lib/text-language";
-import { runWorkerLoop, trackJob } from "@/lib/worker-jobs";
+import { markLoopAlive, runWorkerLoop, trackJob } from "@/lib/worker-jobs";
 
 const NEWSLETTER_CHECK_INTERVAL_MS = 15 * 60 * 1_000;
 const MAXIMUM_BACKOFF_MS = 6 * 60 * 60 * 1_000;
@@ -184,6 +184,8 @@ async function importFromMailbox(inbox: NewsletterInbox): Promise<InboxCheckResu
     try {
       const uids = (await client.search({ unKeyword: SKIPPED_KEYWORD }, { uid: true })) || [];
       for (const uid of uids.slice(0, MAXIMUM_MESSAGES_PER_CHECK)) {
+        // A long pass through many inboxes and messages is progress, not a stalled loop.
+        markLoopAlive();
         const range = String(uid);
         const header = await client.fetchOne(range, { size: true }, { uid: true });
         const message = header && (header.size ?? 0) <= MAXIMUM_MESSAGE_BYTES ? await client.fetchOne(range, { source: true }, { uid: true }) : null;
@@ -231,6 +233,7 @@ async function checkDueNewsletterInboxes(options: { now?: Date; limit?: number }
   for (const inbox of due) {
     const claimed = await db.newsletterInbox.updateMany({ where: { id: inbox.id, nextCheckAt: inbox.nextCheckAt }, data: { nextCheckAt: new Date(now.getTime() + CHECK_LEASE_MS) } });
     if (claimed.count !== 1) continue;
+    markLoopAlive();
     await checkNewsletterInbox(inbox, { now });
     checked += 1;
   }

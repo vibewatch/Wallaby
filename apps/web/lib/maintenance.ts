@@ -13,7 +13,7 @@ import { aggregateUsage, expiredUsageEvents } from "@/lib/usage-report";
  * with time alone: the summaries of the small imports feed checks queue,
  * failed Studio items, speech plans no one has read for 30 days (made again
  * when asked for), and the record of feed items seen more than 90 days ago
- * beyond the newest 500 of each feed (no feed still lists those, so none is
+ * beyond the newest 500 of each feed that the feed no longer lists (so none is
  * imported again). Every rule only removes records that the app already
  * rejects, or no longer needs, so pruning never changes behaviour; it only
  * bounds growth.
@@ -26,14 +26,24 @@ const retentionMs = { feedImports: 30 * day, failedArtifacts: 30 * day, speechPl
 /** Each feed's newest seen items kept however old, so a feed that lists old items never imports them again. */
 export const feedItemsKept = 500;
 
-/** Seen feed items older than the cutoff, beyond each subscription's newest `feedItemsKept`. */
+/** Items seen this long before a feed's latest fetched document are no longer listed by it. */
+const feedItemListedMarginMs = 7 * day;
+
+/**
+ * Seen feed items older than the cutoff, beyond each subscription's newest `feedItemsKept`, and no
+ * longer listed by the feed. A feed check refreshes the seen time (`createdAt`) of the items it
+ * lists (at most daily), so everything in the latest document is within a day of the newest; a feed
+ * answering "not modified" for months keeps them all.
+ */
 async function oldFeedItems(cutoff: Date): Promise<Prisma.FeedItemWhereInput[]> {
   const withOldItems = await db.feedItem.groupBy({ by: ["subscriptionId"], where: { createdAt: { lt: cutoff } }, _count: { _all: true } });
   const filters: Prisma.FeedItemWhereInput[] = [];
   for (const { subscriptionId } of withOldItems) {
     const kept = await db.feedItem.findFirst({ where: { subscriptionId }, orderBy: { createdAt: "desc" }, skip: feedItemsKept - 1, select: { createdAt: true } });
     if (!kept) continue;
-    const before = new Date(Math.min(kept.createdAt.getTime(), cutoff.getTime()));
+    const newest = await db.feedItem.findFirst({ where: { subscriptionId }, orderBy: { createdAt: "desc" }, select: { createdAt: true } });
+    const listed = (newest?.createdAt.getTime() ?? 0) - feedItemListedMarginMs;
+    const before = new Date(Math.min(kept.createdAt.getTime(), cutoff.getTime(), listed));
     filters.push({ subscriptionId, createdAt: { lt: before } });
   }
   return filters;

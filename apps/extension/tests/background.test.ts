@@ -288,6 +288,13 @@ describe("saves that wait for an unreachable instance", () => {
     expect(fetch).toHaveBeenCalledTimes(3);
   });
 
+  it("sends saves an earlier version queued, before saves recorded their instance", async () => {
+    store.pendingSaves = [{ url: "https://news.example.test/legacy", changes, queuedAt: Date.now() - 60_000 }];
+    started();
+    await vi.waitFor(() => expect(store.pendingSaves).toBeUndefined());
+    expect(saved("https://news.example.test/legacy")).toBe(true);
+  });
+
   it("drops a waiting save the instance refuses for good, with a note the popup shows", async () => {
     offline();
     await dispatch({ type: "save", url: "https://news.example.test/tides", changes });

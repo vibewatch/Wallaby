@@ -162,6 +162,9 @@ export function feedBackoffMs(failures: number): number {
   return Math.min(MAXIMUM_BACKOFF_MS, FEED_CHECK_INTERVAL_MS * 2 ** Math.max(0, failures - 1));
 }
 
+/** How stale an item's last-seen time may get before a check that lists it again refreshes it. */
+const FEED_ITEM_SEEN_REFRESH_MS = 24 * 60 * 60_000;
+
 async function recordFeedDocument(subscription: FeedSubscription, feed: ParsedFeed, response: FetchResult, now: Date): Promise<FeedSubscription> {
   const firstCheck = !subscription.lastCheckedAt;
   const unique = new Map<string, FeedItemData>();
@@ -196,8 +199,11 @@ async function recordFeedDocument(subscription: FeedSubscription, feed: ParsedFe
     failures: 0,
     error: null,
   };
-  const [, updated] = await db.$transaction([
-    db.feedItem.createMany({ data: fresh.map(([key, item]) => ({ subscriptionId: subscription.id, key, url: item.url })) }),
+  const [, , updated] = await db.$transaction([
+    db.feedItem.createMany({ data: fresh.map(([key, item]) => ({ subscriptionId: subscription.id, key, url: item.url, createdAt: now })) }),
+    // Items the feed still lists count as seen now (at most daily), so pruning never forgets one
+    // the feed would bring back.
+    db.feedItem.updateMany({ where: { subscriptionId: subscription.id, key: { in: [...seen] }, createdAt: { lt: new Date(now.getTime() - FEED_ITEM_SEEN_REFRESH_MS) } }, data: { createdAt: now } }),
     db.feedSubscription.update({ where: { id: subscription.id }, data }),
   ]);
   return updated;

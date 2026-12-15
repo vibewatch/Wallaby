@@ -429,7 +429,7 @@ describe("durable import queue", () => {
     expect(failedItem).toMatchObject({ status: "failed", attempts: 1, error: "Only web addresses can be saved, not ftp: links." });
   });
 
-  it("terminates a fifth job attempt even when an item still has retries left", async () => {
+  it("leaves items with retries left on a job's last attempt, since the turn itself didn't fail", async () => {
     const job = await queue.enqueueNormalizedImport(userId, "wallabag", [
       normalized(`https://example.com/fifth-attempt-${randomUUID()}`, "Final attempt"),
     ]);
@@ -437,28 +437,19 @@ describe("durable import queue", () => {
     await dbModule.db.importJobItem.updateMany({ where: { jobId: job.id }, data: { payload: { url: "https://example.com/incomplete" } } });
 
     expect(await queue.processImportJob(job.id, { now: new Date("2030-04-01T00:00:00Z") }))
-      .toMatchObject({ status: "failed", failed: 1, imported: 0 });
+      .toMatchObject({ status: "pending", failed: 0, imported: 0 });
+    expect(await dbModule.db.importJob.findUniqueOrThrow({ where: { id: job.id } })).toMatchObject({ attempts: 4, workerId: null });
     expect(await dbModule.db.importJobItem.findFirstOrThrow({ where: { jobId: job.id } }))
-      .toMatchObject({ status: "failed", attempts: 1, workerId: null, lockedAt: null });
-    expect(await queue.processImportJob(job.id, { now: new Date("2030-04-01T00:01:00Z") })).toBeNull();
+      .toMatchObject({ status: "pending", attempts: 1, workerId: null, lockedAt: null });
   });
 
-  it.each(["pending", "processing"])("recovers an already exhausted %s job into a terminal state", async (status) => {
-    const job = await queue.enqueueNormalizedImport(userId, "wallabag", [
-      normalized(`https://example.com/exhausted-${randomUUID()}`, "Exhausted claim"),
-    ]);
-    await dbModule.db.importJob.update({
-      where: { id: job.id },
-      data: { attempts: 5, status, lockedAt: status === "processing" ? new Date("2030-04-02T00:00:00Z") : null, workerId: "departed-worker" },
-    });
-    await dbModule.db.importJobItem.updateMany({ where: { jobId: job.id }, data: { status, workerId: "departed-worker" } });
+  it("finishes a long import whose last attempt is handed back after one slice", async () => {
+    const job = await queue.enqueueNormalizedImport(userId, "wallabag", Array.from({ length: 3 }, (_, index) =>
+      normalized(`https://example.com/last-slice-${randomUUID()}-${index}`, `Last slice ${index}`)));
+    await dbModule.db.importJob.update({ where: { id: job.id }, data: { attempts: 4 } });
 
-    await queue.processImportJob(job.id, { now: new Date("2030-04-02T00:10:00Z") });
-
-    expect(await dbModule.db.importJob.findUniqueOrThrow({ where: { id: job.id } }))
-      .toMatchObject({ status: "failed", failed: 1, attempts: 5, workerId: null, lockedAt: null, completedAt: new Date("2030-04-02T00:10:00Z") });
-    expect(await dbModule.db.importJobItem.findFirstOrThrow({ where: { jobId: job.id } }))
-      .toMatchObject({ status: "failed", workerId: null, lockedAt: null });
+    expect(await queue.processImportJob(job.id, { itemLimit: 2 })).toMatchObject({ status: "pending", imported: 2, failed: 0 });
+    expect(await queue.processImportJob(job.id, { itemLimit: 2 })).toMatchObject({ status: "completed", imported: 3, failed: 0 });
   });
 
   it("does not exceed an item's retry budget when recovering a crashed worker", async () => {

@@ -280,6 +280,16 @@ export async function recoverStaleArtifacts(where: Prisma.AiArtifactWhereInput =
 }
 
 /**
+ * The queued artifact to run next. Oldest change first: one put back after an outage goes behind
+ * the rest, so an artifact the provider keeps failing on doesn't hold up the others while it waits
+ * out its day.
+ */
+export async function nextQueuedArtifactId(): Promise<string | null> {
+  const next = await db.aiArtifact.findFirst({ where: { status: "queued" }, orderBy: [{ updatedAt: "asc" }, { createdAt: "asc" }], select: { id: true } });
+  return next?.id ?? null;
+}
+
+/**
  * Processes queued artifacts until stopped; with `once`, only what is queued now. Runs inside the
  * import worker. While the provider is down it pauses between artifacts, rather than failing every
  * one in the queue.
@@ -293,9 +303,9 @@ export async function runAiWorker({ once = false, signal }: { once?: boolean; si
       return true;
     }
     await recoverStaleArtifacts();
-    const next = await db.aiArtifact.findFirst({ where: { status: "queued" }, orderBy: { createdAt: "asc" }, select: { id: true } });
+    const next = await nextQueuedArtifactId();
     if (!next) return false;
-    if (await processArtifact(next.id, { signal, retryProviderOutages: !once })) processed += 1;
+    if (await processArtifact(next, { signal, retryProviderOutages: !once })) processed += 1;
     return true;
   });
   return processed;

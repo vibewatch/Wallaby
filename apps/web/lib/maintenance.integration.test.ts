@@ -116,6 +116,9 @@ describe("pruneExpiredRecords", () => {
     await seen(feed.id, maintenance.feedItemsKept - 10, ago(100), "old");
     await seen(feed.id, 20, ago(1), "new");
     await seen(quiet.id, 5, ago(300), "quiet");
+    // A long feed answering "not modified" for months: everything it lists is still listed.
+    const long = await db.feedSubscription.create({ data: { userId, url: `https://example.com/${randomUUID()}.xml`, title: "Long", tags: [] } });
+    await seen(long.id, maintenance.feedItemsKept + 100, ago(100), "long");
 
     const preview = await maintenance.pruneExpiredRecords({ now, dryRun: true });
     expect(preview).toMatchObject({ feedImports: 1, failedArtifacts: 1, speechPlans: 1, feedItems: 30 });
@@ -131,5 +134,6 @@ describe("pruneExpiredRecords", () => {
     expect(await db.feedItem.count({ where: { subscriptionId: feed.id } })).toBe(maintenance.feedItemsKept + 10);
     expect(await db.feedItem.count({ where: { subscriptionId: feed.id, key: { startsWith: "ancient" } } })).toBe(0);
     expect(await db.feedItem.count({ where: { subscriptionId: quiet.id } })).toBe(5);
+    expect(await db.feedItem.count({ where: { subscriptionId: long.id } })).toBe(maintenance.feedItemsKept + 100);
   });
 });

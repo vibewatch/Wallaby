@@ -398,7 +398,9 @@ async function reconcileImportJob(
   if (!client) return db.$transaction((transaction) => reconcileImportJob(job, now, failure, transaction, { handedBack }));
   await renewImportClaim(job, now, client);
   const jobId = job.id;
-  if (failure || job.attempts >= maximumJobAttempts) {
+  // Job attempts count turns that crashed or stalled; a turn that ran to its end (items left waiting
+  // for their own retry, or handed back) never fails the rest, which have their own attempt limit.
+  if (failure) {
     await client.importJobItem.updateMany({
       where: { jobId, status: { in: ["pending", "processing"] }, job: jobClaimWhere(job) },
       data: { status: "failed", error: failure ?? "Import worker retry limit reached", lockedAt: null, workerId: null },
@@ -418,10 +420,9 @@ async function reconcileImportJob(
       skipped,
       failed,
       error: failed ? `${failed} entries exhausted their retry limit` : skipped ? `${skipped} duplicate entries skipped` : null,
-      // A job handed back goes behind the jobs already waiting, and gets its attempt back.
-      ...(handedBack && !failure
-        ? { availableAt: new Date(Math.max(now.getTime(), Date.now(), next._min.availableAt?.getTime() ?? 0)), attempts: { decrement: 1 } }
-        : { availableAt: next._min.availableAt ?? now }),
+      // A job handed back goes behind the jobs already waiting. A turn that didn't fail gets its attempt back.
+      ...(handedBack ? { availableAt: new Date(Math.max(now.getTime(), Date.now(), next._min.availableAt?.getTime() ?? 0)) } : { availableAt: next._min.availableAt ?? now }),
+      ...(failure ? {} : { attempts: { decrement: 1 } }),
       lockedAt: null,
       heartbeatAt: null,
       workerId: null,

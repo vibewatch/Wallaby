@@ -143,6 +143,8 @@ describe("feed subscriptions", () => {
     const changed = await feeds.checkFeedSubscription(unchanged, { now: day(28) });
     expect(changed.etag).toBe('"v2"');
     expect((await queuedUrls())[1]).toEqual([`${PUBLIC}/posts/post-26`, `${PUBLIC}/posts/post-27`]);
+    // Items still listed count as seen at this check, so pruning keeps them.
+    expect(await db.feedItem.count({ where: { subscriptionId: subscription.id, createdAt: day(28) } })).toBe(27);
 
     // The import pipeline saves them with the subscription's tags.
     for (const job of await db.importJob.findMany({ where: { userId } })) await queue.processImportJob(job.id);
