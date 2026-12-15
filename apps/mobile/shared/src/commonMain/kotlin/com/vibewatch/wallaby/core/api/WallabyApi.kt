@@ -117,10 +117,24 @@ class WallabyApi(private val connection: Connection, private val transport: Http
     suspend fun summariesById(ids: List<String>): List<Entry> =
         if (ids.isEmpty()) emptyList() else get<EntryPage>("entries?ids=${ids.joinToString(",") { encode(it) }}").items
 
-    /** Several articles with their text, as [entry] gives each, in one request; unknown ids are left out. */
+    /**
+     * Several articles to keep offline, in one request (at most 100): each with its text as [entry]
+     * gives it, its paragraphs and its highlights. [known] maps ids to the [Entry.contentVersion] the
+     * phone keeps; those whose text is unchanged come without it (and without paragraphs).
+     * Unknown ids are left out.
+     */
     @Throws(Exception::class)
-    suspend fun entriesById(ids: List<String>): List<Entry> =
-        if (ids.isEmpty()) emptyList() else get<EntryPage>("entries?ids=${ids.joinToString(",") { encode(it) }}&include=content&highlights=1").items
+    suspend fun offlineCopies(ids: List<String>, known: Map<String, String> = emptyMap()): List<OfflineCopy> {
+        if (ids.isEmpty()) return emptyList()
+        val have = known.entries.joinToString(",") { (id, version) -> "${encode(id)}:${encode(version)}" }
+        val body = send("GET", "entries?ids=${ids.joinToString(",") { encode(it) }}&include=content,paragraphs,annotations&highlights=1" +
+            (if (have.isEmpty()) "" else "&known=$have"), null).body
+        val extras = decode<OfflineExtrasPage>(body).items.associateBy { it.id }
+        return decode<EntryPage>(body).items.map { entry ->
+            val more = extras[entry.id]
+            OfflineCopy(entry, more?.paragraphs, more?.annotations.orEmpty())
+        }
+    }
 
     /** An article with its text; the instance marks its paragraphs and the reader's highlights in it. */
     @Throws(Exception::class)

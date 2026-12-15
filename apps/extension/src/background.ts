@@ -70,9 +70,11 @@ async function handle(message: Message): Promise<Result> {
   const config = await connection();
   const client = new WallabyClient(config);
   if (message.type === "lookup") {
-    const entry = await client.find(message.url);
-    try { return { entry, tags: await client.tags() }; }
-    catch { return { entry, tags: [], warning: "Tag suggestions could not load. You can still enter tags manually." }; }
+    // Both at once, so the popup fills (and the network goes quiet) after one round trip.
+    const [found, tags] = await Promise.allSettled([client.find(message.url), client.tags()]);
+    if (found.status === "rejected") throw found.reason;
+    if (tags.status === "fulfilled") return { entry: found.value, tags: tags.value };
+    return { entry: found.value, tags: [], warning: "Tag suggestions could not load. You can still enter tags manually." };
   }
   if (message.type === "save") {
     let content: string | undefined;

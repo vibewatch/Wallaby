@@ -8,7 +8,9 @@ import com.vibewatch.wallaby.data.KeystoreSealer
 import com.vibewatch.wallaby.diagnostics.AppDiagnostics
 import com.vibewatch.wallaby.core.widget.ListenWidgets
 import com.vibewatch.wallaby.widget.ListenWidgetUpdates
+import com.vibewatch.wallaby.ui.PreviewImages
 import com.vibewatch.wallaby.work.BackgroundWork
+import java.util.concurrent.Executors
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -21,14 +23,25 @@ class WallabyApplication : Application() {
     val rejected = MutableStateFlow<String?>(null)
     /** The optional app lock; locked from the start of the process when it is on. */
     val appLock by lazy { AppLocks.load(this) }
+    /**
+     * Startup work no screen waits for (opening the image cache on disk) runs here, off the main
+     * thread, so the first frame comes sooner. Scheduling and cancelling background work stay on the
+     * caller's thread: WorkManager already does them on its own, and cancelling must come first.
+     */
+    private val chores = Executors.newSingleThreadExecutor { work -> Thread(work, "wallaby-chores").apply { isDaemon = true } }
 
     override fun onCreate() {
         super.onCreate()
         AppDiagnostics.install(this)
         // Preview images are kept on disk too, so a card seen before isn't downloaded again after
         // the app restarts (stored images are immutable; others follow their own caching headers).
-        runCatching { android.net.http.HttpResponseCache.install(java.io.File(cacheDir, "images"), 32L * 1024 * 1024) }
+        chores.execute { runCatching { android.net.http.HttpResponseCache.install(java.io.File(cacheDir, "images"), 32L * 1024 * 1024) } }
         connections.load()?.let { open(it) }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        PreviewImages.trim(level)
     }
 
     val graph: AppGraph? get() = mutableGraph.value

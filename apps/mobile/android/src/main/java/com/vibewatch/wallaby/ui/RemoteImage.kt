@@ -39,6 +39,20 @@ internal object PreviewImages {
 
     fun cached(url: String): Bitmap? = cache.get(url)
 
+    /**
+     * Gives memory back when the system asks: a quarter is kept once no screen shows (coming back
+     * redraws the cards on screen without decoding again), none once the app is in the background,
+     * where a smaller process is less likely to be killed and started again from cold.
+     */
+    fun trim(level: Int) {
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+            cache.evictAll()
+            synchronized(failed) { failed.clear() }
+        } else if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            cache.trimToSize(cache.maxSize() / 4)
+        }
+    }
+
     suspend fun load(url: String, targetWidth: Int): Bitmap? = withContext(Dispatchers.IO) {
         cache.get(url)?.let { return@withContext it }
         if (synchronized(failed) { url in failed }) return@withContext null

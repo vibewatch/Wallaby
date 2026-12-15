@@ -92,6 +92,8 @@ enum BackgroundRefresh {
         guard let graph = app.graph else { return }
         await app.handOverSavedOffline()
         _ = try? await graph.library.sync()
+        // Today's briefing is settled and was announced (or needn't be): nothing to ask until tomorrow.
+        if BriefingNotices.shared.nothingToAsk(kept: graph.store.briefing(), today: Self.today(), handled: app.settings.notifiedBriefing, notifying: app.settings.briefingNotifications) { return }
         if let preferences = try? await graph.loadPreferences() {
             app.settings.briefingTime = preferences.briefing.enabled ? preferences.briefing.time : nil
         }
@@ -116,6 +118,15 @@ enum BackgroundRefresh {
         scheduleKeepingOffline()
     }
 
+    /// The phone's date, `YYYY-MM-DD`, as briefings are dated.
+    static func today() -> String {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: Date())
+    }
+
     /// Says once that today's briefing is ready, or why there is none (see `BriefingNotices`); returns
     /// the notification it posted.
     @MainActor @discardableResult
@@ -124,12 +135,11 @@ enum BackgroundRefresh {
         let latest = try? await graph.library.latestBriefing()
         graph.widgetFeed.refresh()
         guard settings.briefingNotifications, let briefing = latest else { return nil }
-        let formatter = DateFormatter()
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd"
-        guard let notice = BriefingNotices.shared.of(briefing: briefing, today: formatter.string(from: Date()), notified: settings.notifiedBriefing) else { return nil }
-        settings.notifiedBriefing = briefing.id
+        let date = Self.today()
+        let found = BriefingNotices.shared.of(briefing: briefing, today: date, notified: settings.notifiedBriefing)
+        // Settled without a notice (nothing new today) counts as handled too, so the next checks rest.
+        if found != nil || BriefingNotices.shared.settled(briefing: briefing, today: date) { settings.notifiedBriefing = briefing.id }
+        guard let notice = found else { return nil }
         let content = UNMutableNotificationContent()
         content.title = notice.title
         content.body = notice.body

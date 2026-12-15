@@ -27,6 +27,8 @@ data class Entry(
     val listenParagraph: Int? = null,
     /** Set for a YouTube video, saved as its transcript. */
     val video: EntryVideo? = null,
+    /** A fingerprint of [content] as the instance sent it, for asking again without the same text. */
+    val contentVersion: String? = null,
 ) {
     /** The title to show: the address when the page had none. */
     val displayTitle: String get() = title.ifBlank { url }

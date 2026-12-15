@@ -552,14 +552,30 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
      * An article's speech plan: the copy kept offline when there is one for [voice], or pages from
      * the instance, falling back to the copy when the instance cannot be reached.
      */
-    fun plans(entryId: String): PlanSource = PlanSource { voice, from ->
-        val kept = store.plan(entryId, voice)?.page
-        if (kept != null) return@PlanSource kept.from(from)
-        try {
-            api.speech(entryId, voice, from)
-        } catch (error: WallabyException) {
-            if (!error.unreachable) throw error
-            throw WallabyException("This article’s voice isn’t saved for offline listening.", 0, "offline")
+    fun plans(entryId: String): PlanSource {
+        // Asked for the whole plan once already (it may be too large to send at once).
+        var askedWhole = false
+        return PlanSource { voice, from ->
+            withContext(storeDispatcher) {
+                val kept = store.plan(entryId, voice)?.page
+                if (kept != null) return@withContext kept.from(from)
+                try {
+                    if (from > 0 && !askedWhole) {
+                        askedWhole = true
+                        // Listening goes on past the first page: the rest comes in one request, kept with
+                        // the article, rather than a request (waking the radio) every few paragraphs.
+                        val whole = try { api.speechAll(entryId, voice) } catch (error: WallabyException) { if (error.unreachable) throw error else null }
+                        if (whole is Fetched.Fresh) {
+                            store.putPlan(entryId, voice, StoredPlan(whole.value, whole.etag))
+                            return@withContext whole.value.from(from)
+                        }
+                    }
+                    api.speech(entryId, voice, from)
+                } catch (error: WallabyException) {
+                    if (!error.unreachable) throw error
+                    throw WallabyException("This article’s voice isn’t saved for offline listening.", 0, "offline")
+                }
+            }
         }
     }
 
@@ -808,14 +824,29 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
         api.entries(LibraryView.Starred, perPage = 30).items.mapTo(ids) { it.id }
 
         var articles = 0
+        // Articles whose text came now, and those asked about (whose pictures may still be missing).
         val fetched = mutableSetOf<String>()
+        val asked = mutableSetOf<String>()
+        // Highlights still to send keep the phone's list of them.
+        val notesPending = store.changes().filter { it.highlightId != null }.mapNotNull { it.entryOf() }.toSet()
         for (chunk in ids.filterNot { store.isFresh(it, DAY_MS) }.chunked(BATCH)) {
-            val entries = api.entriesById(chunk)
+            // One request per batch brings text, paragraphs and highlights; text the phone already
+            // keeps (with its paragraphs) comes again only when it changed.
+            val known = chunk.mapNotNull { id ->
+                store.summary(id)?.contentVersion?.takeIf { store.hasText(id) && store.hasParagraphs(id) }?.let { id to it }
+            }.toMap()
+            val copies = api.offlineCopies(chunk, known)
             store.batch {
-                for (entry in entries) {
-                    store.putEntry(entry)
-                    fetched += entry.id
-                    articles++
+                for (copy in copies) {
+                    val id = copy.entry.id
+                    asked += id
+                    store.putEntry(copy.entry)
+                    copy.paragraphs?.let { store.putParagraphs(id, it) }
+                    if (id !in notesPending) store.putAnnotations(id, copy.annotations)
+                    if (copy.entry.content != null) {
+                        fetched += id
+                        articles++
+                    }
                 }
             }
         }
@@ -824,20 +855,17 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
         var failed = 0
         var voiceAllowed = withVoice
         val voicesReady = mutableSetOf<String>()
-        val notesPending = store.changes().filter { it.highlightId != null }.mapNotNull { it.entryOf() }.toSet()
         for (group in ids.filter { store.hasEntry(it) }.chunked(PARALLEL)) {
             val downloads = coroutineScope {
                 group.map { id ->
                     val wantsPlan = voiceAllowed && speechLanguageOf(store.summary(id)?.language) != null
                     val kept = if (wantsPlan) store.plan(id, voice) else null
-                    val pictures = if (images && id in fetched) store.entry(id)?.let(ArticleImages::sources).orEmpty() else emptyList()
-                    async { download(id, text = id in fetched, notes = id !in notesPending, plan = wantsPlan, voice, kept, pictures) }
+                    val pictures = if (images && (id in fetched || id in asked && !store.hasImages(id))) store.entry(id)?.let(ArticleImages::sources).orEmpty() else emptyList()
+                    async { download(id, plan = wantsPlan, voice, kept, pictures) }
                 }.awaitAll()
             }
             store.batch {
                 for (download in downloads) {
-                    download.paragraphs?.let { store.putParagraphs(download.id, it) }
-                    download.annotations?.let { store.putAnnotations(download.id, it) }
                     if (download.images.isNotEmpty()) store.putImages(download.id, download.images)
                     download.plan?.let { store.putPlan(download.id, voice, it); plans++ }
                 }
@@ -864,32 +892,20 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
     }
 
     /** What [prefetch] fetched for one article, for the caller to write to the store. */
-    private class Download(val id: String, val paragraphs: List<String>?, val annotations: List<Annotation>?, val images: Map<String, String>, val plan: StoredPlan?, val error: WallabyException?)
+    private class Download(val id: String, val images: Map<String, String>, val plan: StoredPlan?, val error: WallabyException?)
 
     /**
-     * Fetches, without writing, an article's paragraphs and highlights when its text was just fetched
-     * ([text]; highlights only when none are waiting to be sent, [notes]), and its plan when it
-     * changed since [kept]. Losing the connection is thrown; other failures come back in [Download.error].
+     * Fetches, without writing, an article's pictures and its plan when it changed since [kept].
+     * Losing the connection is thrown; other failures come back in [Download.error].
      */
-    private suspend fun download(id: String, text: Boolean, notes: Boolean, plan: Boolean, voice: String, kept: StoredPlan?, pictures: List<String>): Download {
-        var paragraphs: List<String>? = null
-        var annotations: List<Annotation>? = null
-        if (text) {
-            try {
-                paragraphs = api.paragraphs(id)
-                if (notes) annotations = api.annotations(id)
-            } catch (error: WallabyException) {
-                if (error.unreachable) throw error
-                // Without them the article still reads in the page view.
-            }
-        }
+    private suspend fun download(id: String, plan: Boolean, voice: String, kept: StoredPlan?, pictures: List<String>): Download {
         val images = keepImages(pictures)
-        if (!plan) return Download(id, paragraphs, annotations, images, null, null)
+        if (!plan) return Download(id, images, null, null)
         return try {
-            Download(id, paragraphs, annotations, images, fetchPlan(id, voice, kept), null)
+            Download(id, images, fetchPlan(id, voice, kept), null)
         } catch (error: WallabyException) {
             if (error.unreachable) throw error
-            Download(id, paragraphs, annotations, images, null, error)
+            Download(id, images, null, error)
         }
     }
 

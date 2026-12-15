@@ -63,6 +63,20 @@ class LibraryTest {
             """{"id":"${a.id}","url":"https://example.com/${a.id}","domain":"${if (a.id == "e1") "example.org" else "example.com"}","title":"Title ${a.id}","archived":${a.archived},"starred":${a.starred},"readingProgress":${a.progress},"listenParagraph":${a.paragraph},"tags":[${a.tags.joinToString(",") { "\"$it\"" }}]""" +
                 (if (content) ""","content":"<p>Text of ${a.id}</p>${a.pictures.joinToString("") { "<img src=\\\"$it\\\">" }}"""" else "") + "}"
 
+        fun contentOf(a: Article) = "<p>Text of ${a.id}</p>${a.pictures.joinToString("") { "<img src=\\\"$it\\\">" }}"
+        fun versionOf(a: Article) = "v" + (contentOf(a) + paragraphs.getValue(a.id).joinToString("|")).hashCode().toUInt().toString(16)
+
+        /** An entry as `ids` with `include` sends it: text, paragraphs and highlights, without the text the client [known] to have. */
+        fun copyJson(a: Article, include: List<String>, known: String?): String {
+            if ("content" !in include) return entryJson(a, false)
+            val version = versionOf(a)
+            val unchanged = known == version
+            val json = entryJson(a, !unchanged).removeSuffix("}") + ""","contentVersion":"$version"""" +
+                (if ("paragraphs" in include && !unchanged) ""","paragraphs":[${paragraphs.getValue(a.id).joinToString(",") { "\"$it\"" }}]""" else "") +
+                (if ("annotations" in include) ""","annotations":[${notes.filter { it.entryId == a.id }.joinToString(",") { noteJson(it) }}]""" else "")
+            return "$json}"
+        }
+
         fun plan(id: String, from: Int, count: Int, total: Int = 3): String {
             val paragraphs = (from until minOf(total, from + count)).joinToString(",") { i ->
                 """{"index":$i,"text":"P$i v$planVersion","chunks":[{"start":0,"end":2,"inputs":[[0,5,0]],"aligned":true,"words":[[0,2,1,1,-1]],"edges":[1,1]}]}"""
@@ -108,7 +122,9 @@ class LibraryTest {
                 }
                 method == "GET" && path == "entries" && query["ids"] != null -> {
                     val list = query.getValue("ids").split(",").mapNotNull { articles[it] }
-                    HttpResponse(200, """{"items":[${list.joinToString(",") { entryJson(it, query["include"] == "content") }}],"page":1,"perPage":${list.size},"total":${list.size}}""")
+                    val include = query["include"].orEmpty().split(",")
+                    val known = query["known"].orEmpty().split(",").filter { ":" in it }.associate { it.substringBefore(":") to it.substringAfter(":") }
+                    HttpResponse(200, """{"items":[${list.joinToString(",") { copyJson(it, include, known[it.id]) }}],"page":1,"perPage":${list.size},"total":${list.size}}""")
                 }
                 method == "GET" && path == "entries" -> {
                     val list = articles.values.filter {
@@ -287,6 +303,29 @@ class LibraryTest {
         assertEquals(listOf("e2"), library.queue().map { it.entry?.id })
         val missing = assertFailsWith<com.vibewatch.wallaby.core.api.WallabyException> { library.entry("e5") }
         assertEquals("offline", missing.code)
+    }
+
+    @Test fun listeningOnlinePastTheFirstPageFetchesTheRestOfThePlanOnce() = runTest {
+        val server = Server()
+        val library = Library(server.api, store())
+        val speech = { server.requests.count { it == "GET entries/e1/speech" } }
+        val plans = library.plans("e1")
+        assertEquals(listOf(0, 1, 2), plans.page("af_heart", 0).paragraphs.map { it.index })
+        assertEquals(1, speech())
+        // Further on: the whole plan, kept; later pages ask nothing.
+        assertEquals(listOf(2), plans.page("af_heart", 2).paragraphs.map { it.index })
+        assertEquals(2, speech())
+        assertEquals(listOf(1, 2), plans.page("af_heart", 1).paragraphs.map { it.index })
+        assertEquals(2, speech())
+        assertNotNull(library.store.plan("e1", "af_heart"))
+
+        // Too large to send at once: page by page, asking for the whole of it only once.
+        server.planTooLarge = true
+        val large = library.plans("e2")
+        large.page("af_heart", 1)
+        large.page("af_heart", 2)
+        assertEquals(3, server.requests.count { it == "GET entries/e2/speech" })
+        assertNull(library.store.plan("e2", "af_heart"))
     }
 
     @Test fun articlesChangedOrDeletedOnAnotherDeviceAreUpdatedOnThePhone() = runTest {
@@ -814,6 +853,27 @@ class LibraryTest {
         library.store.removeEntry("e1")
         assertTrue(library.store.usedBytes() < before)
         assertTrue(files.list("/offline".toPath()).none { it.name.startsWith("images-") })
+    }
+
+    @Test fun keepsArticlesInOneRequestAndDownloadsTextAgainOnlyWhenItChanged() = runTest {
+        val server = Server()
+        val library = Library(server.api, store())
+        assertEquals(2, library.prefetch("af_heart", unread = 2, withVoice = false).articles)
+        // Text, paragraphs and highlights come with the articles: nothing is asked per article.
+        assertTrue(server.requests.none { it.endsWith("/paragraphs") || it.endsWith("/annotations") }, server.requests.toString())
+        assertEquals(listOf("First paragraph of e1.", "Second paragraph of e1."), library.store.paragraphs("e1"))
+
+        // A day later: e2's text changed and e1 got a highlight on another device.
+        clock += 24L * 60 * 60 * 1000
+        server.paragraphs["e2"] = listOf("Rewritten.")
+        server.notes += Server.Note("n9", "e1", "First paragraph", "from the web")
+        server.requests.clear()
+        assertEquals(1, library.prefetch("af_heart", unread = 2, withVoice = false).articles)
+        assertTrue(server.requests.none { it.endsWith("/paragraphs") || it.endsWith("/annotations") }, server.requests.toString())
+        assertEquals(listOf("Rewritten."), library.store.paragraphs("e2"))
+        assertEquals(listOf("First paragraph of e1.", "Second paragraph of e1."), library.store.paragraphs("e1"))
+        assertEquals("<p>Text of e1</p>", library.keptEntry("e1")!!.content)
+        assertEquals(listOf("from the web"), library.store.annotations("e1")!!.map { it.text })
     }
 
     @Test fun searchesTheTextAndHighlightsOfKeptArticlesOffline() = runTest {

@@ -10,6 +10,19 @@ data class BriefingNotice(val title: String, val body: String, val playable: Boo
  * nothing for a day with nothing new (that is not news) or one still being made.
  */
 object BriefingNotices {
+    private val SETTLED = setOf("ready", "skipped", "failed")
+
+    /** Whether [briefing] is today's ([today], `YYYY-MM-DD`) and won't change again: ready, skipped or failed. */
+    fun settled(briefing: Briefing?, today: String): Boolean = briefing != null && briefing.date == today && briefing.status in SETTLED
+
+    /**
+     * Whether the hourly look for the briefing has nothing to ask the instance until tomorrow: [kept],
+     * the briefing the phone keeps, is today's and settled, and it was handled ([handled] is the id
+     * last announced, or settled without a notice) or the reader gets no notices ([notifying]).
+     */
+    fun nothingToAsk(kept: Briefing?, today: String, handled: String?, notifying: Boolean): Boolean =
+        settled(kept, today) && (!notifying || kept!!.id == handled)
+
     /** [today] is the reader's local date, `YYYY-MM-DD`; [notified] the briefing last announced. */
     fun of(briefing: Briefing?, today: String, notified: String?): BriefingNotice? {
         if (briefing == null || briefing.date != today || briefing.id == notified) return null

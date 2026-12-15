@@ -179,10 +179,18 @@ class OfflineStore(
     /** Whether the article's text is kept, without reading it. */
     fun hasText(id: String): Boolean = files.exists(htmlPath(id))
 
+    /** Whether pictures are kept for the article, without reading them. */
+    fun hasImages(id: String): Boolean = files.exists(imagesPath(id))
+
+    /** Whether the article's paragraphs are kept, without reading them. */
+    fun hasParagraphs(id: String): Boolean = files.exists(textPath(id))
+
     /** Keeps [entry]; its text, when it has some, goes in a file of its own so listing articles never reads it. */
     fun putEntry(entry: Entry) = batch {
         entry.content?.let { write(htmlPath(entry.id), String.serializer(), it, key(entry.id)) }
-        write(entryPath(entry.id), Entry.serializer(), entry.copy(content = null), key(entry.id))
+        // Without text, the kept text's version stays with it.
+        val version = entry.contentVersion ?: if (entry.content == null) summary(entry.id)?.contentVersion else null
+        write(entryPath(entry.id), Entry.serializer(), entry.copy(content = null, contentVersion = version), key(entry.id))
         // Articles opened are kept even with offline saving off, when nothing else evicts: well past
         // the limit, the least recently used go. (Keeping for offline evicts to the limit itself.)
         if (usedBytes() > limitBytes + limitBytes / 4) evict()

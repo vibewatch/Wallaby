@@ -3,9 +3,6 @@ Wallaby fonts
 Mona Sans (@fontsource-variable/mona-sans)
 Copyright 2022 The Mona Sans Project Authors (https://github.com/github/mona-sans), with Reserved Font Name "Mona" MonaSans-Italic[wdth,wght].ttf: Copyright 2022 The Mona Sans Project Authors (https://github.com/github/mona-sans), with Reserved Font Name "Mona"
 
-Noto Sans SC (@fontsource-variable/noto-sans-sc)
-Google Inc.
-
 JetBrains Mono (@fontsource-variable/jetbrains-mono)
 Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono) JetBrainsMono-Italic[wght].ttf: Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
 

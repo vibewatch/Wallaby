@@ -4,7 +4,8 @@ import { authenticateApiRequest, unauthorized } from "@/lib/api-auth";
 import { apiError, apiRoute, invalidRequest, jsonBodyLimits, readJson } from "@/lib/api";
 import { db } from "@/lib/db";
 import { createEntryWithResult, hashUrl, mergeIntoExistingEntry, PageUnavailableError, parseTags } from "@/lib/entries";
-import { entryApiSelect, serializeEntry } from "@/lib/entry-serializer";
+import { articleParagraphs } from "@/lib/ai/sources";
+import { entryApiSelect, serializeAnnotation, serializeEntry } from "@/lib/entry-serializer";
 import { parseEntryFilters } from "@/lib/entry-filters";
 import { entryOrderBy, parseEntrySort } from "@/lib/entry-sort";
 import { InvalidEntryUrlError, parseEntryUrl } from "@wallaby/shared";
@@ -21,14 +22,19 @@ import { recordUsageEvent } from "@/lib/usage";
  * looks up whether one address is saved, and `ids` (comma-separated, at most
  * 100) loads those entries in that order, skipping unknown ones: how the apps
  * keep many articles offline in one request. `include=content` adds article
- * HTML, and with it `highlights=1` marks the reader's highlights as the single
- * entry does.
+ * HTML and its `contentVersion`, and with it `highlights=1` marks the reader's
+ * highlights as the single entry does. With `ids`, `include` may also name
+ * `paragraphs` and `annotations` (comma-separated), so an app keeping articles
+ * offline needs one request rather than three per article; and `known`
+ * (`<id>:<contentVersion>`, comma-separated) leaves out the content and
+ * paragraphs of articles whose text the app already has as it is.
  */
 async function handleGET(request: Request) {
   const userId = await authenticateApiRequest(request);
   if (!userId) return unauthorized();
   const params = new URL(request.url).searchParams;
-  const content = params.get("include") === "content";
+  const include = new Set((params.get("include") ?? "").split(",").map((part) => part.trim()));
+  const content = include.has("content");
   const highlights = content && params.get("highlights") === "1";
 
   const lookup = params.get("url");
@@ -48,7 +54,13 @@ async function handleGET(request: Request) {
   if (ids !== null) {
     const wanted = [...new Set(ids.split(",").map((id) => id.trim()).filter(Boolean))];
     if (wanted.length > 100) return apiError(400, "too_many_ids", "Ask for at most 100 entries at a time.");
-    const items = await loadEntries(userId, wanted, content, highlights);
+    const known = new Map((params.get("known") ?? "").split(",").flatMap((pair) => {
+      const at = pair.lastIndexOf(":");
+      return at > 0 ? [[pair.slice(0, at).trim(), pair.slice(at + 1).trim()] as const] : [];
+    }));
+    const items = content
+      ? await loadOfflineCopies(userId, wanted, { highlights, paragraphs: include.has("paragraphs"), annotations: include.has("annotations"), known })
+      : await loadEntries(userId, wanted, false);
     return Response.json({ items, page: 1, perPage: wanted.length, total: items.length });
   }
 
@@ -89,6 +101,30 @@ async function loadEntries(userId: string, ids: string[], content: boolean, high
     if (!row) return [];
     const { annotations, ...entry } = row;
     return [serializeEntry({ ...entry, content: highlights ? highlightedContent(entry.content, annotations) : entry.content }, { content: true })];
+  });
+}
+
+/**
+ * Entries with their content, as the apps keep them offline: with `paragraphs` and `annotations`
+ * as asked. An entry whose `contentVersion` is the one the app gave in `known` comes without its
+ * content and paragraphs, which the app already has.
+ */
+async function loadOfflineCopies(userId: string, ids: string[], options: { highlights: boolean; paragraphs: boolean; annotations: boolean; known: Map<string, string> }) {
+  const rows = await db.entry.findMany({
+    where: { userId, id: { in: ids } },
+    select: { ...entryApiSelect, content: true, annotations: { orderBy: { createdAt: "asc" } } },
+  });
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  return ids.flatMap((id) => {
+    const row = byId.get(id);
+    if (!row) return [];
+    const { annotations, ...entry } = row;
+    const item: Record<string, unknown> = serializeEntry({ ...entry, content: options.highlights ? highlightedContent(entry.content, annotations) : entry.content }, { content: true });
+    const unchanged = options.known.get(id) === item.contentVersion;
+    if (unchanged) delete item.content;
+    else if (options.paragraphs) item.paragraphs = articleParagraphs(entry.content);
+    if (options.annotations) item.annotations = annotations.map(serializeAnnotation);
+    return [item];
   });
 }
 

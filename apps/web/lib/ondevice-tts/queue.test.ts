@@ -1,0 +1,48 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const synthesize = vi.hoisted(() => vi.fn());
+vi.mock("./client", () => ({
+  OnDeviceNarrationError: class extends Error { phase = "generate"; },
+  synthesizeNarrationOnDevice: synthesize,
+}));
+
+import { SpeechQueue } from "./queue";
+
+describe("SpeechQueue", () => {
+  let made = 0;
+  const revoked: string[] = [];
+
+  beforeEach(() => {
+    made = 0;
+    revoked.length = 0;
+    synthesize.mockImplementation(async (text: string) => {
+      made += 1;
+      return { audio: new Blob([new Uint8Array(44 + 48_000)], { type: "audio/wav" }), words: [{ word: text, startMs: 0, endMs: 10, textStart: 0, textEnd: text.length }], device: "wasm" };
+    });
+    let next = 0;
+    vi.spyOn(URL, "createObjectURL").mockImplementation(() => `blob:item-${next++}`);
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation((url) => { revoked.push(url); });
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("makes each item once, and lets go of the ones read long ago", async () => {
+    const queue = new SpeechQueue(["One.", "Two.", "Three.", "Four."].map((text) => ({ text, voice: "af_heart" })));
+    const first = await queue.render(0);
+    expect(first).toMatchObject({ url: "blob:item-0", durationMs: 1_000 });
+    expect(await queue.render(0)).toBe(first);
+    await queue.render(1);
+    await queue.render(2);
+    expect(made).toBe(3);
+
+    queue.forgetBefore(1);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(revoked).toEqual(["blob:item-0"]);
+    // The kept ones are not made again; a forgotten one is.
+    await queue.render(1);
+    expect(made).toBe(3);
+    await queue.render(0);
+    expect(made).toBe(4);
+    queue.dispose();
+  });
+});

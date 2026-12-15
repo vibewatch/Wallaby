@@ -230,3 +230,12 @@ sealed class Fetched<out T> {
 
 @Serializable
 internal data class ParagraphList(val paragraphs: List<String>)
+
+/** An article as [WallabyApi.offlineCopies] sends it: [entry] has no content, and [paragraphs] are null, when the phone's copy of the text is current. */
+class OfflineCopy(val entry: Entry, val paragraphs: List<String>?, val annotations: List<Annotation>)
+
+@Serializable
+internal class OfflineExtras(val id: String, val paragraphs: List<String>? = null, val annotations: List<Annotation> = emptyList())
+
+@Serializable
+internal class OfflineExtrasPage(val items: List<OfflineExtras>)

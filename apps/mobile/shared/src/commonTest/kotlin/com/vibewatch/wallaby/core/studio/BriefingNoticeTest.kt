@@ -4,7 +4,9 @@ import com.vibewatch.wallaby.core.api.Briefing
 import com.vibewatch.wallaby.core.api.BriefingEntry
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class BriefingNoticeTest {
     private val today = "2026-12-14"
@@ -25,5 +27,16 @@ class BriefingNoticeTest {
         assertEquals("Today’s briefing couldn’t be made", BriefingNotices.of(briefing("failed", "timeout"), today, null)?.title)
         assertNull(BriefingNotices.of(briefing("skipped", "no_new_articles"), today, null))
         assertNull(BriefingNotices.of(briefing("running"), today, null))
+    }
+
+    @Test fun restsUntilTomorrowOnceTodaysBriefingIsSettledAndHandled() {
+        // A quiet day (nothing new) is settled without a notice: handled once seen, then no more checks.
+        assertTrue(BriefingNotices.settled(briefing("skipped", "no_new_articles"), today))
+        assertTrue(BriefingNotices.nothingToAsk(briefing("skipped", "no_new_articles"), today, handled = "b1", notifying = true))
+        assertTrue(BriefingNotices.nothingToAsk(briefing("ready"), today, handled = null, notifying = false))
+        assertFalse(BriefingNotices.nothingToAsk(briefing("ready"), today, handled = null, notifying = true))
+        assertFalse(BriefingNotices.nothingToAsk(briefing("running"), today, handled = "b1", notifying = true))
+        assertFalse(BriefingNotices.nothingToAsk(briefing("ready", date = "2026-12-13"), today, handled = "b1", notifying = true))
+        assertFalse(BriefingNotices.nothingToAsk(null, today, handled = null, notifying = false))
     }
 }

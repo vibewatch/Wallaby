@@ -289,7 +289,7 @@ audit with a screen reader has not been done yet.
 
 **Decision.**
 - A warm paper background, near-black ink, and one terracotta accent.
-- Mona Sans for the interface and Noto Sans SC for Chinese.
+- Mona Sans for the interface, and the system's Chinese typeface for Chinese.
 - A serif for article text by default.
 - Light, dark and system themes, applied before the first paint.
 - All fonts are self-hosted.
@@ -297,8 +297,10 @@ audit with a screen reader has not been done yet.
 **Why.** A reading tool should get out of the way. The accent marks only what
 can be acted on. Serving fonts locally means readers never contact a font CDN.
 
-**Trade-offs.** A Chinese typeface is large. Fontsource splits it by Unicode
-range, so browsers download only the pieces a page actually uses.
+**Trade-offs.** Chinese looks a little different on each system (PingFang,
+Microsoft YaHei, Noto Sans CJK). A self-hosted Chinese typeface was dropped:
+even split by Unicode range, its style sheet held up every first paint and a
+Chinese page downloaded dozens of pieces, which costs time and battery.
 
 ## No compatibility while in testing
 

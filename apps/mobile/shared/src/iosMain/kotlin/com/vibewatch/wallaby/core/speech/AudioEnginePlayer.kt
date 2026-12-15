@@ -25,7 +25,8 @@ import platform.posix.memcpy
 
 /**
  * Plays float PCM through AVAudioEngine, one paragraph per buffer. Speed goes through a time-pitch
- * unit, so it changes at once and keeps the voice's pitch, like the web reader's playbackRate. The
+ * unit, so it changes at once and keeps the voice's pitch, like the web reader's playbackRate; at
+ * normal speed the unit is bypassed, so its processing doesn't run on every sample. The
  * app sets up the audio session (playback, spoken audio) and reacts to interruptions. The engine
  * is paused with the voice and stopped when nothing is going to play, so the audio hardware rests
  * and the app can be suspended.
@@ -62,7 +63,7 @@ class AudioEnginePlayer : PcmPlayer {
         try {
             ensureRunning()
             node.stop()
-            pitch.rate = speed
+            applySpeed()
             node.volume = volume
             node.scheduleBuffer(buffer, completionCallbackType = AVAudioPlayerNodeCompletionDataPlayedBack) { _ -> done.complete(Unit) }
             if (!paused.value) node.play()
@@ -101,7 +102,12 @@ class AudioEnginePlayer : PcmPlayer {
 
     override fun setSpeed(speed: Float) {
         this.speed = speed
+        applySpeed()
+    }
+
+    private fun applySpeed() {
         pitch.rate = speed
+        pitch.bypass = speed == 1f
     }
 
     override fun setVolume(volume: Float) {

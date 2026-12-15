@@ -8,6 +8,8 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -192,6 +194,12 @@ class Narrator(
     /** Starts reading at paragraph [from]. */
     fun start(from: Int = state.paragraph) {
         job?.cancel()
+        // Paragraphs skipped past are not made after all; what is already made is kept.
+        spoken.entries.removeAll { (index, speech) ->
+            val drop = index != from && index != from + 1 && !speech.isCompleted
+            if (drop) speech.cancel()
+            drop
+        }
         player.setSpeed(state.speed)
         val run = scope.launch { readFrom(from) }
         job = run
@@ -296,9 +304,10 @@ class Narrator(
                     return
                 }
                 val paragraph = speech(index).await()
-                // Prepare the next paragraph while this one plays; drop what has been read.
+                // Prepare the next paragraph while this one plays; drop what has been read, but for
+                // the last one, which Previous plays again.
                 if (index + 1 < count) speech(index + 1)
-                spoken.keys.filter { it < index }.forEach { spoken.remove(it) }
+                spoken.keys.filter { it < index - 1 }.forEach { spoken.remove(it) }
 
                 state = state.copy(
                     status = if (state.status == NarrationStatus.Paused) NarrationStatus.Paused else NarrationStatus.Playing,
@@ -342,7 +351,11 @@ class Narrator(
         scope.async(compute) {
             val paragraph = plan(index)
             val choice = modelChoice ?: throw WallabyException("This article has nothing to read aloud.")
-            speak(model(choice), paragraph, paragraph.voice ?: choice.voice, sampleRate)
+            val loaded = model(choice)
+            val job = coroutineContext.job
+            // A paragraph no longer wanted stops between model calls.
+            val stoppable = SpeechModel { ids, voice, speed -> job.ensureActive(); loaded.synthesize(ids, voice, speed) }
+            speak(stoppable, paragraph, paragraph.voice ?: choice.voice, sampleRate)
         }
     }
 

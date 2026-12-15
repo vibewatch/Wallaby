@@ -104,7 +104,7 @@ An entry:
 
 Images Wallaby downloaded with an article are on this instance, at `/media/<id>`, and are served only to their owner or for a shared entry. In `content` and `previewImage` they carry a signed link, `/media/<id>?access=…`, that loads without the token (a web view or offline download can use it as is) for one to two weeks; fetch the entry again for fresh links.
 
-Add `include=content` to any entry request to receive the sanitized article HTML as `content`. With `include=content&highlights=1` on `GET /api/entries/:id` (or on `GET /api/entries` with `ids`), the HTML is ready for a reader without JavaScript: each highlight is wrapped in `<mark class="wallaby-highlight" data-annotation-id="…" data-color="yellow">` (one mark per text run where a highlight crosses elements, such as into an `<em>`), and each readable block carries `data-paragraph="<index>"`, its index in `GET /api/entries/:id/paragraphs`. Only these marks and attributes are added; the article sanitizer keeps them.
+Add `include=content` to any entry request to receive the sanitized article HTML as `content`, with `contentVersion`, a short fingerprint of that HTML that changes with the text, its highlight marks, or its weekly image links. With `include=content&highlights=1` on `GET /api/entries/:id` (or on `GET /api/entries` with `ids`), the HTML is ready for a reader without JavaScript: each highlight is wrapped in `<mark class="wallaby-highlight" data-annotation-id="…" data-color="yellow">` (one mark per text run where a highlight crosses elements, such as into an `<em>`), and each readable block carries `data-paragraph="<index>"`, its index in `GET /api/entries/:id/paragraphs`. Only these marks and attributes are added; the article sanitizer keeps them.
 
 ### `GET /api/entries/:id/paragraphs`
 
@@ -130,7 +130,8 @@ Returns `{ "items": [entry], "page", "perPage", "total" }`.
 | `domain`, `language`, `httpStatus` | Domain contains, language code, HTTP status |
 | `notParsed`, `hasPreview`, `hasAnnotations`, `isShared` | `1` to require |
 | `url` | Look up one address instead: `items` holds the saved entry, or is empty |
-| `ids` | Load these entries instead, comma-separated, at most 100 (more answers `400` with `too_many_ids`): `items` holds them in that order, leaving out unknown ones. The apps keep articles offline this way, with `include=content&highlights=1` |
+| `ids` | Load these entries instead, comma-separated, at most 100 (more answers `400` with `too_many_ids`): `items` holds them in that order, leaving out unknown ones. The apps keep articles offline this way, with `include=content&highlights=1`. With `ids` and `include=content`, `include` may also name `paragraphs` (as `GET /api/entries/:id/paragraphs` gives them) and `annotations` (as `GET /api/entries/:id/annotations` gives them), comma-separated: `include=content,paragraphs,annotations` |
+| `known` | With `ids` and `include=content`: `<id>:<contentVersion>` pairs, comma-separated, for articles whose text the client already has. An entry whose `contentVersion` is still the one given comes without `content` and `paragraphs` (its other fields, and `annotations` when asked, are sent) |
 
 ### `POST /api/entries`
 

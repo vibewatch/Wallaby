@@ -14,7 +14,8 @@
   --gold: #bd8d48;
   --danger: #9f3d36;
   --serif: Iowan Old Style, Baskerville, "Times New Roman", serif;
-  --sans: var(--font-mona), "Noto Sans SC Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  /* Chinese comes from the system's own typeface (PingFang, Hiragino, Microsoft YaHei, Noto Sans CJK), as article text already does: no font file to download, and no style sheet of a hundred font ranges to wait for before every first paint. */
+  --sans: var(--font-mona), -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", sans-serif;
   --mono: var(--font-mono), ui-monospace, monospace;
   --reader-font-sans: var(--sans);
   --reader-font-serif: var(--serif);

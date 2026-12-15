@@ -314,6 +314,36 @@ describe("app readers without JavaScript", () => {
     expect(summaries.items[0]).not.toHaveProperty("content");
     expect((await list(`ids=${Array.from({ length: 101 }, (_, i) => `e${i}`).join(",")}`)).status).toBe(400);
   });
+
+  it("sends an app keeping articles offline their paragraphs and highlights, and leaves out text it already has", async () => {
+    signedIn.userId = await newUser();
+    const first = await newEntry(signedIn.userId);
+    const second = await newEntry(signedIn.userId, "<p>Second article.</p>");
+    await post(first, { quote: "Twice a day" });
+    type Copy = { id: string; content?: string; contentVersion: string; paragraphs?: string[]; annotations?: { quote: string }[] };
+    const list = async (query: string) => (await (await entriesRoute.GET(new Request(`https://read.example/api/entries?${query}`))).json() as { items: Copy[] }).items;
+
+    const [one, two] = await list(`ids=${first},${second}&include=content,paragraphs,annotations&highlights=1`);
+    const paragraphs = (await (await paragraphsRoute.GET(new Request(`https://read.example/api/entries/${first}/paragraphs`), { params: Promise.resolve({ id: first }) })).json()).paragraphs;
+    expect(one.paragraphs).toEqual(paragraphs);
+    expect(one.annotations?.map((annotation) => annotation.quote)).toEqual(["Twice a day"]);
+    expect(two).toMatchObject({ content: "<p data-paragraph=\"0\">Second article.</p>", paragraphs: ["Second article."], annotations: [] });
+    const single = await (await entryRoute.GET(new Request(`https://read.example/api/entries/${first}?include=content&highlights=1`), { params: Promise.resolve({ id: first }) })).json();
+    expect(single.contentVersion).toBe(one.contentVersion);
+
+    // Already kept: only what may have changed comes back, notes included.
+    const [same, changed] = await list(`ids=${first},${second}&include=content,paragraphs,annotations&highlights=1&known=${first}:${one.contentVersion},${second}:stale`);
+    expect(same).not.toHaveProperty("content");
+    expect(same).not.toHaveProperty("paragraphs");
+    expect(same).toMatchObject({ contentVersion: one.contentVersion, annotations: [{ quote: "Twice a day" }] });
+    expect(changed).toMatchObject({ content: two.content, paragraphs: ["Second article."] });
+
+    // A new highlight marks the text again, so its version changes.
+    await post(first, { quote: "Sailors say" });
+    const [marked] = await list(`ids=${first}&include=content&highlights=1&known=${first}:${one.contentVersion}`);
+    expect(marked.contentVersion).not.toBe(one.contentVersion);
+    expect(marked.content).toContain("wallaby-highlight");
+  });
 });
 
 describe("passages from paper books", () => {

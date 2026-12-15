@@ -5,7 +5,6 @@ import { cookies, headers } from "next/headers";
 import { ServiceWorker } from "@/components/service-worker";
 import { parseTheme, THEME_COOKIE, themeAttribute, themeBootstrapScript } from "@/lib/theme";
 
-import "@fontsource-variable/noto-sans-sc/wght.css";
 import "./globals.css";
 import "./studio.css";
 

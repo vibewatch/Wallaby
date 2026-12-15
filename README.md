@@ -66,7 +66,7 @@ The full index is [docs/README.md](docs/README.md).
 
 ## Licenses
 
-The interface uses Mona Sans, Noto Sans SC, and JetBrains Mono; the reader
+The interface uses Mona Sans and JetBrains Mono (Chinese is set in the system's typeface); the reader
 offers OpenDyslexic and Atkinson Hyperlegible; and PDF exports embed Unifont.
 All are self-hosted through Fontsource under the SIL Open Font License; their
 license texts ship in

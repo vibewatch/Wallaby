@@ -1,25 +1,17 @@
 /**
  * Main-thread client for on-device narration.
  *
- * Owns one long-lived worker (the model stays warm across articles) and turns
- * its streamed chunks into progressively longer WAV snapshots: the first once
- * a few seconds of speech exist, then each time the generated audio doubles,
- * then the final full-length audio. The Reader swaps snapshots into its single
- * `<audio>` element while preserving the playback position.
+ * Owns one long-lived worker (the model stays warm across articles) and gathers
+ * its streamed chunks into one WAV file per text, encoded once at the end.
  */
 import type { SpeechWord } from "./types";
 import { encodeWav, floatToPcm16, toSpeechWords } from "./narration";
 import { DEFAULT_PARADEE_VOICE } from "./voices";
 import type { OnDeviceWorkerRequest, OnDeviceWorkerResponse, RuntimeDevice } from "./types";
 
-/** Seconds of generated speech before the first playable snapshot. */
-const FIRST_SNAPSHOT_SECONDS = 12;
-
-export type OnDeviceNarrationSnapshot = {
+export type OnDeviceNarration = {
   audio: Blob;
   words: SpeechWord[];
-  /** True for the final, full-length snapshot. */
-  complete: boolean;
   device: RuntimeDevice;
 };
 
@@ -27,7 +19,6 @@ export type OnDeviceNarrationOptions = {
   voice?: string;
   speed?: number;
   signal?: AbortSignal;
-  onSnapshot: (snapshot: OnDeviceNarrationSnapshot) => void;
   /** Model download progress, 0–100, on first use. */
   onProgress?: (percent: number) => void;
 };
@@ -56,14 +47,14 @@ function getWorker(): Worker {
 }
 
 /**
- * Synthesizes `text` on device. Resolves after the final snapshot; rejects
+ * Synthesizes `text` on device. Resolves with the whole text's audio; rejects
  * with `OnDeviceNarrationError` on model-load or synthesis failure, or with
  * an `AbortError` when `signal` aborts.
  */
 export function synthesizeNarrationOnDevice(
   text: string,
-  { voice = DEFAULT_PARADEE_VOICE, speed = 1, signal, onSnapshot, onProgress }: OnDeviceNarrationOptions,
-): Promise<{ device: RuntimeDevice }> {
+  { voice = DEFAULT_PARADEE_VOICE, speed = 1, signal, onProgress }: OnDeviceNarrationOptions = {},
+): Promise<OnDeviceNarration> {
   const ttsWorker = getWorker();
   const requestId = ++nextRequestId;
 
@@ -72,7 +63,6 @@ export function synthesizeNarrationOnDevice(
     const words: SpeechWord[] = [];
     let sampleRate = 24_000;
     let totalSamples = 0;
-    let publishedSamples = 0;
     let device: RuntimeDevice = "wasm";
 
     const cleanup = () => {
@@ -80,16 +70,6 @@ export function synthesizeNarrationOnDevice(
       ttsWorker.removeEventListener("error", onError);
       signal?.removeEventListener("abort", onAbort);
     };
-
-    const publish = (complete: boolean) => {
-      publishedSamples = totalSamples;
-      onSnapshot({ audio: encodeWav(pcmChunks, sampleRate), words: [...words], complete, device });
-    };
-
-    const shouldPublish = () =>
-      publishedSamples === 0
-        ? totalSamples >= FIRST_SNAPSHOT_SECONDS * sampleRate
-        : totalSamples >= publishedSamples * 2;
 
     function onMessage(event: MessageEvent<OnDeviceWorkerResponse>) {
       const message = event.data;
@@ -106,7 +86,6 @@ export function synthesizeNarrationOnDevice(
           pcmChunks.push(floatToPcm16(message.samples));
           totalSamples += message.samples.length;
           words.push(...toSpeechWords(message.words));
-          if (shouldPublish()) publish(false);
           break;
         case "complete":
           cleanup();
@@ -114,8 +93,7 @@ export function synthesizeNarrationOnDevice(
             reject(new OnDeviceNarrationError("No speakable text", "generate"));
             return;
           }
-          publish(true);
-          resolve({ device });
+          resolve({ audio: encodeWav(pcmChunks, sampleRate), words, device });
           break;
         case "error":
           cleanup();

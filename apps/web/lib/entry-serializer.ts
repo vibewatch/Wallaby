@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import type { Annotation, Entry, Tag } from "@prisma/client";
 
 import { parseAnchors } from "@/lib/annotation-anchors";
@@ -15,13 +17,15 @@ type SerializableEntry = Pick<Entry,
  */
 export function serializeEntry(entry: SerializableEntry, { content = false, signMedia = true }: { content?: boolean; signMedia?: boolean } = {}) {
   const media = (value: string) => signMedia ? withMediaAccess(value, entry.userId) : value;
+  const html = content ? media(entry.content ?? "") : undefined;
   return {
     id: entry.id,
     url: entry.url,
     originUrl: entry.originUrl,
     title: entry.title,
     summary: entry.summary,
-    ...(content ? { content: media(entry.content ?? "") } : {}),
+    // The version lets an app that keeps the article ask again without downloading the same text (`known`).
+    ...(html !== undefined ? { content: html, ...(signMedia ? { contentVersion: contentVersion(html) } : {}) } : {}),
     domain: entry.domainName,
     language: entry.language,
     readingTime: entry.readingTime,
@@ -44,6 +48,14 @@ export function serializeEntry(entry: SerializableEntry, { content = false, sign
     createdAt: entry.createdAt.toISOString(),
     updatedAt: entry.updatedAt.toISOString(),
   };
+}
+
+/**
+ * A short fingerprint of an entry's content as served (highlights marked, image links signed): it
+ * changes when the text, a highlight, or the weekly image links change.
+ */
+export function contentVersion(html: string): string {
+  return createHash("sha256").update(html).digest("base64url").slice(0, 16);
 }
 
 export function serializeAnnotation(annotation: Annotation) {

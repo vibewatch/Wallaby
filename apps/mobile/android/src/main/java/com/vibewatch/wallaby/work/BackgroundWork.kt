@@ -98,16 +98,16 @@ class BriefingWorker(context: Context, parameters: WorkerParameters) : Coroutine
         // Today's briefing is settled and was announced (or needn't be): nothing to ask the instance
         // until tomorrow, so the hourly check costs no network and no work.
         val seen = applicationContext.getSharedPreferences("briefing", Context.MODE_PRIVATE)
-        val kept = graph.store.briefing()
-        if (kept != null && kept.date == LocalDate.now().toString() && kept.status in SETTLED &&
-            (!BackgroundWork.notifyBriefing(applicationContext) || seen.getString("notified", null) == kept.id)) return Result.success()
+        val today = LocalDate.now().toString()
+        if (BriefingNotices.nothingToAsk(graph.store.briefing(), today, seen.getString("notified", null), BackgroundWork.notifyBriefing(applicationContext))) return Result.success()
         // Kept offline for the Continue listening widget, which says how today's briefing is doing.
         val briefing = runCatching { graph.library.latestBriefing() }.getOrNull()
         withContext(Dispatchers.Main) { graph.widgetFeed.refresh() }
         if (briefing == null || !BackgroundWork.notifyBriefing(applicationContext)) return Result.success()
-        val notice = BriefingNotices.of(briefing, LocalDate.now().toString(), seen.getString("notified", null)) ?: return Result.success()
-        seen.edit { putString("notified", briefing.id) }
-        notify(applicationContext, notice)
+        val notice = BriefingNotices.of(briefing, today, seen.getString("notified", null))
+        // Settled without a notice (nothing new today) counts as handled too, so the next checks rest.
+        if (notice != null || BriefingNotices.settled(briefing, today)) seen.edit { putString("notified", briefing.id) }
+        if (notice != null) notify(applicationContext, notice)
         return Result.success()
     }
 
@@ -131,6 +131,5 @@ class BriefingWorker(context: Context, parameters: WorkerParameters) : Coroutine
 
     private companion object {
         const val BRIEFING_ID = 1
-        val SETTLED = setOf("ready", "skipped", "failed")
     }
 }

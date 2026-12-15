@@ -7,6 +7,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -137,6 +138,42 @@ class NarratorTest {
         narrator.previous()
         advanceUntilIdle()
         assertEquals("Word 0.", narrator.state.text)
+        narrator.release()
+    }
+
+    @Test fun makesEachParagraphOnceAndNotThoseSkippedPast() = runTest {
+        val made = mutableListOf<Int>()
+        // Token 10 + i marks paragraph i, so the model knows which one it speaks.
+        val counting = SpeechModel { ids, _, _ -> made += (ids[1] - 10).toInt(); Synthesis(FloatArray(ids.size * 2_400), FloatArray(ids.size) { 4f }) }
+        fun numbered(voice: String, from: Int) = page(voice, from, count = 4, total = 8).let { page ->
+            SpeechPlanPage(page.model, page.voice, page.sampleRate, page.paragraphCount, page.from, page.paragraphs.map { paragraph ->
+                PlannedParagraph(paragraph.index, paragraph.text, paragraph.chunks.map { chunk ->
+                    PlannedChunk(chunk.start, chunk.end, listOf(longArrayOf(0, 10L + paragraph.index, 11, 0)), chunk.aligned, chunk.words, chunk.edges)
+                })
+            })
+        }
+        val player = FakePlayer().apply { gate = CompletableDeferred() }
+        val later = CompletableDeferred<Unit>()
+        val narrator = Narrator(this, { voice, from -> if (from >= 4) later.await(); numbered(voice, from) }, { counting }, player, compute = StandardTestDispatcher(testScheduler))
+        narrator.start(0)
+        advanceUntilIdle()
+        assertEquals(listOf(0, 1), made)
+        narrator.next()
+        advanceUntilIdle()
+        // Previous plays the paragraph just read without making it again.
+        narrator.previous()
+        advanceUntilIdle()
+        assertEquals("Word 0.", narrator.state.text)
+        assertEquals(listOf(0, 1, 2), made)
+        // Skipped past before it is made (its plans are on their way): it isn't made after all.
+        narrator.start(5)
+        runCurrent()
+        narrator.start(3)
+        advanceUntilIdle()
+        later.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(3, narrator.state.paragraph)
+        assertEquals(listOf(0, 1, 2, 3, 4), made)
         narrator.release()
     }
 

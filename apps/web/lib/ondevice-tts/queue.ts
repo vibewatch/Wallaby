@@ -4,7 +4,7 @@
  * one item at a time. Items render in order through the single worker; asking for one also queues
  * nothing else, so callers prefetch the next item while the current one plays.
  */
-import { OnDeviceNarrationError, synthesizeNarrationOnDevice, type OnDeviceNarrationSnapshot } from "./client";
+import { OnDeviceNarrationError, synthesizeNarrationOnDevice, type OnDeviceNarration } from "./client";
 import type { ChineseSpeech } from "./kokoro-client";
 import { encodeWav } from "./narration";
 import type { SpeechWord } from "./types";
@@ -52,6 +52,22 @@ export class SpeechQueue {
     return pending;
   }
 
+  /**
+   * Lets go of the audio of items before `index`, so a long article doesn't keep all of its speech
+   * (about 3 MB a minute) while it is read. They are made again if asked for.
+   */
+  forgetBefore(index: number): void {
+    for (const [item, rendered] of this.rendered) {
+      if (item >= index) continue;
+      this.rendered.delete(item);
+      void rendered.then(({ url }) => {
+        if (!url) return;
+        URL.revokeObjectURL(url);
+        this.urls.delete(url);
+      }, () => undefined);
+    }
+  }
+
   /** Every item, in order, as one WAV file. */
   async combined(): Promise<Blob> {
     const parts: Int16Array[] = [];
@@ -80,27 +96,18 @@ export class SpeechQueue {
 
   private async synthesize(item: SpeechItem): Promise<RenderedSpeech> {
     if (this.controller.signal.aborted) throw new DOMException("Speech stopped", "AbortError");
-    let final: OnDeviceNarrationSnapshot | null = null;
+    let spoken: OnDeviceNarration;
     try {
-      await synthesizeNarrationOnDevice(item.text, {
-        voice: item.voice,
-        signal: this.controller.signal,
-        onProgress: this.onProgress,
-        onSnapshot: (snapshot) => {
-          if (snapshot.complete) final = snapshot;
-        },
-      });
+      spoken = await synthesizeNarrationOnDevice(item.text, { voice: item.voice, signal: this.controller.signal, onProgress: this.onProgress });
     } catch (error) {
       if (error instanceof OnDeviceNarrationError && error.phase === "generate" && error.message === "No speakable text") {
         return { url: "", audio: null, words: [], durationMs: 0 };
       }
       throw error;
     }
-    const snapshot = final as OnDeviceNarrationSnapshot | null;
-    if (!snapshot) return { url: "", audio: null, words: [], durationMs: 0 };
-    const url = URL.createObjectURL(snapshot.audio);
+    const url = URL.createObjectURL(spoken.audio);
     this.urls.add(url);
-    const durationMs = ((snapshot.audio.size - WAV_HEADER_BYTES) / 2 / SAMPLE_RATE) * 1_000;
-    return { url, audio: snapshot.audio, words: snapshot.words, durationMs };
+    const durationMs = ((spoken.audio.size - WAV_HEADER_BYTES) / 2 / SAMPLE_RATE) * 1_000;
+    return { url, audio: spoken.audio, words: spoken.words, durationMs };
   }
 }

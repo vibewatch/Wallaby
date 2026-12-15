@@ -85,8 +85,12 @@ object ListenWidgetUpdates {
         current.value = context.wallaby.graph?.widgetFeed?.snapshot() ?: ListenWidgets.disconnected
     }
 
-    /** Shows [widget] on every Continue listening widget. */
+    @Volatile private var pushed = false
+
+    /** Shows [widget] on every Continue listening widget; the same widget again wakes nothing. */
     fun show(context: Context, widget: ListenWidget) {
+        if (pushed && current.value == widget) return
+        pushed = true
         current.value = widget
         val appContext = context.applicationContext
         scope.launch { runCatching { ContinueListeningWidget().updateAll(appContext) } }

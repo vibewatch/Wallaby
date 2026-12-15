@@ -433,8 +433,9 @@ export function ListeningProvider({ children, naturalAccess, autoArchiveListened
       if (session === sessionRef.current) setPlaying(false);
       return;
     }
-    // Render the next paragraph while this one plays.
+    // Render the next paragraph while this one plays; keep the last one, for Previous, but not older ones.
     if (index + 1 < speech.length) void speech.render(index + 1).catch(() => undefined);
+    speech.forgetBefore(index - 1);
   }, [paragraphEnded]);
 
   const speakFrom = useCallback((index: number) => {
