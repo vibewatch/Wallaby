@@ -128,3 +128,21 @@ describe("personal API tokens", () => {
     expect(metrics.authFailures.get({ kind: "api_token" })).toBe(before + 2);
   });
 });
+
+describe("POST /api/tokens", () => {
+  it("refuses an oversized body without reading it all, though nobody is signed in yet", async () => {
+    const { POST } = await import("@/app/api/tokens/route");
+    let pulled = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled += 1;
+        if (pulled > 1_000) controller.close();
+        else controller.enqueue(new Uint8Array(16 * 1024).fill(32));
+      },
+    });
+    const response = await POST(new Request("https://wallaby.example/api/tokens", { method: "POST", body, duplex: "half" } as RequestInit));
+    expect(response.status).toBe(413);
+    // 64 KB is four 16 KB chunks; the rest of the 16 MB is never pulled.
+    expect(pulled).toBeLessThan(10);
+  });
+});

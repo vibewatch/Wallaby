@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { apiError, apiRoute } from "@/lib/api";
+import { apiError, apiRoute, jsonBodyLimits, readJson } from "@/lib/api";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -41,5 +41,44 @@ describe("apiRoute", () => {
 
   it("leaves error bodies outside a request without an id", async () => {
     expect(await apiError(400, "invalid_request", "No").json()).toEqual({ error: { code: "invalid_request", message: "No" } });
+  });
+});
+
+describe("readJson", () => {
+  /** A JSON body sent in chunks, without a Content-Length, as a client streaming it would. */
+  const streamed = (bytes: number) => new Request("https://wallaby.example/api/feeds", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    duplex: "half",
+    body: new ReadableStream({
+      start(controller) {
+        const text = JSON.stringify({ padding: "x".repeat(Math.max(0, bytes - 14)) });
+        for (let offset = 0; offset < text.length; offset += 8_192) controller.enqueue(new TextEncoder().encode(text.slice(offset, offset + 8_192)));
+        controller.close();
+      },
+    }),
+  } as RequestInit);
+
+  it("reads a body up to the default limit", async () => {
+    const result = await readJson(streamed(jsonBodyLimits.default - 100));
+    expect(result.ok).toBe(true);
+  });
+
+  it("refuses a larger body with 413 without needing its length declared", async () => {
+    const result = await readJson(streamed(jsonBodyLimits.default + 100));
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.response.status).toBe(413);
+    expect(await result.response.json()).toMatchObject({ error: { code: "body_too_large" } });
+  });
+
+  it("refuses a declared oversized body before reading it", async () => {
+    const request = new Request("https://wallaby.example/api/feeds", { method: "POST", headers: { "content-type": "application/json", "content-length": String(10 * 1024 * 1024) }, body: "{}" });
+    const result = await readJson(request);
+    expect(result.ok ? 200 : result.response.status).toBe(413);
+  });
+
+  it("takes a larger limit for routes that need one", async () => {
+    expect((await readJson(streamed(jsonBodyLimits.default + 100), jsonBodyLimits.annotation)).ok).toBe(true);
   });
 });

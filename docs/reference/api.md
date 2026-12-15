@@ -36,6 +36,7 @@ Unlike the rest of the API, this endpoint reads the body as JSON whatever its `C
 ## Conventions
 
 - Bodies are JSON only (`Content-Type: application/json`); anything else returns `415`. Unknown fields are rejected, not ignored. The exceptions are file uploads (a PDF to `POST /api/entries` and an OPML file to `POST /api/feeds/opml`) and [`POST /api/tokens`](#post-apitokens).
+- JSON bodies are limited to 64 KB, except saving an entry (`POST /api/entries`, 16 MB, room for captured page HTML) and annotations and book passages (512 KB). OPML uploads are limited to 2 MB and PDFs to the instance's PDF limit. A larger body answers `413 body_too_large` (or `opml_too_large`, `pdf_too_large`), with or without a `Content-Length`.
 - Fields are camelCase; times are ISO 8601 strings; IDs are opaque strings.
 - Every error has one shape, with a stable `code`:
 
@@ -53,7 +54,7 @@ Unlike the rest of the API, this endpoint reads the body as JSON whatever its `C
 | 403 | `insufficient_scope` |
 | 404 | `not_found` |
 | 409 | `not_ready` |
-| 413 | `pdf_too_large`, `opml_too_large`, `plan_too_large` |
+| 413 | `body_too_large`, `pdf_too_large`, `opml_too_large`, `plan_too_large`, `export_too_large` |
 | 415 | `unsupported_media_type`, `pdf_invalid` |
 | 422 | `page_unavailable`, `pdf_scanned`, `pdf_invalid`, `feed_not_found`, `feed_unavailable`, `invalid_opml`, `quote_not_found`, `unsupported_language`, `declined` |
 | 429 | `rate_limited`, `too_many_ai_requests` |
