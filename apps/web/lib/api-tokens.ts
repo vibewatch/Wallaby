@@ -6,10 +6,19 @@ import { consumeSignInGrant, createLoginChallenge, getLoginChallenge, TwoFactorR
 
 type HeaderSource = { get(name: string): string | null } | undefined;
 
-/** Creates a personal API token named [name] and returns it; only its hash is kept. */
-export async function issueApiToken(userId: string, name: string): Promise<string> {
+export const apiTokenScopes = ["read", "write"] as const;
+export type ApiTokenScope = (typeof apiTokenScopes)[number];
+/** The lifetimes offered when a token is created in Settings; null never expires. */
+export const apiTokenLifetimes = [null, 30, 90, 365] as const;
+
+/**
+ * Creates a personal API token named [name] and returns it; only its hash is kept. A `read`
+ * token may only make GET and HEAD requests. Without [expiresInDays] it lasts until revoked.
+ */
+export async function issueApiToken(userId: string, name: string, options: { scope?: ApiTokenScope; expiresInDays?: number | null } = {}): Promise<string> {
   const token = `wby_${randomBytes(32).toString("base64url")}`;
-  await db.apiToken.create({ data: { userId, name, tokenHash: createHash("sha256").update(token).digest("hex") } });
+  const expiresAt = options.expiresInDays ? new Date(Date.now() + options.expiresInDays * 24 * 60 * 60 * 1_000) : null;
+  await db.apiToken.create({ data: { userId, name, scope: options.scope ?? "write", expiresAt, tokenHash: createHash("sha256").update(token).digest("hex") } });
   return token;
 }
 

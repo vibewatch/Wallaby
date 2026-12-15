@@ -10,7 +10,14 @@ Create a personal token under **Settings → API access** and send it as a beare
 curl -H "Authorization: Bearer wby_…" https://wallaby.example/api/entries
 ```
 
-Tokens are shown once and stored only as hashes. Revoke them in Settings; an emailed or administrator password reset revokes all of them. Requests from the signed-in app also work with its session, but a write that the browser marks as coming from another site is refused.
+Tokens are shown once and stored only as hashes. Revoke them in Settings; an emailed or administrator password reset revokes all of them, while changing the password with the current one keeps them. Requests from the signed-in app also work with its session, but a write that the browser marks as coming from another site is refused.
+
+When you create a token in Settings you choose:
+
+- **Access**: *Read and write* (the default, and what every token made before this choice existed has), or *Read only*. A read-only token may make `GET` and `HEAD` requests; any other method answers `403 insufficient_scope`. Use it for dashboards, backups, and scripts that only export.
+- **Expiry**: never, 30 days, 90 days, or 1 year. An expired token answers `401 access_denied` like a revoked one.
+
+The token list shows each token's access, when it was created and last used, and when it expires. Tokens issued by [`POST /api/tokens`](#post-apitokens) to the phone apps are read and write and never expire.
 
 ### `POST /api/tokens`
 
@@ -43,6 +50,7 @@ Unlike the rest of the API, this endpoint reads the body as JSON whatever its `C
 | 400 | `invalid_request`, `invalid_json`, `invalid_url`, `too_many_ids` |
 | 401 | `access_denied`, `invalid_credentials`, `invalid_code` |
 | 402 | `plan_required`, `credits_exhausted` |
+| 403 | `insufficient_scope` |
 | 404 | `not_found` |
 | 409 | `not_ready` |
 | 413 | `pdf_too_large`, `opml_too_large`, `plan_too_large` |

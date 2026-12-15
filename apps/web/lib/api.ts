@@ -17,6 +17,14 @@ export function apiError(status: number, code: string, message: string, details?
   return Response.json({ error: { code, message, ...(details === undefined ? {} : { details }), ...(requestId ? { requestId } : {}) } }, { status });
 }
 
+/**
+ * Thrown by helpers that decide a request's answer before its handler does (an API token
+ * without the access the method needs); `apiRoute` answers with [response].
+ */
+export class ApiResponseError extends Error {
+  constructor(readonly response: Response) { super(`API request answered with ${response.status}`); }
+}
+
 /** The response with its `X-Request-Id`; a response whose headers are immutable (a redirect) is copied. */
 function withRequestIdHeader(response: Response, requestId: string): Response {
   try {
@@ -46,8 +54,11 @@ export function apiRoute<Request_ extends Request, Rest extends unknown[]>(handl
       } catch (error) {
         // Next.js's own control flow (notFound, redirect, dynamic rendering bailouts) is not a failure.
         unstable_rethrow(error);
-        log("error", "request.failed", { method: request.method, route }, error);
-        response = apiError(500, "internal_error", "Something went wrong on the server. Try again.");
+        if (error instanceof ApiResponseError) response = error.response;
+        else {
+          log("error", "request.failed", { method: request.method, route }, error);
+          response = apiError(500, "internal_error", "Something went wrong on the server. Try again.");
+        }
       }
       // Until the handler returns: a streamed body may take longer to finish.
       const seconds = (performance.now() - started) / 1000;

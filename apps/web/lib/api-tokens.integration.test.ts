@@ -6,8 +6,11 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 
 import { hash } from "bcryptjs";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { workspacePath } from "@/lib/workspace-path";
+
+// Only bearer tokens here: no cookie session.
+vi.mock("@/auth", () => ({ auth: async () => null }));
 
 const webRoot = new URL("..", import.meta.url).pathname;
 const execute = promisify(execFile);
@@ -15,6 +18,9 @@ const originalDatabaseUrl = process.env.DATABASE_URL;
 let directory: string;
 let dbModule: typeof import("./db");
 let tokens: typeof import("./api-tokens");
+let apiAuth: typeof import("./api-auth");
+let api: typeof import("./api");
+let metrics: typeof import("./metrics");
 
 beforeAll(async () => {
   directory = await mkdtemp(join(tmpdir(), "wallaby-api-tokens-"));
@@ -22,6 +28,9 @@ beforeAll(async () => {
   await execute(workspacePath("node_modules", ".bin", "prisma"), ["migrate", "deploy"], { cwd: webRoot, env: { ...process.env } });
   dbModule = await import("./db");
   tokens = await import("./api-tokens");
+  apiAuth = await import("./api-auth");
+  api = await import("./api");
+  metrics = await import("./metrics");
 }, 30_000);
 
 afterAll(async () => {
@@ -76,5 +85,46 @@ describe("signing an app in for a personal API token", () => {
     expect(last).toEqual({ status: "limited" });
     // Even the right password waits until the block ends.
     expect(await tokens.signInForToken({ username: "guessed-reader", password: "secret", deviceName: "x" })).toEqual({ status: "limited" });
+  });
+});
+
+describe("personal API tokens", () => {
+  const request = (method: string, token: string) => new Request("https://wallaby.example/api/entries", { method, headers: { authorization: `Bearer ${token}` } });
+
+  it("default to write access and no expiry, as tokens made before scopes existed", async () => {
+    const user = await dbModule.db.user.create({ data: { username: "scripting-reader" } });
+    const token = await tokens.issueApiToken(user.id, "Browser companion");
+    expect(await dbModule.db.apiToken.findUniqueOrThrow({ where: { tokenHash: hashOf(token) } })).toMatchObject({ scope: "write", expiresAt: null });
+    expect(await apiAuth.authenticateApiRequest(request("POST", token))).toBe(user.id);
+  });
+
+  it("with read access answer reads and refuse writes with 403", async () => {
+    const user = await dbModule.db.user.create({ data: { username: "read-only-reader" } });
+    const token = await tokens.issueApiToken(user.id, "Dashboard", { scope: "read" });
+    expect(await apiAuth.authenticateApiRequest(request("GET", token))).toBe(user.id);
+    expect(await apiAuth.authenticateApiRequest(request("HEAD", token))).toBe(user.id);
+    const handler = api.apiRoute(async (incoming: Request) => {
+      const userId = await apiAuth.authenticateApiRequest(incoming);
+      return userId ? Response.json({ userId }, { status: 201 }) : apiAuth.unauthorized();
+    });
+    for (const method of ["POST", "PATCH", "PUT", "DELETE"]) {
+      const response = await handler(request(method, token));
+      expect(response.status).toBe(403);
+      expect(await response.json()).toMatchObject({ error: { code: "insufficient_scope" } });
+    }
+  });
+
+  it("can expire, and an expired or unknown token is refused and counted", async () => {
+    const user = await dbModule.db.user.create({ data: { username: "expiring-reader" } });
+    const token = await tokens.issueApiToken(user.id, "Trial script", { expiresInDays: 30 });
+    const stored = await dbModule.db.apiToken.findUniqueOrThrow({ where: { tokenHash: hashOf(token) } });
+    expect(Math.round((stored.expiresAt!.getTime() - Date.now()) / 86_400_000)).toBe(30);
+    expect(await apiAuth.authenticateApiRequest(request("GET", token))).toBe(user.id);
+
+    const before = metrics.authFailures.get({ kind: "api_token" });
+    await dbModule.db.apiToken.update({ where: { id: stored.id }, data: { expiresAt: new Date(Date.now() - 1_000) } });
+    expect(await apiAuth.authenticateApiRequest(request("GET", token))).toBeNull();
+    expect(await apiAuth.authenticateApiRequest(request("GET", "wby_not-a-token"))).toBeNull();
+    expect(metrics.authFailures.get({ kind: "api_token" })).toBe(before + 2);
   });
 });

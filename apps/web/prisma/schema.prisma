@@ -346,6 +346,8 @@ model ApiToken {
   userId     String
   name       String
   tokenHash  String    @unique
+  /// "read" (GET and HEAD only) or "write" (everything).
+  scope      String    @default("write")
   lastUsedAt DateTime?
   expiresAt  DateTime?
   createdAt  DateTime  @default(now())

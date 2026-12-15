@@ -32,7 +32,7 @@ import { upsertSiteCredential } from "@/lib/site-credentials";
 import { parseTheme, THEME_COOKIE, type Theme, themes } from "@/lib/theme";
 import { type ActionResult, parseUndoToken, pluralizeEntries, undoFor } from "@/lib/toast";
 import { recordReview, ReviewNotFoundError, type ReviewResult } from "@/lib/review";
-import { issueApiToken } from "@/lib/api-tokens";
+import { apiTokenLifetimes, apiTokenScopes, issueApiToken } from "@/lib/api-tokens";
 import { issueFeedToken } from "@/lib/feed";
 import { signInRevocations, verifyCurrentPassword, verifyPasswordCredentials } from "@/lib/password-auth";
 import { isPasswordResetAvailable, requestPasswordReset, resetPassword } from "@/lib/password-reset";
@@ -622,7 +622,10 @@ export async function createApiToken(_state: TokenState, formData: FormData): Pr
   const user = await requireUser();
   const name = z.string().trim().min(1).max(100).safeParse(formData.get("name"));
   if (!name.success) return { error: "Give this token a short name." };
-  const token = await issueApiToken(user.id, name.data);
+  const scope = z.enum(apiTokenScopes).catch("write").parse(formData.get("scope") ?? "write");
+  const lifetime = Number(formData.get("expiresInDays"));
+  const expiresInDays = apiTokenLifetimes.find((days) => days === lifetime) ?? null;
+  const token = await issueApiToken(user.id, name.data, { scope, expiresInDays });
   revalidatePath("/entries/settings");
   return { token, connectQr: await appConnectionQr(token) };
 }
