@@ -47,7 +47,10 @@ These local archives are not disaster recovery: VM/disk loss can destroy both
 the live data and local archives. Before relying on the service for irreplaceable
 data, schedule consistent media/key backups alongside the PostgreSQL backup and test
 restoration. Follow [the production backup procedure](production.md#storage-and-backups).
-Old local archives are not automatically deleted.
+After a healthy deployment, only the ten newest archives and the ten newest
+PostgreSQL dumps are kept; older ones are deleted. Failed-upgrade directories
+(`failed-storage.*`) are never pruned. Only the running and previous Wallaby
+images are kept.
 
 ## Database credentials
 

@@ -16,8 +16,8 @@ Enter your instance's address (such as `https://read.example.com`), your
 username or email, and your password, and tap **Sign in**. If your account has
 two-step verification, enter the code from your authenticator app, a recovery
 code, or the code emailed to you. Signing in creates a token named after the
-phone (such as "Pixel 9 (Android app)"); the password isn't kept. The token is
-listed under **Settings → API access** on the web.
+phone (such as "Google Pixel 9 (Android app)" or "iPhone (iOS app)"); the
+password isn't kept. The token is listed under **Settings → API access** on the web.
 
 Or connect with a token instead: choose **API token**, then
 

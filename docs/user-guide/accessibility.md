@@ -32,7 +32,7 @@ Everything works from the keyboard:
 
 ## Screen readers
 
-Listening announces when it starts, pauses, resumes, finishes, stops, or
+Listening announces when it starts, pauses, resumes, stops, or
 switches voice, and while the natural voice is being prepared. It never
 announces each word or paragraph, so it does not talk over your screen reader.
 

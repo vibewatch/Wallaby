@@ -1,4 +1,4 @@
-Wallaby interface fonts
+Wallaby fonts
 
 Mona Sans (@fontsource-variable/mona-sans)
 Copyright 2022 The Mona Sans Project Authors (https://github.com/github/mona-sans), with Reserved Font Name "Mona" MonaSans-Italic[wdth,wght].ttf: Copyright 2022 The Mona Sans Project Authors (https://github.com/github/mona-sans), with Reserved Font Name "Mona"
@@ -8,6 +8,17 @@ Google Inc.
 
 JetBrains Mono (@fontsource-variable/jetbrains-mono)
 Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono) JetBrainsMono-Italic[wght].ttf: Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
+
+OpenDyslexic (@fontsource/opendyslexic), a reader typeface
+Copyright (c) 2019-07-29, Abbie Gonzalez (https://abbiecod.es|support@abbiecod.es),
+with Reserved Font Name OpenDyslexic.
+Copyright (c) 12/2012 - 2019
+
+Atkinson Hyperlegible (@fontsource/atkinson-hyperlegible), a reader typeface
+Copyright 2020 Braille Institute of America, Inc. AtkinsonHyperlegible-Italic.ttf: Copyright 2020 Braille Institute of America, Inc. AtkinsonHyperlegible-Bold.ttf: Copyright 2020 Braille Institute of America, Inc. AtkinsonHyperlegible-BoldItalic.ttf: Copyright 2020 Braille Institute of America, Inc.
+
+Unifont (@fontsource/unifont), embedded in PDF exports
+GNU Unifont Authors (https://unifoundry.com/unifont/index.html)
 
 These fonts are licensed under the SIL Open Font License, Version 1.1.
 The license text below applies to each font. A FAQ is available at:
