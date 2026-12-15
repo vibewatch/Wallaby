@@ -1,5 +1,6 @@
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 
+import { escapeHtml } from "./html";
 import { layoutPdfText, type PdfBlock, type PdfPageText } from "./pdf-layout";
 
 export type PdfLimits = {
@@ -108,8 +109,4 @@ function pdfDate(value: string | null): string | null {
   if (!match) return null;
   const date = new Date(Date.UTC(Number(match[1]), Number(match[2] ?? 1) - 1, Number(match[3] ?? 1), Number(match[4] ?? 0), Number(match[5] ?? 0), Number(match[6] ?? 0)));
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
-}
-
-function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" })[character]!);
 }

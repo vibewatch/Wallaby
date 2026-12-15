@@ -17,7 +17,7 @@ describe("article sources", () => {
     const formatted = formatSources([source]);
     expect(formatted.match(/<\/source>/g)).toHaveLength(1);
     expect(formatted.match(/<source /g)).toHaveLength(1);
-    expect(formatted).toContain('title="A &quot;title&quot; &lt;x>"');
+    expect(formatted).toContain('title="A &quot;title&quot; &lt;x&gt;"');
   });
 
   it("maps only real citation markers to sources", () => {

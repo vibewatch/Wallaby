@@ -1,8 +1,8 @@
-import { createHash } from "node:crypto";
 import { isIP } from "node:net";
 
 import { db } from "@/lib/db";
 import { databaseProvider } from "@/lib/database-provider";
+import { sha256Hex } from "@/lib/hash";
 
 type HeaderSource = { get(name: string): string | null } | undefined;
 type ThrottleKey = { key: string; maximum: number };
@@ -61,7 +61,7 @@ export async function clearIdentityThrottle(identifier: string): Promise<void> {
 }
 
 export function identityThrottleKey(identifier: string): string {
-  return `identity:${digest(identifier.normalize("NFKC").trim().toLowerCase().slice(0, 320))}`;
+  return `identity:${sha256Hex(identifier.normalize("NFKC").trim().toLowerCase().slice(0, 320))}`;
 }
 
 export function clientAddress(headers?: HeaderSource): string | null {
@@ -73,10 +73,7 @@ export function clientAddress(headers?: HeaderSource): string | null {
 function throttleKeys(identifier: string, headers?: HeaderSource): ThrottleKey[] {
   const keys: ThrottleKey[] = [{ key: identityThrottleKey(identifier), maximum: 8 }];
   const address = clientAddress(headers);
-  if (address) keys.push({ key: `address:${digest(address)}`, maximum: 40 });
+  if (address) keys.push({ key: `address:${sha256Hex(address)}`, maximum: 40 });
   return keys;
 }
 
-function digest(value: string): string {
-  return createHash("sha256").update(value).digest("hex");
-}

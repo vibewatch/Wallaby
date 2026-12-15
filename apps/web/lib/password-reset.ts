@@ -1,9 +1,10 @@
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 
 import { hash } from "bcryptjs";
 
 import { checkAuthThrottle, clearIdentityThrottle, recordAuthFailure } from "@/lib/auth-throttle";
 import { db } from "@/lib/db";
+import { sha256Hex } from "@/lib/hash";
 import { isInstanceEmailConfigured, sendInstanceEmail } from "@/lib/mail";
 import { signInRevocations } from "@/lib/password-auth";
 
@@ -73,7 +74,7 @@ export async function requestPasswordReset(
   if (recent >= maximumRequestsPerWindow) return { status: "accepted" };
 
   const token = randomBytes(32).toString("base64url");
-  await db.passwordResetToken.create({ data: { userId: user.id, tokenHash: digest(token), expiresAt: new Date(now.getTime() + tokenLifetimeMs), createdAt: now } });
+  await db.passwordResetToken.create({ data: { userId: user.id, tokenHash: sha256Hex(token), expiresAt: new Date(now.getTime() + tokenLifetimeMs), createdAt: now } });
   const to = user.email;
   return { status: "accepted", deliver: () => send({ to, url: `${origin}/auth/reset/${token}` }) };
 }
@@ -81,7 +82,7 @@ export async function requestPasswordReset(
 /** Whether a reset link can still be used, without using it. */
 export async function isPasswordResetTokenValid(token: string, now = new Date()): Promise<boolean> {
   if (!wellFormed(token)) return false;
-  const record = await db.passwordResetToken.findUnique({ where: { tokenHash: digest(token) }, select: { expiresAt: true } });
+  const record = await db.passwordResetToken.findUnique({ where: { tokenHash: sha256Hex(token) }, select: { expiresAt: true } });
   return Boolean(record && record.expiresAt > now);
 }
 
@@ -92,7 +93,7 @@ export async function isPasswordResetTokenValid(token: string, now = new Date())
  */
 export async function resetPassword(token: string, password: string, now = new Date()): Promise<"reset" | "invalid"> {
   if (!wellFormed(token)) return "invalid";
-  const record = await db.passwordResetToken.findUnique({ where: { tokenHash: digest(token) }, select: { id: true, userId: true, expiresAt: true } });
+  const record = await db.passwordResetToken.findUnique({ where: { tokenHash: sha256Hex(token) }, select: { id: true, userId: true, expiresAt: true } });
   if (!record || record.expiresAt <= now) return "invalid";
   const passwordHash = await hash(password, 12);
   const user = await db.$transaction(async (transaction) => {
@@ -118,6 +119,3 @@ function wellFormed(token: string): boolean {
   return /^[A-Za-z0-9_-]{43}$/.test(token);
 }
 
-function digest(token: string): string {
-  return createHash("sha256").update(token).digest("hex");
-}

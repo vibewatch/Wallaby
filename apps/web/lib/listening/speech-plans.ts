@@ -7,12 +7,12 @@
  * `SpeechPlanCache` table so they survive restarts and the worker can make them ahead of time.
  * Paragraphs are planned as they are first asked for, so a paged request plans only its page.
  */
-import { createHash } from "node:crypto";
 import { gunzipSync, gzipSync } from "node:zlib";
 
 import { onDeviceVoiceDirectory } from "@/lib/ai/availability";
 import { articleParagraphs } from "@/lib/ai/sources";
 import { db } from "@/lib/db";
+import { sha256Hex } from "@/lib/hash";
 import { loadParadeeConfig, planParagraph, planVoice, planVoices, type ParadeeConfig, type PlannedParagraph, type SpeechPlanVoice } from "@/lib/ondevice-tts/speech-plan";
 import { kokoroZhDownload, KOKORO_ZH_MODEL, PARADEE_MODEL, speechLanguageOf, type SpeechLanguage, type SpeechModelDownload } from "@/lib/ondevice-tts/speech-models";
 import { KOKORO_SAMPLE_RATE, kokoroZhVoices, planChineseParagraph, planZhVoice } from "@/lib/ondevice-tts/zh/plan";
@@ -100,7 +100,6 @@ class LruMap<V> {
   }
 }
 
-const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
 
 export type ArticleText = { contentHash: string; paragraphs: string[] };
 
@@ -111,11 +110,11 @@ const plans = new LruMap<{ contentHash: string; planned: (PlannedParagraph | nul
 
 /** The article's speech paragraphs and their hash (the cache key and the ETag's basis). */
 export function articleText(html: string): ArticleText {
-  const key = sha256(html);
+  const key = sha256Hex(html);
   const known = texts.get(key);
   if (known) return known;
   const paragraphs = articleParagraphs(html);
-  const text = { contentHash: sha256(JSON.stringify(paragraphs)), paragraphs };
+  const text = { contentHash: sha256Hex(JSON.stringify(paragraphs)), paragraphs };
   texts.set(key, text);
   return text;
 }
@@ -133,7 +132,7 @@ export function speechConfig(): Promise<ParadeeConfig> {
 
 /** A strong validator for one response: the same text, voice, model, and range give the same plan. */
 export function speechPlanTag(contentHash: string, voice: string, range: string, model: string): string {
-  return `"${sha256([contentHash, voice, model, range].join("|")).slice(0, 32)}"`;
+  return `"${sha256Hex([contentHash, voice, model, range].join("|")).slice(0, 32)}"`;
 }
 
 /** Whether an `If-None-Match` header names this ETag. */
@@ -239,7 +238,7 @@ const artifactPlans = new LruMap<ArtifactSpeechPlan>(50);
 
 /** The hash an audio overview's speech plan is cached and tagged by. */
 export function segmentsHash(segments: PodcastSegment[]): string {
-  return sha256(JSON.stringify([speechModel, segments]));
+  return sha256Hex(JSON.stringify([speechModel, segments]));
 }
 
 /** Plans every turn of an audio overview's script with its speaker's voice. */

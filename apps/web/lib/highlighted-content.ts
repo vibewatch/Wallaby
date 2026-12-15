@@ -1,7 +1,8 @@
 import { JSDOM } from "jsdom";
 
 import { readableBlocks, rangeForTextOffsets } from "@/lib/ai/blocks";
-import { parseAnchors, type RangeSelector } from "@/lib/annotation-anchors";
+import { parseAnchors } from "@/lib/annotation-anchors";
+import { rangeFromSelector, rangeSelectors } from "@/lib/range-selectors";
 
 type Highlight = { id: string; color: string; anchors: unknown; ranges: unknown };
 
@@ -76,35 +77,4 @@ function textRuns(document: Document, range: Range): { node: Text; start: number
     start: node === range.startContainer ? range.startOffset : 0,
     end: node === range.endContainer ? range.endOffset : node.length,
   })).filter(({ start, end }) => end > start);
-}
-
-function rangeSelectors(value: unknown): RangeSelector[] {
-  if (!Array.isArray(value)) return [];
-  return value.filter((selector): selector is RangeSelector => Boolean(selector) && typeof selector === "object"
-    && typeof selector.start === "string" && typeof selector.end === "string" && Number.isInteger(selector.startOffset) && Number.isInteger(selector.endOffset));
-}
-
-function rangeFromSelector(document: Document, root: Node, selector: RangeSelector): Range | null {
-  const start = nodeAtPath(root, selector.start);
-  const end = nodeAtPath(root, selector.end);
-  if (!start || !end) return null;
-  try {
-    const range = document.createRange();
-    range.setStart(start, selector.startOffset);
-    range.setEnd(end, selector.endOffset);
-    return range.collapsed ? null : range;
-  } catch {
-    return null;
-  }
-}
-
-function nodeAtPath(root: Node, path: string): Node | null {
-  let node: Node = root;
-  if (!path) return node;
-  for (const part of path.split("/")) {
-    const child = node.childNodes[Number(part)];
-    if (!/^\d+$/.test(part) || !child) return null;
-    node = child;
-  }
-  return node;
 }

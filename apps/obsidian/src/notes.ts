@@ -1,6 +1,6 @@
 /** Marks the part of a note the plugin writes; everything outside it is the reader's. */
-export const regionStart = "%% wallaby:begin %%";
-export const regionEnd = "%% wallaby:end %%";
+const regionStart = "%% wallaby:begin %%";
+const regionEnd = "%% wallaby:end %%";
 
 /** A Markdown file split into its YAML front matter (without the `---` lines) and the rest. */
 export function splitFrontMatter(text: string): { frontMatter: string | null; body: string } {

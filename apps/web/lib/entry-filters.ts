@@ -6,8 +6,8 @@ export const advancedFilterNames = ["minRead", "maxRead", "createdFrom", "create
 const views = new Set(["unread", "starred", "archive", "all", "annotated", "untagged", "same-domain", "reading"]);
 
 /** Started and not finished: what Continue reading lists. */
-export const readingStarted = 0.02;
-export const readingFinished = 0.95;
+const readingStarted = 0.02;
+const readingFinished = 0.95;
 
 type FilterSource = URLSearchParams | Record<string, string | string[] | undefined>;
 
