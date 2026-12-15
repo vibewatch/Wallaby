@@ -1,7 +1,6 @@
 import { isIP } from "node:net";
 
 import { db } from "@/lib/db";
-import { databaseProvider } from "@/lib/database-provider";
 import { sha256Hex } from "@/lib/hash";
 
 type HeaderSource = { get(name: string): string | null } | undefined;
@@ -16,8 +15,7 @@ const defaultWindowMs = 15 * 60 * 1_000;
 const defaultBlockMs = 15 * 60 * 1_000;
 const retentionMs = 24 * 60 * 60 * 1_000;
 
-/** `over`: this use went past a rule's maximum (or came while blocked), so whatever it counts must not proceed. */
-export type AuthThrottleDecision = { limited: boolean; retryAfterSeconds: number; over?: boolean };
+export type AuthThrottleDecision = { limited: boolean; retryAfterSeconds: number };
 
 export async function checkThrottle(rules: ThrottleRule[], now = new Date()): Promise<AuthThrottleDecision> {
   if (!rules.length) return { limited: false, retryAfterSeconds: 0 };
@@ -29,45 +27,35 @@ export async function checkThrottle(rules: ThrottleRule[], now = new Date()): Pr
   return decision(blockedUntil, now);
 }
 
-/** Counts one failure (or, for rate limits, one use) against every rule. */
+/**
+ * Counts one failure (or, for rate limits, one use) against every rule. Each counter changes in
+ * single statements (reset an ended window, then increment), never in an interactive transaction:
+ * on SQLite one would hold the write lock while waiting on this process, and requests arriving
+ * together could stall each other until the database timeout.
+ */
 export async function recordThrottleFailure(rules: ThrottleRule[], now = new Date()): Promise<AuthThrottleDecision> {
   if (!rules.length) return { limited: false, retryAfterSeconds: 0 };
-  let over = false;
-  const latestBlock = await db.$transaction(async (transaction) => {
-    let transactionBlock: Date | null = null;
-    if (databaseProvider() === "postgresql") {
-      // SQLite serializes writers; PostgreSQL needs keyed transaction locks to
-      // keep concurrent read/modify/write counters from losing failures.
-      for (const { key } of [...rules].sort((first, second) => first.key.localeCompare(second.key))) {
-        await transaction.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
-      }
-    }
-    await transaction.authThrottle.deleteMany({ where: { updatedAt: { lt: new Date(now.getTime() - retentionMs) } } });
-    for (const rule of rules) {
-      const windowMs = rule.windowMs ?? defaultWindowMs;
-      const current = await transaction.authThrottle.findUnique({ where: { key: rule.key } });
-      const expired = !current || current.windowStartedAt <= new Date(now.getTime() - windowMs) || Boolean(current.blockedUntil && current.blockedUntil <= now);
-      const failures = expired ? 1 : current.failures + 1;
-      if (failures > rule.maximum || Boolean(current?.blockedUntil && current.blockedUntil > now)) over = true;
-      const blockedUntil = failures >= rule.maximum ? new Date(now.getTime() + (rule.blockMs ?? defaultBlockMs)) : null;
-      await transaction.authThrottle.upsert({
-        where: { key: rule.key },
-        create: { key: rule.key, failures, windowStartedAt: now, blockedUntil },
-        update: { failures, windowStartedAt: expired ? now : current.windowStartedAt, blockedUntil },
-      });
-      if (blockedUntil && (!transactionBlock || blockedUntil > transactionBlock)) transactionBlock = blockedUntil;
-    }
-    return transactionBlock;
-  });
-  return { ...decision(latestBlock, now), over };
-}
-
-/** Takes back one use counted by `recordThrottleFailure` (charged before the outcome was known, and it succeeded). */
-export async function releaseThrottleFailure(rules: ThrottleRule[]): Promise<void> {
+  await db.authThrottle.deleteMany({ where: { updatedAt: { lt: new Date(now.getTime() - retentionMs) } } });
+  let latestBlock: Date | null = null;
   for (const rule of rules) {
-    await db.authThrottle.updateMany({ where: { key: rule.key, failures: { gt: 0 } }, data: { failures: { decrement: 1 } } });
-    await db.authThrottle.updateMany({ where: { key: rule.key, failures: { lt: rule.maximum } }, data: { blockedUntil: null } });
+    const windowStart = new Date(now.getTime() - (rule.windowMs ?? defaultWindowMs));
+    const [, counter] = await db.$transaction([
+      db.authThrottle.updateMany({
+        where: { key: rule.key, OR: [{ windowStartedAt: { lte: windowStart } }, { blockedUntil: { lte: now } }] },
+        data: { failures: 0, windowStartedAt: now, blockedUntil: null },
+      }),
+      db.authThrottle.upsert({
+        where: { key: rule.key },
+        create: { key: rule.key, failures: 1, windowStartedAt: now },
+        update: { failures: { increment: 1 } },
+      }),
+    ]);
+    if (counter.failures < rule.maximum) continue;
+    const blockedUntil = new Date(now.getTime() + (rule.blockMs ?? defaultBlockMs));
+    await db.authThrottle.update({ where: { key: rule.key }, data: { blockedUntil } });
+    if (!latestBlock || blockedUntil > latestBlock) latestBlock = blockedUntil;
   }
+  return decision(latestBlock, now);
 }
 
 export async function clearThrottle(...keys: string[]): Promise<void> {

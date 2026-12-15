@@ -43,7 +43,10 @@ switches the database to write-ahead logging (`PRAGMA journal_mode = WAL`, which
 stays set in the file) when it starts, so reads carry on while the other process
 writes, and adds `socket_timeout=10` to `DATABASE_URL` unless it sets one, so a
 query waits up to ten seconds for the other's write lock instead of failing with
-"database is locked". Back up the `-wal` and `-shm` files with the database.
+"database is locked". It also adds `connection_limit=1` unless the address sets
+one: SQLite takes one writer at a time anyway, and with several connections a
+query waiting on the file's lock can hold up a transaction in the same process
+on a machine with few cores. Back up the `-wal` and `-shm` files with the database.
 
 The default runtime is Alpine, with only Node, npm, the union of Next.js
 standalone and compiled operator dependency traces, and required runtime assets.
