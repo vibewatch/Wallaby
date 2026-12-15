@@ -179,6 +179,33 @@ describe("feed subscriptions", () => {
     expect(await feeds.checkDueFeeds({ now: day(2) })).toBe(0);
   });
 
+  it("checks a backlog of due feeds in one go, a few at a time", async () => {
+    await db.feedSubscription.deleteMany({});
+    const past = new Date(Date.now() - 60_000);
+    await db.feedSubscription.createMany({ data: Array.from({ length: 7 }, (_, index) => ({ userId, url: `${PUBLIC}/backlog-${index}.xml`, title: `Backlog ${index}`, tags: [], nextCheckAt: past })) });
+    let inFlight = 0;
+    let most = 0;
+    const fetcher = {
+      async fetch(url: URL) {
+        inFlight += 1;
+        most = Math.max(most, inFlight);
+        await new Promise((done) => setTimeout(done, 30));
+        inFlight -= 1;
+        return { status: 304, body: "", url: url.toString(), headers: {}, mimeType: null };
+      },
+    };
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+
+    // Three passes of at most three feeds, without the minute's wait between them.
+    expect(await feeds.runFeedWorker({ once: true, fetcher, limit: 3, pollMs: 60_000 })).toBe(7);
+    expect(await db.feedSubscription.count({ where: { nextCheckAt: { lte: new Date() } } })).toBe(0);
+    expect(most).toBeGreaterThan(1);
+    expect(most).toBeLessThanOrEqual(3);
+    const lines = info.mock.calls.map(([line]) => JSON.parse(String(line)) as Record<string, unknown>).filter((line) => line.event === "feeds.checked");
+    expect(lines.map((line) => line.checked)).toEqual([3, 3, 1]);
+    expect(lines.every((line) => line.failing === 0)).toBe(true);
+  });
+
   it("refuses private addresses and pages without a feed", async () => {
     await expect(feeds.subscribeToFeed(userId, { url: "http://127.0.0.1/feed.xml" })).rejects.toThrow(/non-public|Private/);
     routes.set("/plain", () => ({ type: "text/html", body: "<html><body>No feed here</body></html>" }));

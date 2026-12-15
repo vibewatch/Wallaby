@@ -84,4 +84,52 @@ describe("pruneExpiredRecords", () => {
 
     expect(Object.values(await maintenance.pruneExpiredRecords({ now })).every((count) => count === 0)).toBe(true);
   });
+
+  it("bounds what grows with time: feed imports, failed Studio items, unread speech plans, and old feed items", async () => {
+    const { db } = dbModule;
+    const now = new Date("2026-10-01T12:00:00Z");
+    const day = 24 * 60 * 60 * 1_000;
+    const ago = (days: number) => new Date(now.getTime() - days * day);
+    const userId = (await db.user.create({ data: { username: `growth-${randomUUID().slice(0, 8)}` } })).id;
+    const entryId = (await db.entry.create({ data: { userId, url: `https://example.com/${randomUUID()}`, urlHash: randomUUID(), givenUrl: "https://example.com/", title: "Tides", content: "<p>Tides</p>" } })).id;
+
+    const oldFeedImport = await db.importJob.create({ data: { userId, source: "feed", status: "completed", completedAt: ago(40) } });
+    const recentFeedImport = await db.importJob.create({ data: { userId, source: "feed", status: "completed", completedAt: ago(5) } });
+    const oldReaderImport = await db.importJob.create({ data: { userId, source: "pocket", status: "completed", completedAt: ago(400) } });
+    const waitingFeedImport = await db.importJob.create({ data: { userId, source: "feed", status: "pending", createdAt: ago(40) } });
+
+    const failed = (updatedAt: Date) => db.aiArtifact.create({ data: { userId, entryId, kind: "faq", status: "failed", error: "Failed", updatedAt } });
+    const oldFailed = await failed(ago(40));
+    const recentFailed = await failed(ago(5));
+    const oldReady = await db.aiArtifact.create({ data: { userId, entryId, kind: "summary", status: "ready", updatedAt: ago(400) } });
+    const queuedForListening = await failed(ago(40));
+    await db.listenQueueItem.create({ data: { userId, artifactId: queuedForListening.id, position: 0 } });
+
+    const plan = (voice: string, updatedAt: Date) => db.speechPlanCache.create({ data: { entryId, voice, model: "m", contentHash: "h", paragraphCount: 1, plan: Buffer.from([1]), updatedAt } });
+    await plan("unread", ago(40));
+    await plan("read", ago(2));
+
+    const feed = await db.feedSubscription.create({ data: { userId, url: `https://example.com/${randomUUID()}.xml`, title: "Feed", tags: [] } });
+    const quiet = await db.feedSubscription.create({ data: { userId, url: `https://example.com/${randomUUID()}.xml`, title: "Quiet", tags: [] } });
+    const seen = (subscriptionId: string, count: number, createdAt: Date, prefix: string) => db.feedItem.createMany({ data: Array.from({ length: count }, (_, index) => ({ subscriptionId, key: `${prefix}-${index}`, url: `https://example.com/${prefix}/${index}`, createdAt })) });
+    await seen(feed.id, 30, ago(200), "ancient");
+    await seen(feed.id, maintenance.feedItemsKept - 10, ago(100), "old");
+    await seen(feed.id, 20, ago(1), "new");
+    await seen(quiet.id, 5, ago(300), "quiet");
+
+    const preview = await maintenance.pruneExpiredRecords({ now, dryRun: true });
+    expect(preview).toMatchObject({ feedImports: 1, failedArtifacts: 1, speechPlans: 1, feedItems: 30 });
+    expect(await maintenance.pruneExpiredRecords({ now })).toMatchObject({ feedImports: 1, failedArtifacts: 1, speechPlans: 1, feedItems: 30 });
+
+    expect((await db.importJob.findMany({ where: { userId }, select: { id: true } })).map(({ id }) => id).sort())
+      .toEqual([recentFeedImport.id, oldReaderImport.id, waitingFeedImport.id].sort());
+    expect(await db.importJob.count({ where: { id: oldFeedImport.id } })).toBe(0);
+    expect((await db.aiArtifact.findMany({ where: { userId }, select: { id: true } })).map(({ id }) => id).sort())
+      .toEqual([recentFailed.id, oldReady.id, queuedForListening.id].sort());
+    expect(await db.aiArtifact.count({ where: { id: oldFailed.id } })).toBe(0);
+    expect((await db.speechPlanCache.findMany({ where: { entryId } })).map(({ voice }) => voice)).toEqual(["read"]);
+    expect(await db.feedItem.count({ where: { subscriptionId: feed.id } })).toBe(maintenance.feedItemsKept + 10);
+    expect(await db.feedItem.count({ where: { subscriptionId: feed.id, key: { startsWith: "ancient" } } })).toBe(0);
+    expect(await db.feedItem.count({ where: { subscriptionId: quiet.id } })).toBe(5);
+  });
 });

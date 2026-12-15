@@ -1,5 +1,4 @@
 import { createHash, randomUUID } from "node:crypto";
-import { setTimeout as wait } from "node:timers/promises";
 
 import type { ImportJob, ImportJobItem, Prisma } from "@prisma/client";
 
@@ -7,8 +6,15 @@ import { db } from "@/lib/db";
 import { createEntryWithResult, finalizeEntryCreation, hashUrl, PageUnavailableError } from "@/lib/entries";
 import { InvalidEntryUrlError, parseEntryUrl } from "@wallaby/shared";
 import { parseImport, resolveImportSource, type ImportSource, type NormalizedImportEntry } from "@/lib/importers";
+import { log } from "@/lib/log";
+import { markLoopAlive, recordJob, runWorkerLoop, trackJob, type JobOutcome } from "@/lib/worker-jobs";
 
 const itemConcurrency = 3;
+/**
+ * Items one claim processes before the job goes back to the queue, so a long import takes turns
+ * with the others (each feed check queues a small one) instead of holding the worker for hours.
+ */
+export const importItemsPerClaim = 50;
 const maximumJobAttempts = 5;
 const maximumItemAttempts = 3;
 const staleLockMs = 5 * 60 * 1_000;
@@ -28,6 +34,8 @@ export type ImportWorkerResult = {
   imported: number;
   skipped: number;
   failed: number;
+  /** The claim failed as a whole, and the job waits to be tried again. */
+  retrying?: boolean;
 };
 
 /** Queues a file under its detected format, so the import history names what was actually imported. */
@@ -50,20 +58,47 @@ export async function enqueueNormalizedImport(userId: string, source: string, en
   });
 }
 
-async function processNextImportJob(options: { workerId?: string; now?: Date } = {}): Promise<ImportWorkerResult | null> {
+type ProcessOptions = {
+  workerId?: string;
+  now?: Date;
+  /** Stops taking new items when it aborts; the job goes back to the queue without using an attempt. */
+  signal?: AbortSignal;
+  /** Items this claim processes before the job goes back to the queue (all of them by default). */
+  itemLimit?: number;
+};
+
+async function processNextImportJob(options: ProcessOptions = {}): Promise<ImportWorkerResult | null | undefined> {
   const workerId = options.workerId ?? `worker-${process.pid}-${randomUUID()}`;
   const now = options.now ?? new Date();
   const claimed = await claimImportJob(undefined, workerId, now);
-  if (!claimed) return null;
-  return processClaimedImportJob(claimed, now);
+  // Undefined: nothing to claim. Null: claimed, but handed back (shutdown, or the claim was lost).
+  if (!claimed) return undefined;
+  return processClaimedImportJob(claimed, now, options);
 }
 
-export async function processImportJob(jobId: string, options: { workerId?: string; now?: Date } = {}): Promise<ImportWorkerResult | null> {
+/** Claims and processes one job now, all of its items unless `itemLimit` says otherwise (the CLI and tests). */
+export async function processImportJob(jobId: string, options: ProcessOptions = {}): Promise<ImportWorkerResult | null> {
   const workerId = options.workerId ?? `worker-${process.pid}-${randomUUID()}`;
   const now = options.now ?? new Date();
   const claimed = await claimImportJob(jobId, workerId, now);
   if (!claimed) return null;
-  return processClaimedImportJob(claimed, now);
+  return processClaimedImportJob(claimed, now, options);
+}
+
+/**
+ * Moves a reader's waiting import to the front of the queue, its items' retry waits included, for
+ * the worker to take next ("Run now"). Returns whether there was such a job.
+ */
+export async function expediteImportJob(userId: string, jobId: string, now = new Date()): Promise<boolean> {
+  return db.$transaction(async (transaction) => {
+    // Just ahead of the job that has waited longest, so the worker's next claim takes it.
+    const first = await transaction.importJob.findFirst({ where: { status: "pending", id: { not: jobId } }, orderBy: { availableAt: "asc" }, select: { availableAt: true } });
+    const availableAt = new Date(Math.min(now.getTime(), (first?.availableAt.getTime() ?? Number.POSITIVE_INFINITY) - 1));
+    const updated = await transaction.importJob.updateMany({ where: { id: jobId, userId, status: "pending" }, data: { availableAt } });
+    if (updated.count !== 1) return false;
+    await transaction.importJobItem.updateMany({ where: { jobId, status: "pending", availableAt: { gt: now } }, data: { availableAt: now } });
+    return true;
+  });
 }
 
 export async function runImportWorker(options: {
@@ -72,22 +107,20 @@ export async function runImportWorker(options: {
   pollMs?: number;
   workerId?: string;
   signal?: AbortSignal;
+  itemLimit?: number;
 } = {}): Promise<number> {
   const workerId = options.workerId ?? `worker-${process.pid}-${randomUUID()}`;
   const maxJobs = options.maxJobs ?? (options.once ? 1 : Number.POSITIVE_INFINITY);
   const pollMs = Math.max(100, Math.min(options.pollMs ?? 2_000, 60_000));
+  // A single pass (`--once`) finishes the job it takes; the continuous worker takes turns between jobs.
+  const itemLimit = options.itemLimit ?? (options.once ? Number.POSITIVE_INFINITY : importItemsPerClaim);
   let processed = 0;
-  while (!options.signal?.aborted && processed < maxJobs) {
-    const job = await processNextImportJob({ workerId });
-    if (job) {
-      processed += 1;
-      continue;
-    }
-    if (options.once) break;
-    await wait(pollMs, undefined, { signal: options.signal }).catch((error: unknown) => {
-      if (!options.signal?.aborted) throw error;
-    });
-  }
+  await runWorkerLoop("imports", { once: options.once, signal: options.signal, idleMs: pollMs }, async () => {
+    const job = await processNextImportJob({ workerId, signal: options.signal, itemLimit });
+    if (job === undefined) return false;
+    processed += 1;
+    return processed < maxJobs || "stop";
+  });
   return processed;
 }
 
@@ -142,7 +175,27 @@ async function claimImportJob(jobId: string | undefined, workerId: string, now: 
   return null;
 }
 
-async function processClaimedImportJob(job: ImportJob, now: Date): Promise<ImportWorkerResult | null> {
+function batchOutcome(result: ImportWorkerResult | null): JobOutcome {
+  if (!result) return "retried";
+  if (result.status === "failed") return "failed";
+  return result.status === "pending" && result.retrying ? "retried" : "succeeded";
+}
+
+/** One claim of a job, in a span and counted as an `import_batch`; a job that ends is counted as an `import`. */
+async function processClaimedImportJob(job: ImportJob, now: Date, options: ProcessOptions): Promise<ImportWorkerResult | null> {
+  if (!job.startedAt || job.startedAt.getTime() === now.getTime()) log("info", "imports.job_started", { jobId: job.id, source: job.source, total: job.total, attempt: job.attempts });
+  const result = await trackJob("import_batch", { jobId: job.id, source: job.source, attempt: job.attempts }, () => processClaim(job, now, options), batchOutcome);
+  if (result && (result.status === "completed" || result.status === "failed")) {
+    const fields = { jobId: job.id, source: job.source, total: result.total, imported: result.imported, skipped: result.skipped, failed: result.failed, attempts: job.attempts };
+    if (result.status === "completed") log("info", "imports.job_finished", fields);
+    else log("error", "imports.job_failed", { ...fields, final: true });
+    const started = job.startedAt ?? now;
+    recordJob("import", result.status === "completed" ? "succeeded" : "failed", (Date.now() - started.getTime()) / 1000);
+  }
+  return result;
+}
+
+async function processClaim(job: ImportJob, now: Date, { signal, itemLimit = Number.POSITIVE_INFINITY }: ProcessOptions): Promise<ImportWorkerResult | null> {
   const heartbeat = startImportHeartbeat(job, now);
   try {
     await db.importJobItem.updateMany({
@@ -157,15 +210,21 @@ async function processClaimedImportJob(job: ImportJob, now: Date): Promise<Impor
     const items = await db.importJobItem.findMany({
       where: { jobId: job.id, status: "pending", availableAt: { lte: processingAt } },
       orderBy: { position: "asc" },
+      ...(Number.isFinite(itemLimit) ? { take: Math.max(1, itemLimit) } : {}),
     });
     const uniqueItems = await skipRepeatedPendingItems(job, items);
-    await mapWithConcurrency(uniqueItems, itemConcurrency, (item) => {
+    const { finished } = await mapWithConcurrency(uniqueItems, itemConcurrency, (item) => {
       heartbeat.check();
       return processImportItem(job, item, processingAt);
-    });
+    }, () => signal?.aborted === true);
     await heartbeat.stop();
     heartbeat.check();
-    return await reconcileImportJob(job, now);
+    // Handed back before its end (more items than one claim takes, or shutdown): its turn didn't fail,
+    // so it gets its attempt back.
+    const handedBack = finished < uniqueItems.length || items.length >= itemLimit;
+    const result = await reconcileImportJob(job, now, undefined, undefined, { handedBack });
+    if (signal?.aborted && result.status === "pending") log("info", "imports.job_requeued", { jobId: job.id, imported: result.imported, total: result.total });
+    return result;
   } catch (error) {
     await heartbeat.stop();
     if (error instanceof ImportClaimLostError) return null;
@@ -180,7 +239,8 @@ async function processClaimedImportJob(job: ImportJob, now: Date): Promise<Impor
         heartbeatAt: null,
         workerId: null,
       }, transaction));
-      return summarizeJob(updated);
+      log("warn", "imports.job_failed", { jobId: job.id, source: job.source, attempts: job.attempts, final: false }, error);
+      return { ...summarizeJob(updated), retrying: true };
     } catch (retryError) {
       if (retryError instanceof ImportClaimLostError) return null;
       throw retryError;
@@ -228,7 +288,7 @@ function startImportHeartbeat(job: ImportJob, now: Date) {
   const timer = setInterval(() => {
     if (inFlight || failure) return;
     const heartbeatAt = new Date(now.getTime() + Date.now() - started);
-    inFlight = renewImportClaim(job, heartbeatAt).catch((error: unknown) => {
+    inFlight = renewImportClaim(job, heartbeatAt).then(() => markLoopAlive(), (error: unknown) => {
       failure = { error };
     }).finally(() => { inFlight = undefined; });
   }, heartbeatIntervalMs);
@@ -333,8 +393,9 @@ async function reconcileImportJob(
   now: Date,
   failure?: string,
   client?: Prisma.TransactionClient,
+  { handedBack = false }: { handedBack?: boolean } = {},
 ): Promise<ImportWorkerResult> {
-  if (!client) return db.$transaction((transaction) => reconcileImportJob(job, now, failure, transaction));
+  if (!client) return db.$transaction((transaction) => reconcileImportJob(job, now, failure, transaction, { handedBack }));
   await renewImportClaim(job, now, client);
   const jobId = job.id;
   if (failure || job.attempts >= maximumJobAttempts) {
@@ -357,7 +418,10 @@ async function reconcileImportJob(
       skipped,
       failed,
       error: failed ? `${failed} entries exhausted their retry limit` : skipped ? `${skipped} duplicate entries skipped` : null,
-      availableAt: next._min.availableAt ?? now,
+      // A job handed back goes behind the jobs already waiting, and gets its attempt back.
+      ...(handedBack && !failure
+        ? { availableAt: new Date(Math.max(now.getTime(), Date.now(), next._min.availableAt?.getTime() ?? 0)), attempts: { decrement: 1 } }
+        : { availableAt: next._min.availableAt ?? now }),
       lockedAt: null,
       heartbeatAt: null,
       workerId: null,
@@ -443,11 +507,12 @@ function summarizeJob(job: ImportJob): ImportWorkerResult {
   return { id: job.id, status: job.status, total: job.total, imported: job.imported, skipped: job.skipped, failed: job.failed };
 }
 
-async function mapWithConcurrency<T>(values: T[], concurrency: number, task: (value: T) => Promise<void>): Promise<void> {
+/** Runs `task` over `values`, `concurrency` at a time, taking no new value once `stop` says so; returns how many it started. */
+async function mapWithConcurrency<T>(values: T[], concurrency: number, task: (value: T) => Promise<void>, stop: () => boolean = () => false): Promise<{ finished: number }> {
   let index = 0;
   let failure: { error: unknown } | undefined;
   async function worker() {
-    while (!failure && index < values.length) {
+    while (!failure && index < values.length && !stop()) {
       const current = index++;
       try { await task(values[current]); }
       catch (error) { failure ??= { error }; }
@@ -455,4 +520,5 @@ async function mapWithConcurrency<T>(values: T[], concurrency: number, task: (va
   }
   await Promise.all(Array.from({ length: Math.min(concurrency, values.length) }, worker));
   if (failure) throw failure.error;
+  return { finished: index };
 }

@@ -9,8 +9,12 @@ import { storageRoot } from "@/lib/storage";
 /**
  * The worker's sign of life. Every 30 seconds it writes its row in `WorkerHeartbeat` (which the
  * administration page shows) and then touches `worker-heartbeat` in the storage folder, which the
- * container's health check reads: a worker that cannot reach its database stops touching it.
+ * container's health check reads: a worker that cannot reach its database, or one of whose loops
+ * has made no progress for ten minutes (`loopStallMs`), stops touching it.
  */
+
+/** A worker loop without a finished pass (or a sign of progress from a long job) for this long counts as hung. */
+export const loopStallMs = 10 * 60_000;
 
 export const heartbeatIntervalMs = 30_000;
 /** Rows of workers gone this long (an old container) are removed. */
@@ -28,11 +32,19 @@ export async function beat({ id = hostname(), startedAt, now = new Date(), file 
   await utimes(file, now, now);
 }
 
-/** Beats now and every 30 seconds until `signal` aborts. */
-export function startHeartbeat(signal: AbortSignal): void {
+/** Beats now and every 30 seconds until `signal` aborts, skipping beats while `stalled` names any loop. */
+export function startHeartbeat(signal: AbortSignal, { stalled = () => [] }: { stalled?: () => string[] } = {}): void {
   const startedAt = new Date();
   let failing = false;
+  let stalledBefore = "";
   const run = async () => {
+    const loops = stalled();
+    if (loops.join(",") !== stalledBefore) {
+      if (loops.length) log("error", "worker.loop_stalled", { loops });
+      else log("info", "worker.loop_recovered");
+      stalledBefore = loops.join(",");
+    }
+    if (loops.length) return;
     try {
       await beat({ startedAt });
       if (failing) log("info", "worker.heartbeat_recovered");

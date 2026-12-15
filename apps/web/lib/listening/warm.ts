@@ -7,6 +7,7 @@ import { planState } from "@/lib/billing/entitlements";
 import { db } from "@/lib/db";
 import { warmEntryPlan } from "@/lib/listening/speech-plans";
 import { log } from "@/lib/log";
+import { runWorkerLoop, trackJob } from "@/lib/worker-jobs";
 
 const intervalMs = 10_000;
 
@@ -23,7 +24,9 @@ export async function warmQueuedPlans(limit = 5): Promise<number> {
   for (const item of items) {
     try {
       // Only readers whose plan has the natural voice ever ask for plans.
-      if ((await planState(item.userId)).plan.features.includes("narration") && await warmEntryPlan(item.entryId!)) planned += 1;
+      const made = await trackJob("speech_plan", { entryId: item.entryId! }, async () => (await planState(item.userId)).plan.features.includes("narration") && await warmEntryPlan(item.entryId!),
+        (made) => made ? "succeeded" : null);
+      if (made) planned += 1;
     } catch (error) {
       log("error", "speech.warm_failed", { entryId: item.entryId }, error);
     }
@@ -35,15 +38,10 @@ export async function warmQueuedPlans(limit = 5): Promise<number> {
 /** The worker's warming loop, until stopped; with `once`, what is queued now. */
 export async function runSpeechWarmer({ once = false, signal }: { once?: boolean; signal?: AbortSignal } = {}): Promise<number> {
   let planned = 0;
-  while (!signal?.aborted) {
+  await runWorkerLoop("speech_plans", { once, signal, idleMs: intervalMs }, async () => {
     const batch = await warmQueuedPlans();
     planned += batch;
-    if (batch) continue;
-    if (once) break;
-    await new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, intervalMs);
-      signal?.addEventListener("abort", () => { clearTimeout(timer); resolve(); }, { once: true });
-    });
-  }
+    return batch > 0;
+  });
   return planned;
 }

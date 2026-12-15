@@ -192,6 +192,95 @@ describe("operator command operations", () => {
 });
 
 describe("durable import queue", () => {
+  it("hands a long import back after one claim's share of items, without using an attempt", async () => {
+    const job = await queue.enqueueNormalizedImport(userId, "wallabag", Array.from({ length: 5 }, (_, index) =>
+      normalized(`https://example.com/slice-${randomUUID()}-${index}`, `Slice ${index}`)));
+
+    expect(await queue.processImportJob(job.id, { itemLimit: 2 })).toMatchObject({ status: "pending", imported: 2, total: 5 });
+    const handedBack = await dbModule.db.importJob.findUniqueOrThrow({ where: { id: job.id } });
+    expect(handedBack).toMatchObject({ status: "pending", attempts: 0, workerId: null, lockedAt: null });
+    expect(handedBack.availableAt.getTime()).toBeLessThanOrEqual(Date.now());
+
+    expect(await queue.processImportJob(job.id, { itemLimit: 2 })).toMatchObject({ status: "pending", imported: 4 });
+    expect(await queue.processImportJob(job.id, { itemLimit: 2 })).toMatchObject({ status: "completed", imported: 5 });
+  });
+
+  it("lets other jobs take a turn between a long import's claims", async () => {
+    const long = await queue.enqueueNormalizedImport(userId, "wallabag", Array.from({ length: 3 }, (_, index) =>
+      normalized(`https://example.com/turns-${randomUUID()}-${index}`, `Long ${index}`)));
+    const short = await queue.enqueueNormalizedImport(userId, "feed", [normalized(`https://example.com/turns-short-${randomUUID()}`, "Short")]);
+    await dbModule.db.importJob.updateMany({ where: { status: "pending", id: { notIn: [long.id, short.id] } }, data: { status: "failed" } });
+    await dbModule.db.importJob.update({ where: { id: long.id }, data: { availableAt: new Date(Date.now() - 60_000) } });
+
+    const claims: string[] = [];
+    const findFirst = dbModule.db.importJob.findFirst.bind(dbModule.db.importJob);
+    vi.spyOn(dbModule.db.importJob, "findFirst").mockImplementation((async (args: Parameters<typeof findFirst>[0]) => {
+      const found = await findFirst(args);
+      if (found && (args?.where as { status?: string } | undefined)?.status === "processing") claims.push(found.id);
+      return found;
+    }) as typeof dbModule.db.importJob.findFirst);
+    await queue.runImportWorker({ once: true, maxJobs: 3, itemLimit: 2 });
+
+    expect(claims).toEqual([long.id, short.id, long.id]);
+    expect(await dbModule.db.importJob.findUniqueOrThrow({ where: { id: long.id } })).toMatchObject({ status: "completed", imported: 3, attempts: 1 });
+  });
+
+  it("stops taking items when the worker shuts down, and gives the attempt back", async () => {
+    const controller = new AbortController();
+    vi.stubGlobal("fetch", async () => {
+      controller.abort();
+      return new Response("<article><p>Fetched during shutdown.</p></article>", { headers: { "content-type": "text/html" } });
+    });
+    const entries = Array.from({ length: 8 }, (_, index) => ({ ...normalized(`https://93.184.216.34/shutdown-${randomUUID()}-${index}`, `Shutdown ${index}`), content: undefined }));
+    const job = await queue.enqueueNormalizedImport(userId, "wallabag", entries);
+
+    const result = await queue.processImportJob(job.id, { signal: controller.signal });
+
+    expect(result).toMatchObject({ status: "pending" });
+    expect(result!.imported).toBeLessThan(8);
+    expect(await dbModule.db.importJob.findUniqueOrThrow({ where: { id: job.id } })).toMatchObject({ status: "pending", attempts: 0, workerId: null });
+    expect(await dbModule.db.importJobItem.count({ where: { jobId: job.id, status: "processing" } })).toBe(0);
+    expect(await queue.processImportJob(job.id)).toMatchObject({ status: "completed", imported: 8 });
+  });
+
+  it("counts the article pages it fetches by outcome, and the jobs it finishes", async () => {
+    const { jobsFinished, pageFetches } = await import("./metrics");
+    const before = { ok: pageFetches.get({ outcome: "ok" }), failed: pageFetches.get({ outcome: "failed" }), jobs: jobsFinished.get({ kind: "import", outcome: "succeeded" }) };
+    vi.stubGlobal("fetch", async (input: string | URL) => String(input).includes("/gone-")
+      ? new Response("Not found", { status: 404, headers: { "content-type": "text/html" } })
+      : new Response("<article><p>Fetched for the counter.</p></article>", { headers: { "content-type": "text/html" } }));
+    const job = await queue.enqueueNormalizedImport(userId, "wallabag", [
+      { ...normalized(`https://93.184.216.34/counted-${randomUUID()}`, "Counted"), content: undefined },
+      { ...normalized(`https://93.184.216.34/gone-${randomUUID()}`, "Gone"), content: undefined },
+    ]);
+
+    expect(await queue.processImportJob(job.id)).toMatchObject({ status: "completed", imported: 1, failed: 1 });
+    expect(pageFetches.get({ outcome: "ok" }) - before.ok).toBe(1);
+    expect(pageFetches.get({ outcome: "failed" }) - before.failed).toBe(1);
+    expect(jobsFinished.get({ kind: "import", outcome: "succeeded" }) - before.jobs).toBe(1);
+  });
+
+  it("puts a job first in the queue for Run now, without running it in the request", async () => {
+    const waiting = await queue.enqueueNormalizedImport(userId, "wallabag", [normalized(`https://example.com/waiting-${randomUUID()}`, "Waiting")]);
+    const job = await queue.enqueueNormalizedImport(userId, "wallabag", [normalized(`https://example.com/run-now-${randomUUID()}`, "Run now")]);
+    const later = new Date(Date.now() + 60 * 60_000);
+    await dbModule.db.importJob.update({ where: { id: job.id }, data: { availableAt: later } });
+    await dbModule.db.importJobItem.updateMany({ where: { jobId: job.id }, data: { availableAt: later } });
+
+    expect(await queue.expediteImportJob("someone-else", job.id)).toBe(false);
+    expect(await queue.expediteImportJob(userId, job.id)).toBe(true);
+
+    const [first, expedited, otherWaiting] = await Promise.all([
+      dbModule.db.importJob.findFirstOrThrow({ where: { status: "pending" }, orderBy: [{ availableAt: "asc" }, { createdAt: "asc" }] }),
+      dbModule.db.importJob.findUniqueOrThrow({ where: { id: job.id }, include: { items: true } }),
+      dbModule.db.importJob.findUniqueOrThrow({ where: { id: waiting.id } }),
+    ]);
+    expect(first.id).toBe(job.id);
+    expect(expedited).toMatchObject({ status: "pending", imported: 0 });
+    expect(expedited.items[0].availableAt.getTime()).toBeLessThanOrEqual(Date.now());
+    expect(otherWaiting.status).toBe("pending");
+  });
+
   it("publishes items atomically with a job that another worker immediately claims", async () => {
     const create = dbModule.db.importJob.create.bind(dbModule.db.importJob);
     let processed: Awaited<ReturnType<typeof queue.processImportJob>>;

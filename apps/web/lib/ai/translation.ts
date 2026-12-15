@@ -52,6 +52,7 @@ export async function translateParagraphs(title: string, paragraphs: string[], l
     let result: string[] | null = null;
     for (let attempt = 0; attempt < 2 && !result; attempt += 1) {
       const { value, usage: used } = await generateStructured({
+        feature: "translation",
         schema: TranslationSchema,
         name: "translation",
         system: translationSystemPrompt,

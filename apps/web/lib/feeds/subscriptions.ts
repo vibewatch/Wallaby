@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { setTimeout as wait } from "node:timers/promises";
 
 import type { FeedSubscription, Prisma } from "@prisma/client";
 import { HttpFetcher, normalizeUrl, type Fetcher, type FetchResult } from "@wallaby/extractor";
@@ -10,6 +9,7 @@ import { enqueueNormalizedImport } from "@/lib/import-queue";
 import type { NormalizedImportEntry } from "@/lib/importers";
 import { parseTags } from "@/lib/text";
 import { log } from "@/lib/log";
+import { runWorkerLoop, trackJob } from "@/lib/worker-jobs";
 
 export const FEED_CHECK_INTERVAL_MS = 60 * 60 * 1_000;
 /** A new subscription imports only this many of the feed's latest items; the rest are marked seen. */
@@ -208,35 +208,54 @@ function header(response: FetchResult, name: string): string | null {
   return typeof value === "string" && value.length <= 500 ? value : null;
 }
 
+/** Feeds one pass takes, and how many of them are checked at once. */
+const FEEDS_PER_PASS = 20;
+const FEED_CONCURRENCY = 4;
+
 /** Checks the feeds that are due, each claimed first so two workers never check one feed at once. */
 export async function checkDueFeeds(options: { fetcher?: Fetcher; now?: Date; limit?: number } = {}): Promise<number> {
-  const now = options.now ?? new Date();
-  const due = await db.feedSubscription.findMany({ where: { nextCheckAt: { lte: now } }, orderBy: { nextCheckAt: "asc" }, take: options.limit ?? 20 });
-  let checked = 0;
-  for (const subscription of due) {
-    const claimed = await db.feedSubscription.updateMany({
-      where: { id: subscription.id, nextCheckAt: subscription.nextCheckAt },
-      data: { nextCheckAt: new Date(now.getTime() + CHECK_LEASE_MS) },
-    });
-    if (claimed.count !== 1) continue;
-    await checkFeedSubscription(subscription, options);
-    checked += 1;
-  }
-  return checked;
+  return (await checkDueFeedBatch(options)).checked;
 }
 
-export async function runFeedWorker(options: { once?: boolean; signal?: AbortSignal; pollMs?: number; fetcher?: Fetcher } = {}): Promise<number> {
+/**
+ * One pass over the feeds that are due, oldest first, a few at a time: how many were due (at most
+ * `limit`), how many were checked, and how many of those are failing.
+ */
+export async function checkDueFeedBatch(options: { fetcher?: Fetcher; now?: Date; limit?: number; concurrency?: number } = {}): Promise<{ due: number; checked: number; failing: number }> {
+  const now = options.now ?? new Date();
+  const due = await db.feedSubscription.findMany({ where: { nextCheckAt: { lte: now } }, orderBy: { nextCheckAt: "asc" }, take: options.limit ?? FEEDS_PER_PASS });
   let checked = 0;
-  while (!options.signal?.aborted) {
-    try {
-      checked += await checkDueFeeds({ fetcher: options.fetcher });
-    } catch (error) {
-      log("error", "feeds.check_failed", {}, error);
+  let failing = 0;
+  let next = 0;
+  const check = async () => {
+    while (next < due.length) {
+      const subscription = due[next++]!;
+      const claimed = await db.feedSubscription.updateMany({
+        where: { id: subscription.id, nextCheckAt: subscription.nextCheckAt },
+        data: { nextCheckAt: new Date(now.getTime() + CHECK_LEASE_MS) },
+      });
+      if (claimed.count !== 1) continue;
+      const updated = await checkFeedSubscription(subscription, options);
+      checked += 1;
+      if (updated.failures > 0) failing += 1;
     }
-    if (options.once) break;
-    await wait(options.pollMs ?? 60_000, undefined, { signal: options.signal }).catch((error: unknown) => {
-      if (!options.signal?.aborted) throw error;
-    });
-  }
+  };
+  await Promise.all(Array.from({ length: Math.min(options.concurrency ?? FEED_CONCURRENCY, due.length) }, check));
+  return { due: due.length, checked, failing };
+}
+
+/**
+ * The worker's feed loop: checks what is due, straight away again while a pass found a full batch
+ * due, otherwise every `pollMs` (a minute). Logs `feeds.checked` for each pass that checked any.
+ */
+export async function runFeedWorker(options: { once?: boolean; signal?: AbortSignal; pollMs?: number; fetcher?: Fetcher; limit?: number } = {}): Promise<number> {
+  let checked = 0;
+  const limit = options.limit ?? FEEDS_PER_PASS;
+  await runWorkerLoop("feeds", { once: options.once, signal: options.signal, idleMs: options.pollMs ?? 60_000, failureEvent: "feeds.check_failed" }, async () => {
+    const pass = await trackJob("feed_check", {}, () => checkDueFeedBatch({ fetcher: options.fetcher, limit }), (result) => result.due ? "succeeded" : null);
+    checked += pass.checked;
+    if (pass.checked) log("info", "feeds.checked", { checked: pass.checked, failing: pass.failing });
+    return pass.due >= limit;
+  });
   return checked;
 }

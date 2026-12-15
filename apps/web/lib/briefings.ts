@@ -7,7 +7,7 @@
  */
 import type { Briefing } from "@prisma/client";
 
-import { requestArtifact, processArtifact } from "@/lib/ai/artifacts";
+import { aiProviderPauseRemainingMs, requestArtifact, processArtifact } from "@/lib/ai/artifacts";
 import { availableFeatures } from "@/lib/ai/availability";
 import { articleParagraphs, maximumSourceCharacters } from "@/lib/ai/sources";
 import { AiAccessError, assertEntitled } from "@/lib/billing/entitlements";
@@ -18,6 +18,7 @@ import { addToQueue } from "@/lib/listening/queue";
 import { podcastSegments } from "@/lib/listening/speech-plans";
 import { briefingHighlights } from "@/lib/review";
 import { log } from "@/lib/log";
+import { runWorkerLoop, trackJob } from "@/lib/worker-jobs";
 
 /** The plan feature a briefing needs and is charged as: it is an audio overview. */
 const briefingFeature: AiFeature = "briefing";
@@ -99,7 +100,7 @@ async function finishBriefing(id: string): Promise<Briefing> {
  * Makes one reader's briefing for a local date, unless one exists already. Returns null when this
  * date was already claimed.
  */
-export async function startBriefing(userId: string, date: string, settings: BriefingSettings, now = new Date(), { signal }: { signal?: AbortSignal } = {}): Promise<Briefing | null> {
+export async function startBriefing(userId: string, date: string, settings: BriefingSettings, now = new Date(), { signal, retryProviderOutages = false }: { signal?: AbortSignal; retryProviderOutages?: boolean } = {}): Promise<Briefing | null> {
   let briefing: Briefing;
   try {
     briefing = await db.briefing.create({ data: { userId, date, status: "queued", minutes: settings.length, entries: [] } });
@@ -132,9 +133,10 @@ export async function startBriefing(userId: string, date: string, settings: Brie
     const highlights = await briefingHighlights(userId, now);
     const artifact = await requestArtifact(userId, "audio_overview", { notebookId: notebook.id }, { minutes: settings.length, ...(highlights.length ? { highlights } : {}) });
     await db.briefing.update({ where: { id: briefing.id }, data: { status: "running", notebookId: notebook.id, artifactId: artifact.id, entries } });
-    // The Studio worker may claim it first, or a shutdown may put it back in the queue; then
-    // `reconcileBriefings` finishes this briefing.
-    await processArtifact(artifact.id, { signal });
+    // The Studio worker may claim it first, or a shutdown or a provider outage may put it back in
+    // the queue (while the provider is down it is left there); then `reconcileBriefings` finishes
+    // this briefing.
+    if (!retryProviderOutages || aiProviderPauseRemainingMs() === 0) await processArtifact(artifact.id, { signal, retryProviderOutages });
     return finishBriefing(briefing.id);
   } catch (error) {
     if (error instanceof AiAccessError && error.reason === "busy") {
@@ -153,7 +155,7 @@ export async function startBriefing(userId: string, date: string, settings: Brie
 }
 
 /** Starts the briefings that are due: readers whose local briefing time has passed today and who have none for today. */
-export async function runDueBriefings(now = new Date(), { signal }: { signal?: AbortSignal } = {}): Promise<Briefing[]> {
+export async function runDueBriefings(now = new Date(), { signal, retryProviderOutages = false }: { signal?: AbortSignal; retryProviderOutages?: boolean } = {}): Promise<Briefing[]> {
   const preferences = await db.userPreference.findMany({ where: { briefingEnabled: true } });
   const due = preferences.flatMap((preference) => {
     const settings = readBriefing(preference);
@@ -167,7 +169,7 @@ export async function runDueBriefings(now = new Date(), { signal }: { signal?: A
   for (const { userId, date, settings } of due) {
     if (signal?.aborted) break;
     if (done.has(`${userId}|${date}`)) continue;
-    const briefing = await startBriefing(userId, date, settings, now, { signal });
+    const briefing = await startBriefing(userId, date, settings, now, { signal, retryProviderOutages });
     if (briefing) started.push(briefing);
   }
   return started;
@@ -202,20 +204,14 @@ export async function removeOldBriefingNotebooks(now = new Date()): Promise<numb
 /** The worker's briefing loop: every five minutes, until stopped; with `once`, one pass. */
 export async function runBriefingScheduler({ once = false, signal }: { once?: boolean; signal?: AbortSignal } = {}): Promise<number> {
   let started = 0;
-  while (!signal?.aborted) {
-    try {
+  await runWorkerLoop("briefings", { once, signal, idleMs: schedulerIntervalMs, failureBackoffMs: 60_000, failureEvent: "briefing.scheduler_failed" }, async () => {
+    await trackJob("briefing", {}, async () => {
       await removeOldBriefingNotebooks();
       await reconcileBriefings();
-      started += (await runDueBriefings(new Date(), { signal })).length;
-    } catch (error) {
-      log("error", "briefing.scheduler_failed", {}, error);
-    }
-    if (once) break;
-    await new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, schedulerIntervalMs);
-      signal?.addEventListener("abort", () => { clearTimeout(timer); resolve(); }, { once: true });
+      started += (await runDueBriefings(new Date(), { signal, retryProviderOutages: !once })).length;
     });
-  }
+    return false;
+  });
   return started;
 }
 

@@ -114,7 +114,7 @@ async function answerQuestion(userId: string, target: AskTarget, trimmed: string
       role: message.role === "assistant" ? "assistant" as const : "user" as const,
       content: target.library && message.role === "assistant" ? message.content.replace(/\s?\[\d{1,3}(?:\s*,\s*\d{1,3})*\]/g, "") : message.content,
     }));
-    ({ text, usage } = await streamAnswer({ system: target.library ? librarySystemPrompt : askSystemPrompt, sources: formatSources(sources), history, question: trimmed, onText }));
+    ({ text, usage } = await streamAnswer({ feature: target.library ? "library" : "ask", system: target.library ? librarySystemPrompt : askSystemPrompt, sources: formatSources(sources), history, question: trimmed, onText }));
   } else {
     text = nothingFoundAnswer(target.library!);
     onText?.(text);
