@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { authenticateApiRequest, unauthorized } from "@/lib/api-auth";
-import { invalidRequest, notFound, readJson } from "@/lib/api";
+import { apiRoute, invalidRequest, notFound, readJson } from "@/lib/api";
 import { recordProgress } from "@/lib/listening/progress";
 
 type Context = { params: Promise<{ id: string }> };
@@ -17,7 +17,7 @@ const body = z.object({
  * small: no revalidation or entry payload, and ownership-scoped writes that only advance progress
  * unless the reader explicitly resets it.
  */
-export async function POST(request: Request, { params }: Context) {
+async function handlePOST(request: Request, { params }: Context) {
   const userId = await authenticateApiRequest(request);
   if (!userId) return unauthorized();
   const { id } = await params;
@@ -31,3 +31,5 @@ export async function POST(request: Request, { params }: Context) {
   if (!entry) return notFound("Entry");
   return Response.json({ ...entry, listenedAt: entry.listenedAt?.toISOString() ?? null });
 }
+
+export const POST = apiRoute(handlePOST);

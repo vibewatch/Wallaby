@@ -2,7 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import type { z } from "zod";
 
-import { AiProviderError, AiRefusalError, type AnswerRequest, type StructuredRequest, type TextProvider, type Usage } from "@/lib/ai/llm";
+import { AiProviderError, AiRefusalError, providerTimeouts, type AnswerRequest, type StructuredRequest, type TextProvider, type Usage } from "@/lib/ai/llm";
 
 /**
  * Claude through the official SDK. Credentials come from the environment the SDK reads:
@@ -34,7 +34,7 @@ export class AnthropicTextProvider implements TextProvider {
   readonly model: string;
   private readonly client: Anthropic;
 
-  constructor(client: Anthropic = new Anthropic({ maxRetries: 2 }), model = process.env.WALLABY_AI_MODEL?.trim() || defaultAnthropicModel) {
+  constructor(client: Anthropic = new Anthropic({ maxRetries: 2, timeout: providerTimeouts.document }), model = process.env.WALLABY_AI_MODEL?.trim() || defaultAnthropicModel) {
     this.client = client;
     this.model = model;
   }
@@ -53,7 +53,7 @@ export class AnthropicTextProvider implements TextProvider {
         output_config: { effort: request.effort ?? "low" },
         messages,
         ...fallbackParameters(),
-      });
+      }, { signal: request.signal, timeout: request.timeoutMs ?? providerTimeouts.answer });
       if (request.onText) stream.on("text", request.onText);
       const message = await stream.finalMessage();
       if (message.stop_reason === "refusal") throw new AiRefusalError();
@@ -75,7 +75,7 @@ export class AnthropicTextProvider implements TextProvider {
         output_config: { effort: request.effort ?? "medium", format: betaZodOutputFormat(request.schema) },
         messages: [{ role: "user", content: [{ type: "text", text: request.sources }, { type: "text", text: request.instruction }] }],
         ...fallbackParameters(),
-      });
+      }, { signal: request.signal, timeout: request.timeoutMs ?? providerTimeouts.document });
       if (message.stop_reason === "refusal") throw new AiRefusalError();
       if (message.stop_reason === "max_tokens" || message.parsed_output == null) throw new AiProviderError("The assistant's document came back incomplete. Try again.");
       return { value: message.parsed_output as z.infer<Schema>, usage: usageOf(message.usage) };

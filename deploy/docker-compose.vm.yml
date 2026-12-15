@@ -34,8 +34,14 @@ services:
     depends_on:
       web:
         condition: service_healthy
+    # The worker touches /app/storage/worker-heartbeat every 30 seconds after writing its heartbeat
+    # to the database; it is unhealthy when the file is over two minutes old.
     healthcheck:
-      disable: true
+      test: ["CMD", "node", "-e", "const {statSync}=require('node:fs');try{process.exit(Date.now()-statSync('/app/storage/worker-heartbeat').mtimeMs<120000?0:1)}catch{process.exit(1)}"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
 
 networks:
   apps:

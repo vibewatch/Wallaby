@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { invalidRequest, readJson } from "@/lib/api";
+import { apiRoute, invalidRequest, readJson } from "@/lib/api";
 import { authenticateApiRequest, unauthorized } from "@/lib/api-auth";
 import { addToQueue, clearQueue, listQueue } from "@/lib/listening/queue";
 import { queueErrorResponse } from "@/lib/listening/queue-http";
@@ -11,14 +11,14 @@ const body = z.object({
   at: z.enum(["next", "end"]).optional(),
 }).strict().refine((value) => Boolean(value.entryId) !== Boolean(value.artifactId), { message: "Give an entryId or an artifactId" });
 
-export async function GET(request: Request) {
+async function handleGET(request: Request) {
   const userId = await authenticateApiRequest(request);
   if (!userId) return unauthorized();
   return Response.json({ items: await listQueue(userId) });
 }
 
 /** Queues an article or an audio overview; `201` when added, `200` when it was already queued. */
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   const userId = await authenticateApiRequest(request);
   if (!userId) return unauthorized();
   const json = await readJson(request);
@@ -35,9 +35,13 @@ export async function POST(request: Request) {
   }
 }
 
-export async function DELETE(request: Request) {
+async function handleDELETE(request: Request) {
   const userId = await authenticateApiRequest(request);
   if (!userId) return unauthorized();
   await clearQueue(userId);
   return new Response(null, { status: 204 });
 }
+
+export const GET = apiRoute(handleGET);
+export const POST = apiRoute(handlePOST);
+export const DELETE = apiRoute(handleDELETE);

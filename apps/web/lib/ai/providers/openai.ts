@@ -5,7 +5,7 @@ import type { ChatCompletionMessageParam } from "openai/resources/chat/completio
 import type { z } from "zod";
 
 import { azureAccessToken } from "@/lib/ai/azure-auth";
-import { AiProviderError, AiRefusalError, type AnswerRequest, type StructuredRequest, type TextProvider, type Usage } from "@/lib/ai/llm";
+import { AiProviderError, AiRefusalError, providerTimeouts, type AnswerRequest, type StructuredRequest, type TextProvider, type Usage } from "@/lib/ai/llm";
 
 /**
  * OpenAI's Chat Completions API, which also serves Azure OpenAI (through its v1 endpoint) and the
@@ -26,12 +26,12 @@ export function openAIClientOptions(kind: "openai" | "azure-openai", env: Enviro
     const endpoint = value(env, "AZURE_OPENAI_ENDPOINT").replace(/\/+$/, "").replace(/\/openai(\/v1)?$/, "");
     const key = value(env, "AZURE_OPENAI_API_KEY");
     return {
-      options: { baseURL: `${endpoint}/openai/v1/`, apiKey: key || (() => azureAccessToken()), maxRetries: 2 },
+      options: { baseURL: `${endpoint}/openai/v1/`, apiKey: key || (() => azureAccessToken()), maxRetries: 2, timeout: providerTimeouts.document },
       model: value(env, "AZURE_OPENAI_DEPLOYMENT") || value(env, "WALLABY_AI_MODEL"),
     };
   }
   return {
-    options: { apiKey: value(env, "OPENAI_API_KEY"), baseURL: value(env, "OPENAI_BASE_URL") || undefined, maxRetries: 2 },
+    options: { apiKey: value(env, "OPENAI_API_KEY"), baseURL: value(env, "OPENAI_BASE_URL") || undefined, maxRetries: 2, timeout: providerTimeouts.document },
     model: value(env, "WALLABY_AI_MODEL"),
   };
 }
@@ -86,7 +86,7 @@ export class OpenAITextProvider implements TextProvider {
         stream: true,
         stream_options: { include_usage: true },
         ...this.effort(request.effort ?? "low"),
-      });
+      }, { signal: request.signal, timeout: request.timeoutMs ?? providerTimeouts.answer });
       let text = "";
       let usage: Usage = { input: 0, output: 0 };
       let finish: string | null = null;
@@ -122,7 +122,7 @@ export class OpenAITextProvider implements TextProvider {
         ],
         response_format: zodResponseFormat(request.schema, request.name ?? "document"),
         ...this.effort(request.effort ?? "medium"),
-      });
+      }, { signal: request.signal, timeout: request.timeoutMs ?? providerTimeouts.document });
       const choice = completion.choices[0];
       if (choice?.message.refusal || choice?.finish_reason === "content_filter") throw new AiRefusalError();
       if (!choice || choice.finish_reason === "length" || choice.message.parsed == null) throw new AiProviderError("The assistant's document came back incomplete. Try again.");

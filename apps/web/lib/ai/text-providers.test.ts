@@ -2,7 +2,7 @@ import OpenAI from "openai";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
-import { AiProviderError, AiRefusalError } from "@/lib/ai/llm";
+import { AiProviderError, AiRefusalError, providerTimeouts } from "@/lib/ai/llm";
 import { selectedTextProvider } from "@/lib/ai/provider-selection";
 import { AnthropicTextProvider } from "@/lib/ai/providers/anthropic";
 import { openAIClientOptions, OpenAITextProvider } from "@/lib/ai/providers/openai";
@@ -46,16 +46,19 @@ type Chunk = { choices: { delta?: { content?: string; refusal?: string }; finish
 
 function fakeOpenAI(options: { chunks?: Chunk[]; parsed?: unknown; refusal?: string; finish?: string; error?: Error }) {
   const requests: Record<string, unknown>[] = [];
+  const requestOptions: { timeout?: number; signal?: AbortSignal }[] = [];
   const client = {
     chat: {
       completions: {
-        create: async (body: Record<string, unknown>) => {
+        create: async (body: Record<string, unknown>, requestOptions_: { timeout?: number; signal?: AbortSignal } = {}) => {
           requests.push(body);
+          requestOptions.push(requestOptions_);
           if (options.error) throw options.error;
           return (async function* () { yield* options.chunks ?? []; })();
         },
-        parse: async (body: Record<string, unknown>) => {
+        parse: async (body: Record<string, unknown>, requestOptions_: { timeout?: number; signal?: AbortSignal } = {}) => {
           requests.push(body);
+          requestOptions.push(requestOptions_);
           if (options.error) throw options.error;
           return {
             choices: [{ finish_reason: options.finish ?? "stop", message: { parsed: options.parsed ?? null, refusal: options.refusal ?? null } }],
@@ -65,11 +68,36 @@ function fakeOpenAI(options: { chunks?: Chunk[]; parsed?: unknown; refusal?: str
       },
     },
   };
-  return { client: client as unknown as OpenAI, requests };
+  return { client: client as unknown as OpenAI, requests, requestOptions };
 }
 
 const env = { OPENAI_API_KEY: "k", WALLABY_AI_MODEL: "test-model" };
 const answer = { system: "Be brief.", sources: "<source id=\"1\">Text</source>", history: [{ role: "user" as const, content: "Earlier?" }, { role: "assistant" as const, content: "Yes [1]." }], question: "And now?" };
+
+describe("provider timeouts", () => {
+  it("give each request an explicit timeout, longer for long documents, and pass the abort signal", async () => {
+    const { client, requestOptions } = fakeOpenAI({ chunks: [{ choices: [{ delta: { content: "Yes." }, finish_reason: "stop" }] }], parsed: { title: "T" } });
+    const provider = new OpenAITextProvider("openai", client, env);
+    const controller = new AbortController();
+    await provider.streamAnswer(answer);
+    await provider.generateStructured({ schema: z.object({ title: z.string() }), system: "s", sources: "x", instruction: "i", signal: controller.signal });
+    await provider.generateStructured({ schema: z.object({ title: z.string() }), system: "s", sources: "x", instruction: "i", timeoutMs: providerTimeouts.long });
+    expect(requestOptions.map((options) => options.timeout)).toEqual([providerTimeouts.answer, providerTimeouts.document, providerTimeouts.long]);
+    expect(requestOptions[1].signal).toBe(controller.signal);
+    expect(providerTimeouts.answer).toBeLessThan(providerTimeouts.document);
+    expect(openAIClientOptions("openai", env).options?.timeout).toBe(providerTimeouts.document);
+  });
+
+  it("are set on the Anthropic client too", async () => {
+    const seen: { timeout?: number }[] = [];
+    const fake = { beta: { messages: { parse: async (_body: unknown, options: { timeout?: number }) => {
+      seen.push(options);
+      return { stop_reason: "end_turn", parsed_output: { title: "T" }, usage: { input_tokens: 1, output_tokens: 1 } };
+    } } } };
+    await new AnthropicTextProvider(fake as never, "m").generateStructured({ schema: z.object({ title: z.string() }), system: "s", sources: "x", instruction: "i", timeoutMs: providerTimeouts.long });
+    expect(seen[0].timeout).toBe(providerTimeouts.long);
+  });
+});
 
 describe("the OpenAI text provider", () => {
   it("streams an answer with the sources first and reports usage", async () => {

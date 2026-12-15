@@ -1,5 +1,5 @@
 import { authenticateApiRequest, unauthorized } from "@/lib/api-auth";
-import { invalidRequest, notFound, readJson } from "@/lib/api";
+import { apiRoute, invalidRequest, notFound, readJson } from "@/lib/api";
 import { annotationChanges } from "@/lib/annotation-input";
 import { deleteAnnotations } from "@/lib/annotation-sync";
 import { db } from "@/lib/db";
@@ -7,7 +7,7 @@ import { serializeAnnotation } from "@/lib/entry-serializer";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
-export async function PATCH(request: Request, context: RouteContext) {
+async function handlePATCH(request: Request, context: RouteContext) {
   const userId = await authenticateApiRequest(request);
   if (!userId) return unauthorized();
   const { id } = await context.params;
@@ -20,9 +20,12 @@ export async function PATCH(request: Request, context: RouteContext) {
   return Response.json(serializeAnnotation(await db.annotation.findUniqueOrThrow({ where: { id } })));
 }
 
-export async function DELETE(request: Request, context: RouteContext) {
+async function handleDELETE(request: Request, context: RouteContext) {
   const userId = await authenticateApiRequest(request);
   if (!userId) return unauthorized();
   const { id } = await context.params;
   return (await deleteAnnotations(userId, { id })) ? new Response(null, { status: 204 }) : notFound("Annotation");
 }
+
+export const PATCH = apiRoute(handlePATCH);
+export const DELETE = apiRoute(handleDELETE);

@@ -16,6 +16,7 @@ import { sha256Hex } from "@/lib/hash";
 import { loadParadeeConfig, planParagraph, planVoice, planVoices, type ParadeeConfig, type PlannedParagraph, type SpeechPlanVoice } from "@/lib/ondevice-tts/speech-plan";
 import { kokoroZhDownload, KOKORO_ZH_MODEL, PARADEE_MODEL, speechLanguageOf, type SpeechLanguage, type SpeechModelDownload } from "@/lib/ondevice-tts/speech-models";
 import { KOKORO_SAMPLE_RATE, kokoroZhVoices, planChineseParagraph, planZhVoice } from "@/lib/ondevice-tts/zh/plan";
+import { log } from "@/lib/log";
 
 /** English plans are only valid for this model; a device with another one must not use them. */
 export const speechModel = PARADEE_MODEL;
@@ -144,7 +145,7 @@ export function matchesTag(header: string | null, tag: string): boolean {
 export type PlanSource = "memory" | "database" | "planned";
 
 function logTiming(fields: Record<string, unknown>): void {
-  console.info(JSON.stringify({ level: "info", event: "speech.plan", service: "wallaby", ...fields, timestamp: new Date().toISOString() }));
+  log("debug", "speech.plan", fields);
 }
 
 /**

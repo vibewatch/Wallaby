@@ -44,6 +44,7 @@ import { setUsageMetrics } from "@/lib/usage-preferences";
 import { defaultAnnotationTemplate, templateProblems } from "@/lib/annotation-markdown";
 import { completeSetup } from "@/lib/setup";
 import { cancelLoginChallenge, confirmEmailSetup, confirmTotpSetup, createEmailSetup, createLoginChallenge, createTotpSetup, disableTwoFactor as disableTwoFactorForUser, isTrustedDevice, issueSignInGrant, isTwoFactorEmailConfigured, isTwoFactorEncryptionConfigured, registerTrustedDevice, regenerateRecoveryCodes, revokeTrustedDevices, TRUSTED_DEVICE_COOKIE, TWO_FACTOR_CHALLENGE_COOKIE, verifyLoginChallenge } from "@/lib/two-factor";
+import { log } from "@/lib/log";
 
 export type SignInState = { error?: string; username?: string };
 export type AccountActionState = { error?: string; message?: string };
@@ -117,13 +118,7 @@ export async function requestPasswordResetLink(_state: PasswordResetState, formD
     after(async () => {
       try { await deliver(); }
       catch (error) {
-        console.error(JSON.stringify({
-          level: "error",
-          event: "password_reset.delivery_failed",
-          service: "wallaby",
-          errorType: error instanceof Error ? error.name : "UnknownError",
-          timestamp: new Date().toISOString(),
-        }));
+        log("error", "password_reset.delivery_failed", {}, error);
       }
     });
   }
@@ -346,13 +341,7 @@ async function refetchSelectedEntries(userId: string, ids: string[]): Promise<Ac
   if (!owned.length) return { message: "Nothing to update", tone: "danger" };
   const started = startBulkRefetch(userId, owned, {
     schedule: (task) => after(task),
-    onDone: (summary) => console.info(JSON.stringify({
-      level: "info",
-      event: "entries.refetch.completed",
-      service: "wallaby",
-      ...summary,
-      timestamp: new Date().toISOString(),
-    })),
+    onDone: (summary) => log("info", "entries.refetch.completed", summary),
   });
   if (!started) return { message: "Entries are already being fetched again. Try once that finishes.", tone: "danger" };
   return { message: `Fetching ${pluralizeEntries(owned.length)} again. Refresh in a minute to see the new copies.` };

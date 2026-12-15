@@ -3,11 +3,12 @@ import { access } from "node:fs/promises";
 
 import { getMediaRoot } from "@/lib/article-images";
 import { db } from "@/lib/db";
+import { apiRoute } from "@/lib/api";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-export async function GET() {
+async function handleGET() {
   const checks: Record<string, "ok" | "failed" | "disabled"> = { database: "failed", media: "disabled" };
   try {
     await db.$queryRaw`SELECT 1`;
@@ -25,3 +26,5 @@ export async function GET() {
     return Response.json({ status: "unavailable", checks }, { status: 503, headers: { "cache-control": "no-store" } });
   }
 }
+
+export const GET = apiRoute(handleGET);

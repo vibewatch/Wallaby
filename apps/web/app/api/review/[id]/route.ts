@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { invalidRequest, notFound, readJson } from "@/lib/api";
+import { apiRoute, invalidRequest, notFound, readJson } from "@/lib/api";
 import { authenticateApiRequest, unauthorized } from "@/lib/api-auth";
 import { recordReview, ReviewNotFoundError } from "@/lib/review";
 
@@ -9,7 +9,7 @@ type RouteContext = { params: Promise<{ id: string }> };
 const answer = z.object({ result: z.enum(["remembered", "again"]) }).strict();
 
 /** Records "remembered" or "again" for one highlight, and returns when it is next due. */
-export async function POST(request: Request, context: RouteContext) {
+async function handlePOST(request: Request, context: RouteContext) {
   const userId = await authenticateApiRequest(request);
   if (!userId) return unauthorized();
   const { id } = await context.params;
@@ -24,3 +24,5 @@ export async function POST(request: Request, context: RouteContext) {
     throw error;
   }
 }
+
+export const POST = apiRoute(handlePOST);

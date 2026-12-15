@@ -1,12 +1,12 @@
 import { z } from "zod";
 
 import { authenticateApiRequest, unauthorized } from "@/lib/api-auth";
-import { apiError, invalidRequest, readJson } from "@/lib/api";
+import { apiError, apiRoute, invalidRequest, readJson } from "@/lib/api";
 import { db } from "@/lib/db";
 import { FeedNotFoundError, serializeFeed, subscribeToFeed } from "@/lib/feeds/subscriptions";
 
 /** The reader's feed subscriptions, by title. */
-export async function GET(request: Request) {
+async function handleGET(request: Request) {
   const userId = await authenticateApiRequest(request);
   if (!userId) return unauthorized();
   const subscriptions = await db.feedSubscription.findMany({ where: { userId }, orderBy: [{ title: "asc" }, { createdAt: "asc" }] });
@@ -22,7 +22,7 @@ const subscribe = z.object({
  * Subscribes to a feed, or to the feed a page links to. The latest items are imported at once;
  * 201 for a new subscription, 200 when it already existed.
  */
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   const userId = await authenticateApiRequest(request);
   if (!userId) return unauthorized();
   const body = await readJson(request);
@@ -37,3 +37,6 @@ export async function POST(request: Request) {
     return apiError(422, "feed_unavailable", `The feed could not be fetched: ${error instanceof Error ? error.message : "unknown error"}`);
   }
 }
+
+export const GET = apiRoute(handleGET);
+export const POST = apiRoute(handlePOST);

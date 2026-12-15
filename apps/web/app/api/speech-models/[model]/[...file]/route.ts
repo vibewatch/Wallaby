@@ -1,8 +1,9 @@
 import { authenticateApiRequest, unauthorized } from "@/lib/api-auth";
-import { apiError, notFound } from "@/lib/api";
+import { apiError, apiRoute, notFound } from "@/lib/api";
 import { aiErrorResponse } from "@/lib/ai/http";
 import { assertEntitled } from "@/lib/billing/entitlements";
 import { speechModelPath, speechModelStream } from "@/lib/ondevice-tts/model-store";
+import { log } from "@/lib/log";
 
 /**
  * A file of an on-device speech model (`/api/speech-models/kokoro-82m-v1.1-zh-int8/model.onnx`,
@@ -11,7 +12,7 @@ import { speechModelPath, speechModelStream } from "@/lib/ondevice-tts/model-sto
  * the client checks again; the ETag is the hash, so a client that has the file gets a 304. Open to
  * the same accounts as the speech plans.
  */
-export async function GET(request: Request, { params }: { params: Promise<{ model: string; file: string[] }> }) {
+async function handleGET(request: Request, { params }: { params: Promise<{ model: string; file: string[] }> }) {
   const userId = await authenticateApiRequest(request);
   if (!userId) return unauthorized();
   try {
@@ -28,7 +29,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ mode
   try {
     found = await speechModelPath(model, name);
   } catch (error) {
-    console.error(JSON.stringify({ level: "error", event: "speech_model.fetch_failed", model, file: name, message: error instanceof Error ? error.message : String(error) }));
+    log("error", "speech_model.fetch_failed", { model, file: name }, error);
     return apiError(502, "model_unavailable", "This server could not fetch the speech model; try again later.");
   }
   if (!found) return notFound("Speech model file");
@@ -44,3 +45,5 @@ export async function GET(request: Request, { params }: { params: Promise<{ mode
     headers: { ...headers, "content-type": "application/octet-stream", "content-length": String(found.file.bytes) },
   });
 }
+
+export const GET = apiRoute(handleGET);

@@ -33,8 +33,10 @@ Unlike the rest of the API, this endpoint reads the body as JSON whatever its `C
 - Every error has one shape, with a stable `code`:
 
 ```json
-{ "error": { "code": "invalid_request", "message": "The request body or parameters are invalid", "details": [{ "path": "title", "message": "…" }] } }
+{ "error": { "code": "invalid_request", "message": "The request body or parameters are invalid", "details": [{ "path": "title", "message": "…" }], "requestId": "5d0c6f3e-…" } }
 ```
+
+- Request ids: send `X-Request-Id` with each request, 8 to 64 letters, digits, or hyphens (a UUID works). The response echoes it in `X-Request-Id`; when the header is missing or malformed, the server makes one and returns that instead. Error bodies include it as `error.requestId`, and the server's log lines for the request carry it, so quote it when reporting a failure.
 
 | Status | Codes |
 |---|---|
@@ -46,7 +48,8 @@ Unlike the rest of the API, this endpoint reads the body as JSON whatever its `C
 | 413 | `pdf_too_large`, `opml_too_large`, `plan_too_large` |
 | 415 | `unsupported_media_type`, `pdf_invalid` |
 | 422 | `page_unavailable`, `pdf_scanned`, `pdf_invalid`, `feed_not_found`, `feed_unavailable`, `invalid_opml`, `quote_not_found`, `unsupported_language`, `declined` |
-| 429 | `rate_limited` |
+| 429 | `rate_limited`, `too_many_ai_requests` |
+| 500 | `internal_error` |
 | 502 | `provider_error`, `model_unavailable` |
 | 503 | `two_factor_unavailable`, `unavailable` |
 
@@ -315,7 +318,7 @@ A feed:
 
 ## Studio
 
-Summaries, questions, Studio documents, audio overview scripts, illustrations, and translations are under `/api/ai/*` and `/api/entries/:id/summary`, with the reader's plan and credits applied. A feature outside the reader's plan answers `402` with `plan_required`, spent credits `402` with `credits_exhausted`, and a feature whose provider is not set up on the instance `503` with `unavailable` (each with `details.feature`). When the provider fails the answer is `502` with `provider_error`, and when the model declines the request `422` with `declined`; neither is charged. Clients voice articles and audio overview scripts on the device ([Listening](../architecture/listening.md)).
+Summaries, questions, Studio documents, audio overview scripts, illustrations, and translations are under `/api/ai/*` and `/api/entries/:id/summary`, with the reader's plan and credits applied. A feature outside the reader's plan answers `402` with `plan_required`, spent credits `402` with `credits_exhausted`, more than two AI calls in flight at once for the reader (answers being written and Studio items queued or running) `429` with `too_many_ai_requests`, and a feature whose provider is not set up on the instance `503` with `unavailable` (each with `details.feature`). When the provider fails the answer is `502` with `provider_error`, and when the model declines the request `422` with `declined`; neither is charged. Clients voice articles and audio overview scripts on the device ([Listening](../architecture/listening.md)).
 
 ### `POST /api/entries/:id/summary`
 

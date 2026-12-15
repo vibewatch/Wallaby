@@ -1,5 +1,5 @@
 import { authenticateApiRequest, unauthorized } from "@/lib/api-auth";
-import { apiError, notFound } from "@/lib/api";
+import { apiError, apiRoute, notFound } from "@/lib/api";
 import { onDeviceVoiceInstalled } from "@/lib/ai/availability";
 import { aiErrorResponse } from "@/lib/ai/http";
 import { AiAccessError, assertEntitled } from "@/lib/billing/entitlements";
@@ -11,7 +11,7 @@ import { matchesTag, planPodcast, podcastSegments, segmentsHash, speechConfig, s
  * app that runs the natural voice itself can perform the script. Only the owner's ready audio
  * overviews; never arbitrary text.
  */
-export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
+async function handleGET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const userId = await authenticateApiRequest(request);
   if (!userId) return unauthorized();
   const { id } = await params;
@@ -38,3 +38,5 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   const plan = await planPodcast(artifact.id, segments, config);
   return Response.json({ artifactId: artifact.id, model: speechModel, sampleRate: config.sample_rate ?? 24_000, ...plan }, { headers });
 }
+
+export const GET = apiRoute(handleGET);

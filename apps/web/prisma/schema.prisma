@@ -50,6 +50,7 @@ model User {
   passwordResetTokens PasswordResetToken[]
   subscription        Subscription?
   aiUsage             AiUsage[]
+  aiReservations      AiReservation[]
   usageEvents         UsageEvent[]
   notebooks           Notebook[]
   aiThreads           AiThread[]
@@ -513,6 +514,21 @@ model AiUsage {
   @@index([userId, createdAt])
 }
 
+/// An AI call in flight (an answer being written), holding its credits until it is charged or
+/// fails. Taken with the credit check under a per-reader lock, so concurrent requests can't all
+/// pass; expired rows (a process that stopped mid-call) no longer count.
+model AiReservation {
+  id        String   @id @default(cuid())
+  userId    String
+  feature   String
+  credits   Int
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+}
+
 /// A research space: a titled set of the reader's saved articles and PDFs.
 model Notebook {
   id            String           @id @default(cuid())
@@ -777,4 +793,14 @@ model Briefing {
 
   @@unique([userId, date])
   @@index([status])
+}
+
+/// The background worker's latest sign of life, one row per worker host, written every 30 seconds.
+model WorkerHeartbeat {
+  /// The worker's host name (its container).
+  id        String   @id
+  pid       Int
+  version   String
+  startedAt DateTime
+  beatAt    DateTime
 }

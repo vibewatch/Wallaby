@@ -1,10 +1,10 @@
 import { authenticateApiRequest, unauthorized } from "@/lib/api-auth";
-import { notFound } from "@/lib/api";
+import { apiRoute, notFound } from "@/lib/api";
 import { removeAiMedia } from "@/lib/ai/media";
 import { serializeArtifact } from "@/lib/ai/serialize";
 import { db } from "@/lib/db";
 
-export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
+async function handleGET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const userId = await authenticateApiRequest(request);
   if (!userId) return unauthorized();
   const { id } = await params;
@@ -13,7 +13,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   return Response.json(serializeArtifact(artifact));
 }
 
-export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
+async function handleDELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const userId = await authenticateApiRequest(request);
   if (!userId) return unauthorized();
   const { id } = await params;
@@ -23,3 +23,6 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
   await removeAiMedia(artifact.mediaPath);
   return new Response(null, { status: 204 });
 }
+
+export const GET = apiRoute(handleGET);
+export const DELETE = apiRoute(handleDELETE);

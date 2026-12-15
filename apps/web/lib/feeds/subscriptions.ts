@@ -9,6 +9,7 @@ import { discoverFeeds, parseFeed, type FeedItemData, type OpmlOutline, type Par
 import { enqueueNormalizedImport } from "@/lib/import-queue";
 import type { NormalizedImportEntry } from "@/lib/importers";
 import { parseTags } from "@/lib/text";
+import { log } from "@/lib/log";
 
 export const FEED_CHECK_INTERVAL_MS = 60 * 60 * 1_000;
 /** A new subscription imports only this many of the feed's latest items; the rest are marked seen. */
@@ -230,7 +231,7 @@ export async function runFeedWorker(options: { once?: boolean; signal?: AbortSig
     try {
       checked += await checkDueFeeds({ fetcher: options.fetcher });
     } catch (error) {
-      console.error(JSON.stringify({ level: "error", event: "feeds.check_failed", service: "wallaby", errorType: error instanceof Error ? error.name : "UnknownError", timestamp: new Date().toISOString() }));
+      log("error", "feeds.check_failed", {}, error);
     }
     if (options.once) break;
     await wait(options.pollMs ?? 60_000, undefined, { signal: options.signal }).catch((error: unknown) => {

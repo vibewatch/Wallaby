@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { authenticateApiRequest, unauthorized } from "@/lib/api-auth";
-import { apiError, invalidRequest, readJson } from "@/lib/api";
+import { apiError, apiRoute, invalidRequest, readJson } from "@/lib/api";
 import { db } from "@/lib/db";
 import { createEntryWithResult, hashUrl, mergeIntoExistingEntry, PageUnavailableError, parseTags } from "@/lib/entries";
 import { entryApiSelect, serializeEntry } from "@/lib/entry-serializer";
@@ -24,7 +24,7 @@ import { recordUsageEvent } from "@/lib/usage";
  * HTML, and with it `highlights=1` marks the reader's highlights as the single
  * entry does.
  */
-export async function GET(request: Request) {
+async function handleGET(request: Request) {
   const userId = await authenticateApiRequest(request);
   if (!userId) return unauthorized();
   const params = new URL(request.url).searchParams;
@@ -105,7 +105,7 @@ const createEntry = z.object({
  * Saves a URL, or an uploaded PDF sent as `multipart/form-data`. Returns 201 for a new entry and
  * 200 when it was already saved, after merging any new tags.
  */
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   const userId = await authenticateApiRequest(request);
   if (!userId) return unauthorized();
   if (isMultipart(request)) return uploadPdf(request, userId);
@@ -169,3 +169,6 @@ async function uploadPdf(request: Request, userId: string): Promise<Response> {
   const entry = await db.entry.findUniqueOrThrow({ where: { id: result.entryId }, select: entryApiSelect });
   return Response.json(serializeEntry(entry), { status: result.created ? 201 : 200 });
 }
+
+export const GET = apiRoute(handleGET);
+export const POST = apiRoute(handlePOST);

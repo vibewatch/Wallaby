@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { invalidRequest, readJson } from "@/lib/api";
+import { apiRoute, invalidRequest, readJson } from "@/lib/api";
 import { authenticateApiRequest, unauthorized } from "@/lib/api-auth";
 import { addUnreadToQueue, listQueue, maximumBulk } from "@/lib/listening/queue";
 
@@ -11,7 +11,7 @@ const body = z.object({
 }).strict();
 
 /** Queues the newest unread articles not queued yet. */
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   const userId = await authenticateApiRequest(request);
   if (!userId) return unauthorized();
   const json = await readJson(request);
@@ -21,3 +21,5 @@ export async function POST(request: Request) {
   const added = await addUnreadToQueue(userId, parsed.data);
   return Response.json({ added, items: await listQueue(userId) });
 }
+
+export const POST = apiRoute(handlePOST);

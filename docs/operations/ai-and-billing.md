@@ -28,6 +28,26 @@ it is unset, the first provider with credentials is used, in the order below.
   [prompt evaluation](../development/testing.md#ai-prompts) before routing
   readers' requests to it.
 
+### Limits and timeouts
+
+- **Calls in flight.** Each reader may have at most two AI calls in flight:
+  answers being written, and Studio items (documents, audio overviews,
+  illustrations, translations, briefings) queued or running. More are refused
+  with `429 too_many_ai_requests` until one finishes. `WALLABY_AI_MAX_IN_FLIGHT`
+  changes the number.
+- **Credits.** Checking the reader's credits and taking the place happen in one
+  transaction under a per-reader lock, in the web and worker processes alike,
+  and the credits of calls in flight count as spent, so concurrent requests
+  can't overspend. An answer's place is freed when it is charged or fails; one
+  left by a stopped process expires after 10 minutes. A Studio item holds its
+  place while queued or running (at most 30 minutes after it was last touched).
+- **Timeouts.** Each provider request may take 2 minutes for an answer, 3 for a
+  document, and 6 for an audio overview's script, per attempt (failed requests
+  are retried twice). Image requests may take 3 minutes.
+
+**Administration → Usage** shows AI calls, input and output tokens, and
+credits per day and feature for the last 14 days.
+
 The production deployment uses `gpt-6-luna` on Azure AI Foundry, signed in with
 a service principal; its settings are in
 [VM deployment](vm-deployment.md#studios-ai-provider).

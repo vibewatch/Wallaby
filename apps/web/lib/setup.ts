@@ -6,6 +6,7 @@ import { checkAuthThrottle, clearIdentityThrottle, recordAuthFailure } from "@/l
 import { type AdministratorInput } from "@/lib/administrator";
 import { db } from "@/lib/db";
 import { sha256Hex } from "@/lib/hash";
+import { formatLogLine } from "@/lib/log";
 
 type HeaderSource = { get(name: string): string | null } | undefined;
 
@@ -100,17 +101,14 @@ export async function announceSetupCode(log: (line: string) => void = console.in
   try {
     const code = await issueSetupCode();
     if (!code) return;
-    log(JSON.stringify({
-      level: "info",
-      event: "setup.code_issued",
-      service: "wallaby",
+    // Printed whatever LOG_LEVEL is: without it, nobody can finish setting up the instance.
+    log(formatLogLine("info", "setup.code_issued", {
       message: `No administrator exists yet. Open /setup and enter this one-time code to create one: ${code}. It expires in 24 hours; restarting prints a new code.`,
       code,
-      timestamp: new Date().toISOString(),
-    }));
+    }, undefined, { always: true })!);
   } catch {
     // A database that is not migrated yet must not stop the server; setup simply waits for a restart.
-    log(JSON.stringify({ level: "warn", event: "setup.code_unavailable", service: "wallaby", message: "Could not check whether first-run setup is needed; restart once the database is ready.", timestamp: new Date().toISOString() }));
+    log(formatLogLine("warn", "setup.code_unavailable", { message: "Could not check whether first-run setup is needed; restart once the database is ready." }, undefined, { always: true })!);
   }
 }
 

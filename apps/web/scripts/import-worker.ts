@@ -5,13 +5,16 @@ import { runFeedWorker } from "../lib/feeds/subscriptions";
 import { runImportWorker } from "../lib/import-queue";
 import { runNewsletterWorker } from "../lib/newsletters/inbox";
 import { runSpeechWarmer } from "../lib/listening/warm";
+import { log } from "../lib/log";
 import { pruneExpiredRecords } from "../lib/maintenance";
 import { retryUnfetchedEntries } from "../lib/unfetched";
 import { validateProductionEnvironment } from "../lib/production-config";
+import { storageUsage } from "../lib/storage";
+import { startHeartbeat } from "../lib/worker-heartbeat";
 
 if (process.env.NODE_ENV === "production") {
   const { warnings } = validateProductionEnvironment();
-  for (const warning of warnings) console.warn(JSON.stringify({ level: "warn", event: "configuration.warning", message: warning }));
+  for (const warning of warnings) log("warn", "configuration.warning", { message: warning });
 }
 
 const once = process.argv.includes("--once");
@@ -23,13 +26,21 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 
 const pruneIntervalMs = 60 * 60 * 1_000;
 
-/** A continuous worker also clears expired credentials and old import payloads. */
+/**
+ * A continuous worker also clears expired credentials and old import payloads, and logs how much
+ * each storage folder holds.
+ */
 async function prune(): Promise<void> {
   try {
     const counts = await pruneExpiredRecords();
-    console.info(JSON.stringify({ level: "info", event: "maintenance.pruned", service: "wallaby", ...counts, timestamp: new Date().toISOString() }));
+    log("info", "maintenance.pruned", counts);
   } catch (error) {
-    console.error(JSON.stringify({ level: "error", event: "maintenance.prune_failed", service: "wallaby", errorType: error instanceof Error ? error.name : "UnknownError", timestamp: new Date().toISOString() }));
+    log("error", "maintenance.prune_failed", {}, error);
+  }
+  try {
+    log("info", "maintenance.storage", { folders: await storageUsage() });
+  } catch (error) {
+    log("error", "maintenance.storage_failed", {}, error);
   }
 }
 
@@ -46,6 +57,8 @@ async function retryUnfetched(): Promise<void> {
 async function main(): Promise<void> {
   let timer: NodeJS.Timeout | undefined;
   if (!once) {
+    // The container's health check reads the heartbeat file's age.
+    startHeartbeat(controller.signal);
     void prune();
     timer = setInterval(() => { void prune(); void retryUnfetched(); }, pruneIntervalMs);
     timer.unref();

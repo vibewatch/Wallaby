@@ -656,9 +656,15 @@ form.dragging .pdf-upload-field, .pdf-upload-field:focus-within { color: var(--f
 .usage-table { width: 100%; border-collapse: collapse; font-size: .72rem; font-variant-numeric: tabular-nums; }
 .usage-table th, .usage-table td { padding: 6px 8px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
 .usage-table th:first-child, .usage-table thead th { text-align: left; }
+.usage-table td.usage-feature { text-align: left; }
 .usage-table thead th { font-weight: 600; white-space: normal; vertical-align: bottom; }
 .usage-upgrades { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; max-width: 360px; font-size: .72rem; }
 .usage-upgrades li { display: flex; justify-content: space-between; gap: 12px; }
+.background-work-card .admin-providers { margin-bottom: 12px; }
+.background-work-card h3 { margin: 16px 0 8px; font-size: .8rem; }
+.background-failures { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; font-size: .72rem; }
+.background-failures li { display: grid; gap: 2px; }
+.background-failure-error { color: var(--muted); overflow-wrap: anywhere; }
 .portability-title { margin-bottom: 14px; display: flex; align-items: flex-start; gap: 10px; color: var(--forest); }
 .portability-title h2 { margin: 0 0 6px; color: var(--ink); font: 650 1.1rem var(--sans); letter-spacing: -.025em; }
 .portability-title p { margin: 0; color: var(--muted); font-size: .7rem; }

@@ -1,9 +1,10 @@
 import { z } from "zod";
 
-import { apiError, invalidRequest, readJson } from "@/lib/api";
+import { apiError, apiRoute, invalidRequest, readJson } from "@/lib/api";
 import { authenticateApiRequest, unauthorized } from "@/lib/api-auth";
 import { askQuestion, clearThread, maximumQuestionLength, threadMessages, type AskTarget } from "@/lib/ai/ask";
 import { aiErrorMessage, aiErrorResponse } from "@/lib/ai/http";
+import { log } from "@/lib/log";
 
 const id = z.string().min(1).max(100);
 const tag = z.string().trim().min(1).max(100);
@@ -35,7 +36,7 @@ function queryTarget(request: Request): { ok: true; target: AskTarget } | { ok: 
 }
 
 /** The reader's conversation about an entry, a notebook, or the library (per tag), oldest message first. */
-export async function GET(request: Request) {
+async function handleGET(request: Request) {
   const userId = await authenticateApiRequest(request);
   if (!userId) return unauthorized();
   const query = queryTarget(request);
@@ -44,7 +45,7 @@ export async function GET(request: Request) {
 }
 
 /** Starts that conversation over. */
-export async function DELETE(request: Request) {
+async function handleDELETE(request: Request) {
   const userId = await authenticateApiRequest(request);
   if (!userId) return unauthorized();
   const query = queryTarget(request);
@@ -57,7 +58,7 @@ export async function DELETE(request: Request) {
  * Answers a question about an entry, a notebook, or the reader's library as newline-delimited
  * JSON: `delta` events while the answer is written, then `done` with the saved message, or `error`.
  */
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   const userId = await authenticateApiRequest(request);
   if (!userId) return unauthorized();
   const json = await readJson(request);
@@ -79,7 +80,7 @@ export async function POST(request: Request) {
         send({ type: "done", threadId: result.threadId, message: result.message });
       } catch (error) {
         failure = error;
-        if (!aiErrorResponse(error)) console.error(JSON.stringify({ level: "error", event: "ai.ask.failed", service: "wallaby", errorType: error instanceof Error ? error.name : "UnknownError", timestamp: new Date().toISOString() }));
+        if (!aiErrorResponse(error)) log("error", "ai.ask.failed", { threadId }, error);
         send({ type: "error", message: aiErrorMessage(error) });
       } finally {
         controller.close();
@@ -104,3 +105,7 @@ export async function POST(request: Request) {
   });
   return new Response(rest, { headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store", "X-Accel-Buffering": "no" } });
 }
+
+export const GET = apiRoute(handleGET);
+export const DELETE = apiRoute(handleDELETE);
+export const POST = apiRoute(handlePOST);

@@ -1,8 +1,51 @@
+import { unstable_rethrow } from "next/navigation";
 import type { z } from "zod";
 
-/** Every API failure has the same shape: `{ "error": { "code", "message", "details"? } }`. */
+import { log } from "@/lib/log";
+import { currentRequestId, requestIdFor, requestIdHeader, runWithRequestContext } from "@/lib/request-context";
+
+/**
+ * Every API failure has the same shape: `{ "error": { "code", "message", "details"?, "requestId"? } }`.
+ * `requestId` names the request in the server's logs.
+ */
 export function apiError(status: number, code: string, message: string, details?: unknown): Response {
-  return Response.json({ error: { code, message, ...(details === undefined ? {} : { details }) } }, { status });
+  const requestId = currentRequestId();
+  return Response.json({ error: { code, message, ...(details === undefined ? {} : { details }), ...(requestId ? { requestId } : {}) } }, { status });
+}
+
+/** The response with its `X-Request-Id`; a response whose headers are immutable (a redirect) is copied. */
+function withRequestIdHeader(response: Response, requestId: string): Response {
+  try {
+    response.headers.set(requestIdHeader, requestId);
+    return response;
+  } catch {
+    const copy = new Response(response.body, response);
+    copy.headers.set(requestIdHeader, requestId);
+    return copy;
+  }
+}
+
+/**
+ * Wraps an API route handler: the request gets an id (the client's valid `X-Request-Id`, or a
+ * new one) that its log lines and error bodies carry and the response echoes. An unexpected
+ * failure is logged and answered with a 500 in the usual error shape.
+ */
+export function apiRoute<Request_ extends Request, Rest extends unknown[]>(handler: (request: Request_, ...rest: Rest) => Response | Promise<Response>): (request: Request_, ...rest: Rest) => Promise<Response> {
+  return (request, ...rest) => {
+    const requestId = requestIdFor(request);
+    return runWithRequestContext({ requestId }, async () => {
+      let response: Response;
+      try {
+        response = await handler(request, ...rest);
+      } catch (error) {
+        // Next.js's own control flow (notFound, redirect, dynamic rendering bailouts) is not a failure.
+        unstable_rethrow(error);
+        log("error", "request.failed", { method: request.method, route: new URL(request.url).pathname.replace(/\/[^/]*\d[^/]*/g, "/:id") }, error);
+        response = apiError(500, "internal_error", "Something went wrong on the server. Try again.");
+      }
+      return withRequestIdHeader(response, requestId);
+    });
+  };
 }
 
 export function notFound(resource: string): Response {

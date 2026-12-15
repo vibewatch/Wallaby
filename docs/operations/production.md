@@ -105,13 +105,30 @@ Before upgrades, take a backup. The container entrypoint applies forward migrati
 - `GET /api/health/ready` proves the configured database is queryable and, when local image capture is enabled, that the media directory is readable and writable.
 - Both endpoints are public, return no secrets, and are explicitly non-cacheable.
 
-The Docker image includes a readiness-based health check for either database provider. Unexpected server failures are written as single-line JSON with event name, route template, error type, digest, and timestamp; request headers, query strings, feed tokens, and article contents are deliberately excluded. Ship stdout/stderr to the deployment's log collector and alert on readiness failures, container restarts, `request.failed`, and sustained `auth.credentials_rejected` events. `request.aborted` is informational: the browser stopped reading a page it had requested, usually because the reader navigated on.
+The Docker image includes a readiness-based health check for either database provider. Ship stdout/stderr to the deployment's log collector and alert on readiness failures, container restarts, `request.failed`, and sustained `auth.credentials_rejected` events. `request.aborted` is informational: the browser stopped reading a page it had requested, usually because the reader navigated on.
+
+### Logs
+
+The web server and the worker write one JSON object per line (errors and warnings to stderr, the rest to stdout):
+
+```json
+{"level":"error","event":"feeds.check_failed","service":"wallaby","version":"3f2c1ab","timestamp":"2026-12-15T08:00:00.000Z","subscriptionId":"cm…","error":{"name":"TypeError","code":"ECONNRESET","message":"fetch https://feeds.example.com/rss failed","stack":["at …","at …"]}}
+```
+
+- Every line has `level` (`debug`, `info`, `warn`, or `error`), `event` (a stable name such as `request.failed`, `ai.artifact.failed`, or `maintenance.pruned`), `service`, `version` (`DEPLOYMENT_VERSION`, else the app's package version), and `timestamp`.
+- Other fields are internal ids and counts. Titles, addresses, article text, email addresses, tokens, request headers, and request bodies are never logged.
+- A failure adds `error`: its name, a code when it has one, its message with URL query strings and fragments, email addresses, and credentials removed (at most 300 characters), and its first five stack frames.
+- `LOG_LEVEL` sets the lowest level written: `debug`, `info` (the default), `warn`, or `error`. `debug` adds a `speech.plan` line with the timing of each speech plan. The first-run setup code is printed whatever the level.
+- Lines written while serving an API request carry its `requestId`. A client may send `X-Request-Id` (8 to 64 letters, digits, or hyphens) with each request; otherwise the server makes one. Either way the response echoes it in `X-Request-Id`, and API error bodies include it as `error.requestId`, so a reader's report of a failure can be matched with the server's lines. Clients should send a new one with each request.
+- The worker logs `maintenance.storage` hourly, after pruning, with the bytes and files in each top-level folder of the storage volume (`media`, `speech-models`, and `.` for the database files at the top).
 
 ## Worker and external boundaries
 
-Run the import worker continuously. The default Compose profile starts it only after the web container is healthy. Jobs and their initial items are published atomically, active claims renew every 30 seconds, and abandoned claims are recovered after five minutes. Unique claim tokens prevent stale workers from publishing results after recovery, and retries are bounded. For the SQLite profile, keep one worker process; its internal concurrency already processes three items at once.
+Run the import worker continuously. The default Compose profile starts it only after the web container is healthy. Every 30 seconds the worker writes its heartbeat to the database (shown on the **Administration** page) and then touches `worker-heartbeat` in the storage folder; both Compose files mark the worker unhealthy when that file is more than two minutes old, so a worker that hangs or loses its database shows up in `docker compose ps`. The **Background work** card on the Administration page shows queued, running, and failed counts for imports, Studio items, feeds, newsletters, and briefings, the oldest queued item's age, the last heartbeat, and the latest failures with their stored errors. Jobs and their initial items are published atomically, active claims renew every 30 seconds, and abandoned claims are recovered after five minutes. Unique claim tokens prevent stale workers from publishing results after recovery, and retries are bounded. For the SQLite profile, keep one worker process; its internal concurrency already processes three items at once.
 
 Recovered imports finish image processing and automatic tagging before completing. Image downloads stay outside database transactions; only a current claim can publish their results. Abrupt process death can leave unreferenced media files, which the existing `images:cleanup` command reconciles.
+
+Studio items (documents, audio overviews, illustrations, translations) are claimed atomically. On shutdown the worker stops the running model call and puts the item back in the queue without using up an attempt. An item still running 20 minutes after its claim is queued again, up to three claims; after that it fails as interrupted, so the reader can ask again, and a daily briefing waiting on it fails too.
 
 The continuous worker also prunes expired credentials and old import payloads hourly, logging `maintenance.pruned` with per-table counts (or `maintenance.prune_failed`). Deployments that only run `import:worker:once` from a scheduler should schedule `npm run maintenance:prune` too.
 
