@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 
 import { hash } from "bcryptjs";
 
-import { checkAuthThrottle, clearIdentityThrottle, recordAuthFailure } from "@/lib/auth-throttle";
+import { accountThrottleKey, checkThrottle, clearThrottle, recordThrottleFailure, throttleRules } from "@/lib/auth-throttle";
 import { db } from "@/lib/db";
 import { sha256Hex } from "@/lib/hash";
 import { isInstanceEmailConfigured, sendInstanceEmail } from "@/lib/mail";
@@ -21,7 +21,6 @@ export type PasswordResetSender = (input: { to: string; url: string }) => Promis
 const tokenLifetimeMs = 30 * 60 * 1_000;
 const requestWindowMs = 60 * 60 * 1_000;
 const maximumRequestsPerWindow = 3;
-const throttlePrefix = "password-reset:";
 
 function passwordResetOrigin(): string | null {
   try {
@@ -60,9 +59,10 @@ export async function requestPasswordReset(
   const normalized = identifier.normalize("NFKC").trim();
   // Every request counts, whether or not the account exists, so the throttle
   // itself reveals nothing and cannot be used to flood a mailbox.
-  const throttleId = `${throttlePrefix}${normalized}`;
-  if ((await checkAuthThrottle(throttleId, headers, now)).limited) return { status: "limited" };
-  await recordAuthFailure(throttleId, headers, now);
+  // Its own per-address counter, so reset requests and sign-in attempts don't use up each other's.
+  const rules = throttleRules.passwordReset(normalized, headers);
+  if ((await checkThrottle(rules, now)).limited) return { status: "limited" };
+  await recordThrottleFailure(rules, now);
   if (normalized.length === 0 || normalized.length > 320) return { status: "accepted" };
 
   const user = await db.user.findFirst({
@@ -103,15 +103,14 @@ export async function resetPassword(token: string, password: string, now = new D
     const updated = await transaction.user.update({
       where: { id: record.userId },
       data: { passwordHash, sessionVersion: { increment: 1 } },
-      select: { username: true, email: true },
+      select: { id: true },
     });
     for (const revocation of signInRevocations(transaction, record.userId, { recovery: true })) await revocation;
     return updated;
   });
   if (!user) return "invalid";
   // Failed guesses at the old password should not lock out the new one.
-  await clearIdentityThrottle(user.username);
-  if (user.email) await clearIdentityThrottle(user.email);
+  await clearThrottle(accountThrottleKey(user.id));
   return "reset";
 }
 

@@ -28,7 +28,7 @@ function respond(result: TokenSignIn): Response {
     case "two_factor":
       return Response.json({ challenge: result.challenge, method: result.method, destination: result.destination ?? null }, { status: 202, headers: { "Cache-Control": "no-store" } });
     case "limited":
-      return apiError(429, "rate_limited", "Too many sign-in attempts. Wait 15 minutes and try again.");
+      return apiError(429, "rate_limited", result.message ?? "Too many sign-in attempts. Wait 15 minutes and try again.");
     case "invalid":
       return apiError(401, "invalid_credentials", "The username or password is incorrect.");
     case "code_invalid":

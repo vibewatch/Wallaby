@@ -2,7 +2,7 @@
 
 import { randomBytes } from "node:crypto";
 
-import { compare, hash } from "bcryptjs";
+import { hash } from "bcryptjs";
 import QRCode from "qrcode";
 import { AuthError } from "next-auth";
 import { revalidatePath } from "next/cache";
@@ -34,7 +34,7 @@ import { type ActionResult, parseUndoToken, pluralizeEntries, undoFor } from "@/
 import { recordReview, ReviewNotFoundError, type ReviewResult } from "@/lib/review";
 import { issueApiToken } from "@/lib/api-tokens";
 import { issueFeedToken } from "@/lib/feed";
-import { signInRevocations, verifyPasswordCredentials } from "@/lib/password-auth";
+import { signInRevocations, verifyCurrentPassword, verifyPasswordCredentials } from "@/lib/password-auth";
 import { isPasswordResetAvailable, requestPasswordReset, resetPassword } from "@/lib/password-reset";
 import { administratorIssues } from "@/lib/administrator";
 import { createAnnotation } from "@/lib/annotations";
@@ -43,7 +43,7 @@ import { recordUsageEvent } from "@/lib/usage";
 import { setUsageMetrics } from "@/lib/usage-preferences";
 import { defaultAnnotationTemplate, templateProblems } from "@/lib/annotation-markdown";
 import { completeSetup } from "@/lib/setup";
-import { cancelLoginChallenge, confirmEmailSetup, confirmTotpSetup, createEmailSetup, createLoginChallenge, createTotpSetup, disableTwoFactor as disableTwoFactorForUser, isTrustedDevice, issueSignInGrant, isTwoFactorEmailConfigured, isTwoFactorEncryptionConfigured, registerTrustedDevice, regenerateRecoveryCodes, revokeTrustedDevices, TRUSTED_DEVICE_COOKIE, TWO_FACTOR_CHALLENGE_COOKIE, verifyLoginChallenge } from "@/lib/two-factor";
+import { cancelLoginChallenge, confirmEmailSetup, confirmTotpSetup, createEmailSetup, createLoginChallenge, createTotpSetup, disableTwoFactor as disableTwoFactorForUser, isTrustedDevice, issueSignInGrant, isTwoFactorEmailConfigured, isTwoFactorEncryptionConfigured, registerTrustedDevice, regenerateRecoveryCodes, revokeTrustedDevices, TRUSTED_DEVICE_COOKIE, TWO_FACTOR_CHALLENGE_COOKIE, TwoFactorRateLimitedError, verifyLoginChallenge } from "@/lib/two-factor";
 import { log } from "@/lib/log";
 
 export type SignInState = { error?: string; username?: string };
@@ -89,7 +89,8 @@ export async function authenticate(_state: SignInState, formData: FormData): Pro
       const challenge = await createLoginChallenge(account.id, account.twoFactorMethod);
       cookieStore.set(TWO_FACTOR_CHALLENGE_COOKIE, challenge, secureCookie({ maxAge: 10 * 60 }));
       cookieStore.set("wallaby.after-sign-in", redirectTo, secureCookie({ maxAge: 10 * 60 }));
-    } catch {
+    } catch (error) {
+      if (error instanceof TwoFactorRateLimitedError) return { error: error.message, username };
       return { error: account.twoFactorMethod === "EMAIL" ? "The sign-in code could not be delivered. Contact the instance administrator." : "Two-factor sign-in could not be started." };
     }
     redirect("/auth/two-factor");
@@ -767,8 +768,8 @@ export async function updateProfile(_state: AccountActionState, formData: FormDa
     currentPassword: z.string().min(1).max(200),
   }).safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: "Use a valid name, email, and 3–50 character username." };
-  const account = await db.user.findUnique({ where: { id: user.id }, select: { passwordHash: true } });
-  if (!account?.passwordHash || !(await compare(parsed.data.currentPassword, account.passwordHash))) return { error: "The current password is incorrect." };
+  const passwordError = await currentPasswordError(user.id, parsed.data.currentPassword);
+  if (passwordError) return { error: passwordError };
   const conflict = await db.user.findFirst({
     where: { id: { not: user.id }, OR: [{ username: parsed.data.username }, { email: parsed.data.email }] },
     select: { username: true, email: true },
@@ -789,9 +790,9 @@ export async function changePassword(_state: AccountActionState, formData: FormD
   }).safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: "The new password must contain at least 8 characters." };
   if (parsed.data.newPassword !== parsed.data.confirmPassword) return { error: "The new passwords do not match." };
-  const account = await db.user.findUnique({ where: { id: user.id }, select: { passwordHash: true } });
-  if (!account?.passwordHash || !(await compare(parsed.data.currentPassword, account.passwordHash))) return { error: "The current password is incorrect." };
-  if (await compare(parsed.data.newPassword, account.passwordHash)) return { error: "Choose a password different from the current one." };
+  const passwordError = await currentPasswordError(user.id, parsed.data.currentPassword);
+  if (passwordError) return { error: passwordError };
+  if (parsed.data.newPassword === parsed.data.currentPassword) return { error: "Choose a password different from the current one." };
   await db.$transaction([
     db.user.update({ where: { id: user.id }, data: { passwordHash: await hash(parsed.data.newPassword, 12), sessionVersion: { increment: 1 } } }),
     ...signInRevocations(db, user.id, { recovery: false }),
@@ -807,7 +808,8 @@ export async function resetAccountData(_state: AccountActionState, formData: For
     currentPassword: z.string().min(1).max(200),
   }).safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: "Choose a reset scope and enter the current password." };
-  if (!(await validCurrentPassword(user.id, parsed.data.currentPassword))) return { error: "The current password is incorrect." };
+  const passwordError = await currentPasswordError(user.id, parsed.data.currentPassword);
+  if (passwordError) return { error: passwordError };
   if (parsed.data.scope === "annotations") await deleteAnnotations(user.id, {});
   if (parsed.data.scope === "tags") await db.tag.deleteMany({ where: { userId: user.id } });
   if (parsed.data.scope === "tagging-rules") await db.taggingRule.deleteMany({ where: { userId: user.id } });
@@ -828,10 +830,11 @@ export async function deleteAccount(_state: AccountActionState, formData: FormDa
   const user = await requireUser();
   const parsed = z.object({ username: z.string().trim(), currentPassword: z.string().min(1).max(200) }).safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: "Enter the username and current password." };
-  const account = await db.user.findUnique({ where: { id: user.id }, select: { username: true, passwordHash: true, role: true } });
-  if (!account || parsed.data.username !== account.username || !account.passwordHash || !(await compare(parsed.data.currentPassword, account.passwordHash))) {
-    return { error: "The username or current password is incorrect." };
-  }
+  const account = await db.user.findUnique({ where: { id: user.id }, select: { username: true, role: true } });
+  if (!account || parsed.data.username !== account.username) return { error: "The username or current password is incorrect." };
+  const passwordCheck = await verifyCurrentPassword(user.id, parsed.data.currentPassword);
+  if (passwordCheck === "limited") return { error: tooManyPasswordAttempts };
+  if (passwordCheck !== "valid") return { error: "The username or current password is incorrect." };
   if (account.role === "ADMIN" && await db.user.count({ where: { role: "ADMIN" } }) <= 1) {
     return { error: "You are the only administrator. Make another account an administrator before deleting this one." };
   }
@@ -841,15 +844,20 @@ export async function deleteAccount(_state: AccountActionState, formData: FormDa
   return {};
 }
 
-async function validCurrentPassword(userId: string, password: string): Promise<boolean> {
-  const account = await db.user.findUnique({ where: { id: userId }, select: { passwordHash: true } });
-  return Boolean(account?.passwordHash && await compare(password, account.passwordHash));
+const tooManyPasswordAttempts = "Too many incorrect passwords. Wait 15 minutes and try again.";
+
+/** Null when [password] is the account's current one; otherwise what to tell the user. Throttled with sign-in. */
+async function currentPasswordError(userId: string, password: string): Promise<string | null> {
+  const result = await verifyCurrentPassword(userId, password);
+  return result === "valid" ? null : result === "limited" ? tooManyPasswordAttempts : "The current password is incorrect.";
 }
 
 export async function beginTotpTwoFactorSetup(_state: TwoFactorActionState, formData: FormData): Promise<TwoFactorActionState> {
   const user = await requireUser();
   const password = z.string().min(1).max(200).safeParse(formData.get("currentPassword"));
-  if (!password.success || !(await validCurrentPassword(user.id, password.data))) return { error: "The current password is incorrect." };
+  if (!password.success) return { error: "The current password is incorrect." };
+  const passwordError = await currentPasswordError(user.id, password.data);
+  if (passwordError) return { error: passwordError };
   if (!isTwoFactorEncryptionConfigured()) return { error: "Two-factor secret encryption is not configured on this instance." };
   try {
     const setup = await createTotpSetup(user.id);
@@ -875,12 +883,15 @@ export async function confirmTotpTwoFactorSetup(_state: TwoFactorActionState, fo
 export async function beginEmailTwoFactorSetup(_state: TwoFactorActionState, formData: FormData): Promise<TwoFactorActionState> {
   const user = await requireUser();
   const password = z.string().min(1).max(200).safeParse(formData.get("currentPassword"));
-  if (!password.success || !(await validCurrentPassword(user.id, password.data))) return { error: "The current password is incorrect." };
+  if (!password.success) return { error: "The current password is incorrect." };
+  const passwordError = await currentPasswordError(user.id, password.data);
+  if (passwordError) return { error: passwordError };
   if (!isTwoFactorEmailConfigured()) return { error: "Email code delivery is not configured on this instance." };
   try {
     await createEmailSetup(user.id);
     return { awaitingEmailCode: true, message: "A six-digit verification code was sent to your email address." };
-  } catch {
+  } catch (error) {
+    if (error instanceof TwoFactorRateLimitedError) return { error: error.message };
     return { error: "The verification email could not be delivered." };
   }
 }
@@ -901,7 +912,9 @@ export async function confirmEmailTwoFactorSetup(_state: TwoFactorActionState, f
 export async function disableTwoFactorAuthentication(_state: TwoFactorActionState, formData: FormData): Promise<TwoFactorActionState> {
   const user = await requireUser();
   const password = z.string().min(1).max(200).safeParse(formData.get("currentPassword"));
-  if (!password.success || !(await validCurrentPassword(user.id, password.data))) return { error: "The current password is incorrect." };
+  if (!password.success) return { error: "The current password is incorrect." };
+  const passwordError = await currentPasswordError(user.id, password.data);
+  if (passwordError) return { error: passwordError };
   await disableTwoFactorForUser(user.id);
   const cookieStore = await cookies();
   cookieStore.delete(TRUSTED_DEVICE_COOKIE);
@@ -913,7 +926,9 @@ export async function disableTwoFactorAuthentication(_state: TwoFactorActionStat
 export async function regenerateTwoFactorRecoveryCodes(_state: TwoFactorActionState, formData: FormData): Promise<TwoFactorActionState> {
   const user = await requireUser();
   const password = z.string().min(1).max(200).safeParse(formData.get("currentPassword"));
-  if (!password.success || !(await validCurrentPassword(user.id, password.data))) return { error: "The current password is incorrect." };
+  if (!password.success) return { error: "The current password is incorrect." };
+  const passwordError = await currentPasswordError(user.id, password.data);
+  if (passwordError) return { error: passwordError };
   try {
     const recoveryCodes = await regenerateRecoveryCodes(user.id);
     return { recoveryCodes, message: "Previous recovery codes were revoked. Store this replacement list now." };

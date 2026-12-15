@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 
 import { db } from "@/lib/db";
 import { verifyPasswordCredentials } from "@/lib/password-auth";
-import { consumeSignInGrant, createLoginChallenge, getLoginChallenge, verifyLoginChallenge, type EmailCodeSender } from "@/lib/two-factor";
+import { consumeSignInGrant, createLoginChallenge, getLoginChallenge, TwoFactorRateLimitedError, verifyLoginChallenge, type EmailCodeSender } from "@/lib/two-factor";
 
 type HeaderSource = { get(name: string): string | null } | undefined;
 
@@ -16,7 +16,8 @@ export async function issueApiToken(userId: string, name: string): Promise<strin
 export type TokenSignIn =
   | { status: "issued"; token: string }
   | { status: "two_factor"; challenge: string; method: "TOTP" | "EMAIL"; destination?: string }
-  | { status: "invalid" | "limited" }
+  | { status: "invalid" }
+  | { status: "limited"; message?: string }
   | { status: "code_invalid" | "unavailable"; message: string };
 
 /**
@@ -36,7 +37,8 @@ export async function signInForToken(
     let challenge: string;
     try {
       challenge = await createLoginChallenge(user.id, user.twoFactorMethod, sender);
-    } catch {
+    } catch (error) {
+      if (error instanceof TwoFactorRateLimitedError) return { status: "limited", message: error.message };
       return { status: "unavailable", message: user.twoFactorMethod === "EMAIL" ? "The sign-in code could not be delivered. Contact the instance administrator." : "Two-step sign-in could not be started." };
     }
     const pending = await getLoginChallenge(challenge);
@@ -48,7 +50,7 @@ export async function signInForToken(
 /** Finishes a two-step sign-in with the authenticator, emailed, or recovery [code]. */
 export async function confirmTokenSignIn(input: { challenge: string; code: string; deviceName: string }): Promise<TokenSignIn> {
   const verified = await verifyLoginChallenge(input.challenge, input.code);
-  if (!verified.ok) return { status: "code_invalid", message: verified.error };
+  if (!verified.ok) return verified.limited ? { status: "limited", message: verified.error } : { status: "code_invalid", message: verified.error };
   const user = await consumeSignInGrant(verified.grant);
   if (!user) return { status: "code_invalid", message: "This sign-in expired. Start again." };
   return { status: "issued", token: await issueApiToken(user.id, input.deviceName) };

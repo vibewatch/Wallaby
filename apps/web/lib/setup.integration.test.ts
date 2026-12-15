@@ -97,14 +97,26 @@ describe("first-run setup", () => {
     expect(await setup.completeSetup(code, { ...admin, username: "another-admin" })).toBe("created");
   });
 
-  it("throttles repeated wrong codes", async () => {
+  it("throttles repeated wrong codes from one address without locking out the operator", async () => {
     const code = (await setup.issueSetupCode())!;
+    const guesser = new Headers({ "x-forwarded-for": "198.51.100.66" });
     let result: string = "invalid";
-    for (let attempt = 0; attempt < 10 && result === "invalid"; attempt += 1) result = await setup.completeSetup(`GUESS${attempt}`, admin);
+    for (let attempt = 0; attempt < 12 && result === "invalid"; attempt += 1) result = await setup.completeSetup(`GUESS${attempt}`, admin, guesser);
     expect(result).toBe("limited");
-    expect(await setup.completeSetup(code, admin)).toBe("limited");
+    expect(await setup.completeSetup(code, admin, guesser)).toBe("limited");
     expect(await dbModule.db.user.count()).toBe(0);
+    // Someone else's guesses don't stop the operator, on another address, from finishing setup.
+    expect(await setup.completeSetup(code, admin, new Headers({ "x-forwarded-for": "203.0.113.5" }))).toBe("created");
   });
+
+  it("keeps an instance-wide ceiling for guesses from many addresses", async () => {
+    await setup.issueSetupCode();
+    let result: string = "invalid";
+    for (let attempt = 0; attempt < 210 && result === "invalid"; attempt += 1) {
+      result = await setup.completeSetup(`GUESS${attempt}`, admin, new Headers({ "x-forwarded-for": `10.0.${attempt >> 8}.${attempt & 255}` }));
+    }
+    expect(result).toBe("limited");
+  }, 60_000);
 
   it("announces the code in a structured log line, and stays quiet once set up", async () => {
     const lines: string[] = [];

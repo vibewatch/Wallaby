@@ -10,7 +10,7 @@ import { PrismaClient } from "@prisma/client";
 import sharp from "sharp";
 
 import { getMediaRoot, resolveMediaPath } from "../lib/article-images";
-import { identityThrottleKey } from "../lib/auth-throttle";
+import { accountThrottleKey } from "../lib/auth-throttle";
 import { generateTotp } from "../lib/two-factor";
 import { deleteTags, preservingPreferences, signIn } from "./helpers";
 import { e2eBaseUrl } from "./environment";
@@ -297,7 +297,7 @@ test("repeated password failures persistently throttle sign-in", async ({ page }
   } });
   try {
     await prisma.authThrottle.create({ data: {
-      key: identityThrottleKey(username),
+      key: accountThrottleKey(user.id),
       failures: 7,
       windowStartedAt: new Date(),
     } });
