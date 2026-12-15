@@ -258,11 +258,14 @@ An annotation is:
   "id": "…", "entryId": "…", "text": "The note", "quote": "Twice a day", "color": "yellow",
   "ranges": [{ "start": "1/0", "startOffset": 24, "end": "1/0", "endOffset": 35 }],
   "anchors": [{ "paragraph": 1, "start": 24, "end": 35 }],
+  "detached": false,
   "createdAt": "…", "updatedAt": "…"
 }
 ```
 
 `anchors` locate the quote in the paragraphs of `GET /api/entries/:id/paragraphs`: UTF-16 offsets `start`–`end` in paragraph `paragraph`, one anchor per paragraph when a highlight spans several, so apps can draw marks without DOM ranges. They are empty for a note whose quote is not in the article, and for highlights imported from other services.
+
+When **Fetch again** replaces an article's content, each highlight's quote is found again in the new text (repeats told apart by the text that surrounded it before), and its `anchors` and `ranges` are updated, which counts as an edit for sync. A highlight whose quote is no longer in the article keeps its quote and note but gets `"detached": true` with empty `anchors` and `ranges`: list it, but don't draw it in the article (the web lists it with "Not found in the article's current text"). It is attached again if a later fetch brings the quote back. Readers should also check that stored offsets still cover the quote and otherwise find the quote in the text, as the web reader and `highlights=1` do, rather than marking other words.
 
 ### Sync and export
 

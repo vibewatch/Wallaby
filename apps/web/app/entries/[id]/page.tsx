@@ -155,6 +155,7 @@ export default async function EntryPage({ params, searchParams }: PageProps) {
               color: annotation.color,
               ranges: Array.isArray(annotation.ranges) ? annotation.ranges.filter(isRangeSelector) : [],
               anchors: parseAnchors(annotation.anchors),
+              detached: annotation.detached,
             }))}
           />
           <ParagraphTarget />
@@ -188,6 +189,7 @@ export default async function EntryPage({ params, searchParams }: PageProps) {
                 {entry.annotations.map((annotation) => (
                   <article key={annotation.id}>
                     {annotation.quote ? <blockquote>{annotation.quote}</blockquote> : null}
+                    {annotation.detached ? <p className="annotation-detached">Not found in the article&apos;s current text</p> : null}
                     {annotation.text ? <p>{annotation.text}</p> : null}
                     {/* Keyed on the edit time so a saved edit closes and shows the new text. */}
                     <details className="annotation-edit" key={annotation.updatedAt.toISOString()}>

@@ -3,11 +3,11 @@
 import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useRef, useState } from "react";
 
-import { rangeForTextOffsets, readableBlocks } from "@/lib/ai/blocks";
-import type { Anchor, RangeSelector } from "@/lib/annotation-anchors";
-import { rangeFromSelector, selectorFromRange } from "@/lib/range-selectors";
+import { readableBlocks } from "@/lib/ai/blocks";
+import type { Anchor, RangeSelector } from "@/lib/quote-locator";
+import { highlightRanges, selectorFromRange } from "@/lib/range-selectors";
 
-type HighlightAnnotation = { id: string; quote: string; color: string; ranges: RangeSelector[]; anchors: Anchor[] };
+type HighlightAnnotation = { id: string; quote: string; color: string; ranges: RangeSelector[]; anchors: Anchor[]; detached: boolean };
 type PendingSelection = { quote: string; prefix: string; suffix: string; range: RangeSelector };
 
 /** Context sent with a selection so the server can tell repeated quotes apart. */
@@ -26,18 +26,11 @@ export function ArticleAnnotator({ entryId, html, annotations }: { entryId: stri
     if (!root) return;
     root.innerHTML = html;
     const blocks = readableBlocks(root);
-    const highlights = annotations.flatMap((annotation) => {
-      // Anchors are the server's location in the readable paragraphs, shared with the apps; older
-      // highlights fall back to the browser's own selector, then to the first match of the quote.
-      const anchored = annotation.anchors.flatMap(({ paragraph, start, end }) => {
-        const block = blocks[paragraph];
-        const range = block ? rangeForTextOffsets(block, start, end) : null;
-        return range ? [range] : [];
-      });
-      const selector = annotation.ranges[0];
-      const ranges = anchored.length ? anchored : [(selector ? rangeFromSelector(document, root, selector) : null) ?? quoteRange(root, annotation.quote)].filter((range): range is Range => range !== null);
-      return ranges.map((range, index) => ({ annotation, range, first: index === 0 }));
-    });
+    // Anchors are the server's location in the readable paragraphs, shared with the apps; older
+    // highlights fall back to the browser's own selector. Either is used only while it still covers
+    // the quote, otherwise the quote is found in the text again; detached highlights are not drawn.
+    const highlights = annotations.flatMap((annotation) => highlightRanges(document, root, blocks, annotation)
+      .map((range, index) => ({ annotation, range, first: index === 0 })));
     highlights.sort((left, right) => right.range.compareBoundaryPoints(Range.START_TO_START, left.range));
     for (const { annotation, range, first } of highlights) {
       try {
@@ -140,21 +133,4 @@ function pendingSelection(root: Node): PendingSelection | null {
     suffix: after.toString().replace(/\s+/g, " ").slice(0, contextLength),
     range: selectorFromRange(root, range),
   };
-}
-
-function quoteRange(root: Node, quote: string): Range | null {
-  if (!quote) return null;
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  let node = walker.nextNode();
-  while (node) {
-    const index = node.textContent?.indexOf(quote) ?? -1;
-    if (index >= 0) {
-      const range = document.createRange();
-      range.setStart(node, index);
-      range.setEnd(node, index + quote.length);
-      return range;
-    }
-    node = walker.nextNode();
-  }
-  return null;
 }

@@ -85,7 +85,7 @@ describe("library exports", () => {
   });
 
   it("writes a versioned Wallaby file that imports back whole", () => {
-    const annotated: ExportEntry = { ...entry, annotations: [{ id: "note-1", userId: "user-1", entryId: entry.id, text: "Keep this", quote: "Saved", ranges: [], anchors: [], color: "yellow", reviewDueAt: null, reviewInterval: 0, reviewedAt: null, createdAt: new Date("2024-01-02T00:00:00Z"), updatedAt: new Date("2024-01-02T00:00:00Z") }] };
+    const annotated: ExportEntry = { ...entry, annotations: [{ id: "note-1", userId: "user-1", entryId: entry.id, text: "Keep this", quote: "Saved", ranges: [], anchors: [], color: "yellow", detached: false, reviewDueAt: null, reviewInterval: 0, reviewedAt: null, createdAt: new Date("2024-01-02T00:00:00Z"), updatedAt: new Date("2024-01-02T00:00:00Z") }] };
     const output = renderExport([annotated], "json", exportedAt);
     expect(JSON.parse(output.body)).toMatchObject({
       format: "wallaby",

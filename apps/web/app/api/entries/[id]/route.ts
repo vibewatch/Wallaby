@@ -26,7 +26,7 @@ async function handleGET(request: Request, context: RouteContext) {
   const highlights = query.get("highlights") === "1";
   const entry = await db.entry.findFirst({
     where: { id, userId },
-    select: { ...entryApiSelect, content: true, ...(highlights ? { annotations: { select: { id: true, color: true, anchors: true, ranges: true }, orderBy: { createdAt: "asc" } } } : {}) },
+    select: { ...entryApiSelect, content: true, ...(highlights ? { annotations: { select: { id: true, color: true, quote: true, detached: true, anchors: true, ranges: true }, orderBy: { createdAt: "asc" } } } : {}) },
   });
   if (!entry) return notFound("Entry");
   const html = highlights && "annotations" in entry ? highlightedContent(entry.content, entry.annotations) : entry.content;

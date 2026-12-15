@@ -184,6 +184,9 @@ model Annotation {
   /// Where the quote sits in the article's readable paragraphs: `[{ paragraph, start, end }]`, UTF-16 offsets.
   anchors        Json      @default("[]")
   color          String    @default("yellow")
+  /// The quote was not found in the article's current text after "Fetch again" replaced it: the
+  /// highlight keeps its quote and note but has no anchors or ranges and is not drawn in the article.
+  detached       Boolean   @default(false)
   /// Highlight review: when it is next due (a week after it was made when unset), the days
   /// between reviews it is at, and when the reader last reviewed it.
   reviewDueAt    DateTime?

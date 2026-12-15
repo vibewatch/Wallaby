@@ -1,17 +1,18 @@
 import { JSDOM } from "jsdom";
 
-import { readableBlocks, rangeForTextOffsets } from "@/lib/ai/blocks";
+import { readableBlocks } from "@/lib/ai/blocks";
 import { parseAnchors } from "@/lib/annotation-anchors";
-import { rangeFromSelector, rangeSelectors } from "@/lib/range-selectors";
+import { highlightRanges, rangeSelectors } from "@/lib/range-selectors";
 
-type Highlight = { id: string; color: string; anchors: unknown; ranges: unknown };
+type Highlight = { id: string; color: string; quote: string; detached: boolean; anchors: unknown; ranges: unknown };
 
 /**
  * Saved HTML with each highlight wrapped in `<mark class="wallaby-highlight" data-annotation-id>`
  * and each readable block numbered with `data-paragraph` (the `articleParagraphs` index), for app
  * readers that run no JavaScript. A highlight that crosses elements becomes one mark per text
  * run, so the markup stays well formed. Only marks and attributes are added; the sanitizer that
- * cleaned the article keeps both.
+ * cleaned the article keeps both. Highlights are placed by `highlightRanges`: stored offsets that no
+ * longer cover the quote are not trusted, and detached highlights are left out.
  */
 export function highlightedContent(html: string, highlights: Highlight[]): string {
   const dom = new JSDOM(`<body>${html}</body>`);
@@ -19,18 +20,12 @@ export function highlightedContent(html: string, highlights: Highlight[]): strin
     const { document } = dom.window;
     const body = document.body;
     const blocks = readableBlocks(body);
-    const located = highlights.flatMap((highlight) => {
-      const anchored = parseAnchors(highlight.anchors).flatMap(({ paragraph, start, end }) => {
-        const block = blocks[paragraph];
-        const range = block ? rangeForTextOffsets(block, start, end) : null;
-        return range ? [range] : [];
-      });
-      const ranges = anchored.length ? anchored : rangeSelectors(highlight.ranges).flatMap((selector) => {
-        const range = rangeFromSelector(document, body, selector);
-        return range ? [range] : [];
-      });
-      return ranges.map((range) => ({ highlight, range }));
-    });
+    const located = highlights.flatMap((highlight) => highlightRanges(document, body, blocks, {
+      quote: highlight.quote,
+      anchors: parseAnchors(highlight.anchors),
+      ranges: rangeSelectors(highlight.ranges),
+      detached: highlight.detached,
+    }).map((range) => ({ highlight, range })));
 
     // Every range is resolved before the document changes; text runs are then wrapped from the end
     // of each text node backwards, so earlier offsets in the same node stay valid.

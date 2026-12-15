@@ -4,6 +4,7 @@ import type { Prisma } from "@prisma/client";
 import { FetchHttpError, type Content } from "@wallaby/extractor";
 
 import { localizeEntryImages } from "@/lib/article-images";
+import { reanchorAnnotations } from "@/lib/annotations";
 import { db } from "@/lib/db";
 import { parseEntryUrl } from "@wallaby/shared";
 import { getExtractor } from "@/lib/extractor";
@@ -250,7 +251,7 @@ export class SavedCopyKeptError extends Error {
 export async function reloadEntry(userId: string, entryId: string) {
   const entry = await db.entry.findFirst({ where: { id: entryId, userId } });
   if (!entry) throw new EntryNotFoundError();
-  if (entry.originalPath) return reloadUploadedEntry(entry.id, entry.originalPath);
+  if (entry.originalPath) return reloadUploadedEntry(entry.id, entry.originalPath, entry.content);
   if (localSourceOf(entry.givenUrl) === "newsletter") throw new SavedCopyKeptError("it came from your newsletter inbox, not a web page");
   if (localSourceOf(entry.givenUrl) === "book") throw new SavedCopyKeptError("it holds passages from a book, not a web page");
   const url = new URL(entry.givenUrl);
@@ -290,22 +291,24 @@ export async function reloadEntry(userId: string, entryId: string) {
       extractionError: null,
       ...snapshotFields(extracted),
     },
-    include: { tags: true, annotations: true },
   });
-  try { return await localizeEntryImages(entry.id); }
-  catch { return db.entry.findUniqueOrThrow({ where: { id: entry.id }, include: { tags: true, annotations: true } }); }
+  const localized = await localizeEntryImages(entry.id).catch(() => null);
+  const content = localized?.content ?? (await db.entry.findUniqueOrThrow({ where: { id: entry.id }, select: { content: true } })).content;
+  await reanchorAnnotations(entry.id, entry.content, content);
+  return db.entry.findUniqueOrThrow({ where: { id: entry.id }, include: { tags: true, annotations: true } });
 }
 
 /** An uploaded PDF is read again from its stored original, for example after the PDF reader improves. */
-async function reloadUploadedEntry(entryId: string, originalPath: string) {
+async function reloadUploadedEntry(entryId: string, originalPath: string, previousContent: string) {
   const { reextractOriginalPdf } = await import("@/lib/pdf-upload");
   const pdf = await reextractOriginalPdf(originalPath);
   const plainText = stripHtml(pdf.html);
-  return db.entry.update({
+  await db.entry.update({
     where: { id: entryId },
     data: { content: pdf.html, summary: pdf.summary, readingTime: readingTime(plainText), isNotParsed: false, extractionError: null },
-    include: { tags: true, annotations: true },
   });
+  await reanchorAnnotations(entryId, previousContent, pdf.html);
+  return db.entry.findUniqueOrThrow({ where: { id: entryId }, include: { tags: true, annotations: true } });
 }
 
 /**
