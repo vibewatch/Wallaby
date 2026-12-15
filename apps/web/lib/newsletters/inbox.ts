@@ -1,16 +1,15 @@
 import { randomBytes } from "node:crypto";
-import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { setTimeout as wait } from "node:timers/promises";
 
 import { Prisma, type NewsletterInbox } from "@prisma/client";
-import { assertPublicUrl } from "@wallaby/extractor";
 import { ImapFlow } from "imapflow";
 
 import { db } from "@/lib/db";
 import { connectTags, finalizeEntryCreation, hashUrl, readingTime } from "@/lib/entries";
 import { getExtractor } from "@/lib/extractor";
 import { newsletterUrl } from "@/lib/local-sources";
+import { imapAddress } from "@/lib/newsletters/imap-address";
 import { parseNewsletter, senderAllowed, type Newsletter } from "@/lib/newsletters/message";
 import { decryptSecret, encryptSecret } from "@/lib/secret-box";
 import { escapeHtml, parseTags, stripHtml } from "@/lib/text";
@@ -91,19 +90,6 @@ export function serializeInbox(inbox: NewsletterInbox) {
     nextCheckAt: inbox.nextCheckAt.toISOString(),
     error: inbox.error,
   };
-}
-
-/**
- * The address to connect to. Like article fetching, only public addresses are allowed unless the
- * operator sets `WALLABY_IMAP_ALLOW_PRIVATE_HOSTS` (for a mail server on the same network). The
- * connection goes to the address checked here, so a second DNS answer cannot redirect it.
- */
-async function imapAddress(host: string): Promise<string> {
-  if (["1", "true", "yes", "on"].includes(process.env.WALLABY_IMAP_ALLOW_PRIVATE_HOSTS?.trim().toLowerCase() ?? "")) {
-    return isIP(host) ? host : (await lookup(host)).address;
-  }
-  await assertPublicUrl(new URL(`https://${isIP(host) === 6 ? `[${host}]` : host}/`));
-  return isIP(host) ? host : (await lookup(host)).address;
 }
 
 /** What the reader is told when a check fails. Never includes credentials. */

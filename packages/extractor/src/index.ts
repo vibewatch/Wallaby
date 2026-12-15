@@ -5,7 +5,7 @@ export { closeBrowser, renderViaBrowser, type BrowserFactory, type RenderContext
 export { Extractor } from "./extractor";
 export { DEFAULT_PDF_MAX_PAGES, extractPdf, PdfTooLongError, ScannedPdfError, type ExtractedPdf, type PdfLimits } from "./pdf";
 export { ConfigBuilder, mergeSiteConfig, normalizeHost, parseSiteConfig } from "./site-config";
-export { absoluteUrl, assertPublicUrl, normalizeUrl } from "./url";
+export { absoluteUrl, assertPublicAddress, assertPublicUrl, normalizeUrl, resolvePublicAddresses, type AddressResolver } from "./url";
 export { normalizeXPath } from "./xpath";
 export { youtubeVideoId } from "./youtube";
 export { SiteConfig } from "./types";
