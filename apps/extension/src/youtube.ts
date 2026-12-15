@@ -17,6 +17,8 @@ export function youtubeVideoId(value: string): string | null {
 }
 
 export interface CapturedVideo {
+  /** The page the data was read in, so the companion can check the tab still shows the video asked for. */
+  url: string;
   /** The player data's parts the instance reads, as JSON. */
   player: string;
   captions: { languageCode: string; kind?: string; body: string } | null;
@@ -56,7 +58,30 @@ export async function captureVideo(id: string): Promise<CapturedVideo | null> {
     }
   }
   const { videoDetails, captions: list, microformat, playabilityStatus } = player;
-  return { player: JSON.stringify({ videoDetails, captions: list, microformat, playabilityStatus }), captions };
+  return { url: location.href, player: JSON.stringify({ videoDetails, captions: list, microformat, playabilityStatus }), captions };
+}
+
+/** Player data larger than this isn't a real video's; it is left out and the instance reads the video itself. */
+export const PLAYER_LIMIT = 1_000_000;
+/** Captions larger than this are left out; with the player data, a save stays under the instance's 5 MB. */
+export const CAPTIONS_LIMIT = 4_000_000;
+
+/**
+ * What `captureVideo` returned, as far as it can be trusted: the page runs in the same world, so the
+ * shape is checked and the sizes capped. Captions too large are dropped; player data too large, or
+ * not a string, drops everything.
+ */
+export function checkedVideo(value: unknown): CapturedVideo | null {
+  if (!value || typeof value !== "object") return null;
+  const { url, player, captions } = value as Record<string, unknown>;
+  if (typeof url !== "string" || typeof player !== "string" || player.length > PLAYER_LIMIT) return null;
+  const track = captions && typeof captions === "object" ? captions as Record<string, unknown> : null;
+  const usable = track && typeof track.languageCode === "string" && typeof track.body === "string" && track.body.length <= CAPTIONS_LIMIT &&
+    (track.kind === undefined || typeof track.kind === "string");
+  return {
+    url, player,
+    captions: usable ? { languageCode: track.languageCode as string, ...(track.kind ? { kind: track.kind as string } : {}), body: track.body as string } : null,
+  };
 }
 
 /** What the companion sends as the page: the player data and captions, as the instance reads them. */

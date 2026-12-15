@@ -12,8 +12,8 @@ Building and installing it is covered in [its README](../../apps/obsidian/README
 2. In Obsidian, open **Settings → Community plugins**, turn on **Wallaby**, and
    open its settings.
 3. Enter your instance's address (such as `https://read.example.com`) and the
-   token. Choose the folder for the notes; it is `Wallaby` unless you change
-   it.
+   token. The address is saved when you leave the field or press Enter.
+   Choose the folder for the notes; it is `Wallaby` unless you change it.
 4. Choose **Sync now**.
 
 The plugin syncs when Obsidian starts and every 30 minutes. To sync at any
@@ -22,6 +22,15 @@ other time, run **Wallaby: Sync highlights now** from the command palette.
 A sync you start yourself always reports how it went. An automatic sync that
 fails (while you are offline, say) stays quiet unless it fails three times in
 a row; you are then told once, until a sync succeeds again.
+
+If one article's note can't be updated, the others still are: the sync names
+the article and why, and every later sync tries that note again until it is
+written.
+
+Changing the address to another server clears the token, so it is never sent
+to a server it wasn't made for: enter a token from the new instance. The next
+sync then starts over, updating the notes it finds by their `wallaby-id`
+property and writing the others.
 
 ## What a note looks like
 
@@ -53,6 +62,9 @@ My own thoughts, kept.
   between them, and leaves your text and your own properties alone. Properties
   your template writes are updated, so edit those in Wallaby.
 - **Move or rename the note** as you like; the plugin keeps updating it.
+  Each note has a `wallaby-id` property naming its article; keep it, so the
+  plugin finds the note again if its records are lost, rather than writing a
+  second note.
 - **If you delete the lines,** the next sync adds the highlights at the end of
   the note again. If you delete the note, the next change to that article's
   highlights writes a new one.

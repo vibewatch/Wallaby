@@ -1,8 +1,8 @@
 import { Notice, Plugin, PluginSettingTab, Setting, TFile, normalizePath, requestUrl, type App } from "obsidian";
 
 import { FailureNotices, newRequestId, requestFailure } from "./failures";
-import { instanceBase } from "./instance";
-import { syncHighlights, type ChangePage, type NoteStore, type SyncState, type WallabyClient } from "./sync";
+import { instanceBase, keepsToken } from "./instance";
+import { forInstance, syncHighlights, type ChangePage, type NoteStore, type SyncState, type WallabyClient } from "./sync";
 import { secretStoreOf, tokenSecretId, TokenStore } from "./token-store";
 
 interface Settings {
@@ -26,18 +26,22 @@ const defaults: Settings = { url: "", token: "", folder: "Wallaby" };
 const syncEveryMinutes = 30;
 const requestTimeoutMs = 60_000;
 
-/** The API of the reader's instance; requests go nowhere else. */
-function instanceClient(settings: Settings): WallabyClient {
+/** The instance's base address from the settings, or why it can't be used. */
+function settingsBase(settings: Settings): string {
   const address = instanceBase(settings.url);
   if ("problem" in address) throw new Error(`${address.problem[0]!.toUpperCase()}${address.problem.slice(1)}.`);
-  const { base } = address;
+  return address.base;
+}
+
+/** The API of the reader's instance; requests go nowhere else. */
+function instanceClient(base: string, token: string): WallabyClient {
   // `requestUrl` has no timeout; a request that never answers would hold every later sync.
   // Each request carries a fresh `x-request-id`; a failure names it, so the instance's logs can find it.
   const get = async (path: string) => {
     let timer = 0;
     const requestId = newRequestId();
     const response = await Promise.race([
-      requestUrl({ url: `${base}${path}`, headers: { authorization: `Bearer ${settings.token.trim()}`, "x-request-id": requestId }, throw: false }),
+      requestUrl({ url: `${base}${path}`, headers: { authorization: `Bearer ${token.trim()}`, "x-request-id": requestId }, throw: false }),
       new Promise<never>((_, reject) => { timer = window.setTimeout(() => reject(new Error(`Wallaby didn't answer within a minute (request ${requestId})`)), requestTimeoutMs); }),
     ]).finally(() => window.clearTimeout(timer));
     const fail = () => requestFailure(response.status, { json: () => response.json as unknown, header: response.headers["x-request-id"] ?? response.headers["X-Request-Id"] }, requestId);
@@ -75,11 +79,19 @@ function vaultStore(app: App): NoteStore {
       if (folder && !app.vault.getAbstractFileByPath(folder)) await app.vault.createFolder(folder);
       await app.vault.create(target, content);
     },
+    async byEntry() {
+      const notes = new Map<string, string>();
+      for (const file of app.vault.getMarkdownFiles()) {
+        const id: unknown = app.metadataCache.getFileCache(file)?.frontmatter?.["wallaby-id"];
+        if (typeof id === "string" && id) notes.set(id, file.path);
+      }
+      return notes;
+    },
   };
 }
 
 export default class WallabyPlugin extends Plugin {
-  data: Data = { settings: { ...defaults }, state: { cursor: null, notes: {} } };
+  data: Data = { settings: { ...defaults }, state: { instance: null, cursor: null, notes: {}, retry: {} } };
   tokens!: TokenStore;
   private running: Promise<void> | null = null;
   private failures = new FailureNotices();
@@ -90,7 +102,7 @@ export default class WallabyPlugin extends Plugin {
     const { token, moved } = this.tokens.load(saved?.settings?.token);
     this.data = {
       settings: { ...defaults, ...saved?.settings, token },
-      state: { cursor: saved?.state?.cursor ?? null, notes: { ...saved?.state?.notes } },
+      state: { instance: saved?.state?.instance ?? null, cursor: saved?.state?.cursor ?? null, notes: { ...saved?.state?.notes }, retry: { ...saved?.state?.retry } },
     };
     // A token an earlier version left in the vault moves to secret storage.
     if (moved) await this.persist();
@@ -122,16 +134,27 @@ export default class WallabyPlugin extends Plugin {
     if (this.running) return this.running;
     this.running = (async () => {
       try {
-        const result = await syncHighlights(instanceClient(this.data.settings), vaultStore(this.app), this.data.settings.folder, this.data.state);
-        this.data.state = result.state;
-        await this.persist();
-        this.failures.succeeded();
-        if (manual || result.written.length) new Notice(result.written.length ? `Wallaby: updated ${result.written.length} ${result.written.length === 1 ? "note" : "notes"}.` : "Wallaby: your notes are up to date.");
+        const base = settingsBase(this.data.settings);
+        // Each note's place is saved as soon as it is written, so a sync cut short doesn't forget it.
+        const remember = async (state: SyncState) => {
+          this.data.state = state;
+          await this.persist();
+        };
+        const result = await syncHighlights(instanceClient(base, this.data.settings.token), vaultStore(this.app), this.data.settings.folder, forInstance(this.data.state, base), remember);
+        await remember(result.state);
+        const updated = result.written.length ? `updated ${result.written.length} ${result.written.length === 1 ? "note" : "notes"}` : "";
+        if (result.failed.length) {
+          // The rest of the notes are written; the articles that failed are tried again at each sync.
+          const [first] = result.failed;
+          const which = result.failed.length === 1 ? `the note for “${first!.title ?? first!.entryId}”` : `${result.failed.length} notes`;
+          const failure = `couldn't update ${which}: ${first!.message.replace(/\.$/, "")}. It will be tried again at the next sync.`;
+          if (!this.report(`Wallaby: ${updated ? `${updated}, but ` : ""}${failure}`, manual) && updated) new Notice(`Wallaby: ${updated}.`);
+        } else {
+          this.failures.succeeded();
+          if (manual || updated) new Notice(updated ? `Wallaby: ${updated}.` : "Wallaby: your notes are up to date.");
+        }
       } catch (error) {
-        const message = `Wallaby: couldn't sync. ${error instanceof Error ? error.message : String(error)}`;
-        // Offline, an automatic sync fails every 30 minutes: the reader hears of it only when it keeps failing.
-        if (this.failures.failed(manual)) new Notice(message);
-        else console.debug(message);
+        this.report(`Wallaby: couldn't sync. ${error instanceof Error ? error.message : String(error)}`, manual);
       } finally {
         this.running = null;
       }
@@ -139,12 +162,29 @@ export default class WallabyPlugin extends Plugin {
     return this.running;
   }
 
-  /** Saves settings; another instance or token starts over with a full sync. */
-  async saveSettings(changes: Partial<Settings>) {
+  /**
+   * Offline, an automatic sync fails every 30 minutes: the reader hears of it only when it keeps
+   * failing. Returns whether a notice was shown.
+   */
+  private report(message: string, manual: boolean): boolean {
+    const shown = this.failures.failed(manual);
+    if (shown) new Notice(message);
+    else console.debug(message);
+    return shown;
+  }
+
+  /**
+   * Saves settings. A new address on another server clears the token, so a token is
+   * never sent to a server it wasn't made for; the sync notices the new instance itself (`forInstance`).
+   * Returns whether the token was cleared.
+   */
+  async saveSettings(changes: Partial<Settings>): Promise<boolean> {
     const before = this.data.settings;
     this.data.settings = { ...before, ...changes };
-    if (changes.url !== undefined && changes.url.trim() !== before.url.trim()) this.data.state = { cursor: null, notes: {} };
+    const cleared = changes.url !== undefined && Boolean(before.token) && !keepsToken(before.url, changes.url);
+    if (cleared) this.data.settings.token = "";
     await this.persist();
+    return cleared;
   }
 
   /** Writes `data.json`; with secret storage, the token goes there instead of into the vault. */
@@ -166,7 +206,16 @@ class WallabySettingTab extends PluginSettingTab {
     new Setting(containerEl)
       .setName("Instance address")
       .setDesc("Where you read with Wallaby, such as https://read.example.com.")
-      .addText((text) => text.setPlaceholder("https://read.example.com").setValue(settings.url).onChange((url) => this.plugin.saveSettings({ url })));
+      // Saved when the field is left or Enter is pressed, not on each keystroke: a half-typed
+      // address would otherwise be synced with, and the token sent to it.
+      .addText((text) => {
+        text.setPlaceholder("https://read.example.com").setValue(settings.url);
+        text.inputEl.addEventListener("change", () => void this.plugin.saveSettings({ url: text.getValue() }).then((cleared) => {
+          if (!cleared) return;
+          new Notice("Wallaby: the instance address changed, so enter an API token from that instance.");
+          this.display();
+        }));
+      });
     const token = new Setting(containerEl)
       .setName("API token")
       .setDesc(this.plugin.tokens.secure

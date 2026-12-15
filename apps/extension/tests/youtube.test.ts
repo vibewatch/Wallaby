@@ -9,7 +9,7 @@ function page(player: unknown, initial: unknown = undefined, languages = ["en-US
   vi.stubGlobal("document", { getElementById: (name: string) => (name === "movie_player" ? { getPlayerResponse: () => player } : null) });
   vi.stubGlobal("window", { ytInitialPlayerResponse: initial });
   vi.stubGlobal("navigator", { languages });
-  vi.stubGlobal("location", { origin: "https://www.youtube.com" });
+  vi.stubGlobal("location", { origin: "https://www.youtube.com", href: `https://www.youtube.com/watch?v=${id}` });
   const fetch = vi.fn(async () => new Response('{"events":[]}'));
   vi.stubGlobal("fetch", fetch);
   return fetch;
@@ -30,6 +30,7 @@ describe("saving YouTube videos from the companion", () => {
     const video = await captureVideo(id);
     expect(fetch).toHaveBeenCalledWith(new URL(`https://www.youtube.com/api/timedtext?v=${id}&lang=de&fmt=json3`), { credentials: "include" });
     expect(video?.captions).toEqual({ languageCode: "de", body: '{"events":[]}' });
+    expect(video?.url, "the page it was read in, which the companion checks").toBe(`https://www.youtube.com/watch?v=${id}`);
     expect(JSON.parse(video!.player)).not.toHaveProperty("streamingData");
     expect(videoPage(video!)).toContain("var ytInitialPlayerResponse = ");
   });

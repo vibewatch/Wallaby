@@ -1,6 +1,6 @@
 import { articleUrl, connectionInput, hostPermission, readerUrl, WallabyClient, type Connection } from "./api";
-import { clearPendingSaves, enqueueSave, failedSaves, pendingSaves, retryPendingSaves, RETRY_ALARM, shouldQueue } from "./pending";
-import { captureVideo, videoPage, youtubeVideoId } from "./youtube";
+import { clearPendingSaves, enqueueSave, failedSaves, forgetOtherInstances, pendingSaves, retryPendingSaves, RETRY_ALARM, shouldQueue } from "./pending";
+import { captureVideo, checkedVideo, videoPage, youtubeVideoId } from "./youtube";
 import { api } from "./browser";
 import type { Message, Reply, Result } from "./messages";
 
@@ -61,6 +61,8 @@ async function handle(message: Message): Promise<Result> {
     }
     await api.storage.local.set({ [CONFIG_KEY]: config });
     await api.storage.local.remove(STATUS_KEY);
+    // Saves queued for another instance would otherwise go to this one.
+    await forgetOtherInstances(config.baseUrl);
     const revoked = !previous || hostPermission(instanceAddress(previous)) === hostPermission(config.baseUrl) ||
       await revokeHost(instanceAddress(previous));
     return { baseUrl: config.baseUrl, ...(!revoked ? { warning: "The old instance still has site access. Remove it in your browser's extension settings." } : {}) };
@@ -86,13 +88,13 @@ async function handle(message: Message): Promise<Result> {
       content = captured.result.content;
     }
     const videoId = message.videoTabId !== undefined && content === undefined ? youtubeVideoId(message.url) : null;
-    if (videoId) content = await videoContent(message.videoTabId!, videoId);
+    if (videoId) content = await videoContent(message.videoTabId!, videoId, message.url);
     let entry;
     try { entry = await client.save(message.url, message.changes, content); }
     catch (error) {
       if (!shouldQueue(error)) throw error;
       // The instance is unreachable or briefly down: the save waits and is retried.
-      const pending = await enqueueSave({ url: message.url, changes: message.changes, ...(content === undefined ? {} : { content }) });
+      const pending = await enqueueSave({ url: message.url, instance: config.baseUrl, changes: message.changes, ...(content === undefined ? {} : { content }) });
       return { queued: true, pending };
     }
     retrySoon(client);
@@ -107,11 +109,16 @@ async function handle(message: Message): Promise<Result> {
   throw new Error("Unknown extension action. Reload the extension and try again.");
 }
 
-/** A YouTube video's player data and captions, read in the reader's tab; nothing when they can't be. */
-async function videoContent(tabId: number, id: string): Promise<string | undefined> {
+/**
+ * A YouTube video's player data and captions, read in the reader's tab; nothing when they can't be,
+ * or when the tab no longer shows the page asked for (the reader moved on while saving): the
+ * instance then reads the video itself, so the save still matches its address.
+ */
+async function videoContent(tabId: number, id: string, url: string): Promise<string | undefined> {
   try {
     const [captured] = await api.scripting.executeScript({ target: { tabId }, world: "MAIN", func: captureVideo, args: [id] });
-    return captured?.result ? videoPage(captured.result) : undefined;
+    const video = checkedVideo(captured?.result);
+    return video && articleUrl(video.url) === articleUrl(url) ? videoPage(video) : undefined;
   } catch {
     // The instance reads the video itself, and says so when YouTube hides the transcript from it.
     return undefined;
@@ -202,7 +209,7 @@ api.contextMenus.onClicked.addListener((info, tab) => {
         retrySoon(client);
       } catch (error) {
         if (!shouldQueue(error)) throw error;
-        const pending = await enqueueSave({ url: articleUrl(url) });
+        const pending = await enqueueSave({ url: articleUrl(url), instance: client.baseUrl });
         notice = `Your instance could not be reached; the page will be saved when it is back (${waitingLabel(pending)}).`;
         badge = "…";
       }

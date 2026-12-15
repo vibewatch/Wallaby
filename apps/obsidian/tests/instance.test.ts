@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { instanceBase } from "../src/instance";
+import { instanceBase, keepsToken } from "../src/instance";
 
 describe("the instance address", () => {
   it("takes an address with or without https:// and a trailing slash", () => {
@@ -16,5 +16,20 @@ describe("the instance address", () => {
     expect(instanceBase("https://me:secret@read.example.com")).toHaveProperty("problem");
     expect(instanceBase("https://read.example.com/?a=1")).toHaveProperty("problem");
     expect(instanceBase("https://")).toEqual({ problem: "the instance address isn't a web address" });
+  });
+});
+
+describe("the token when the address changes", () => {
+  it("stays for the same server, and for a first address", () => {
+    expect(keepsToken("read.example.com", "https://read.example.com/")).toBe(true);
+    expect(keepsToken("https://example.com/wallaby", "https://example.com/reader")).toBe(true);
+    expect(keepsToken("", "https://read.example.com")).toBe(true);
+    expect(keepsToken("https://", "https://read.example.com")).toBe(true);
+  });
+
+  it("goes for another server, which the token wasn't made for", () => {
+    expect(keepsToken("https://read.example.com", "https://evil.example.com")).toBe(false);
+    expect(keepsToken("https://read.example.com", "https://read.example.com:8443")).toBe(false);
+    expect(keepsToken("https://read.example.com", "")).toBe(false);
   });
 });

@@ -22,9 +22,13 @@ first). The plugin is not in Obsidian's community directory.
 
 - `src/sync.ts` asks `GET /api/annotations?since=` for the highlights changed
   and deleted since the last sync, page by page, and rewrites the note of each
-  article concerned from `GET /api/entries/:id/annotations/export.md`. The
-  cursor is saved only once every note is written, so a failed sync is
-  repeated whole.
+  article concerned from `GET /api/entries/:id/annotations/export.md`. An
+  article whose note fails is reported and kept in the state's `retry` list,
+  tried again at every sync, so the cursor moves on without losing it. Each
+  note's path is saved as soon as it is written, and each note carries a
+  `wallaby-id` property, so a note is found again rather than written twice.
+  The state records the instance it was synced with; another instance starts
+  over.
 - `src/notes.ts` merges an export into a note: the body goes between
   `%% wallaby:begin %%` and `%% wallaby:end %%`, and the template's properties
   replace those of the same name in the note's front matter.
