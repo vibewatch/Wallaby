@@ -12,6 +12,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 data class LibraryState(
     val view: LibraryView = LibraryView.Unread,
@@ -68,6 +71,7 @@ class LibraryModel(
     /** The order chosen for a view before, kept on the phone; and where to keep a new choice. */
     private val savedOrder: (LibraryView) -> LibraryOrder = { LibraryOrder.Newest },
     private val saveOrder: (LibraryView, LibraryOrder) -> Unit = { _, _ -> },
+    private val clock: TimeSource = TimeSource.Monotonic,
     private val load: suspend (LibraryRequest) -> EntryPage,
 ) {
     private val mutableState = MutableStateFlow(LibraryState())
@@ -196,8 +200,24 @@ class LibraryModel(
         fetch(page = 1, refreshing = shown != null, request = generation)
     }
 
-    private fun fetch(page: Int, refreshing: Boolean, request: Int) {
-        mutableState.update { it.copy(loading = !refreshing, refreshing = refreshing, error = null) }
+    /**
+     * The app came back to the foreground: the list is fetched again without a spinner (a link was
+     * shared from another app, or articles were archived on another device), unless it was loaded in
+     * the last [RESUME_AFTER] or is loading now. Rows already shown stay until the answer comes.
+     */
+    fun resumed() {
+        val current = mutableState.value
+        if (current.loading || current.refreshing || current.page == 0) return
+        if (lastLoaded?.let { it.elapsedNow() < RESUME_AFTER } == true) return
+        generation += 1
+        fetch(page = 1, refreshing = false, request = generation, quiet = true)
+    }
+
+    private var lastLoaded: TimeMark? = null
+
+    private fun fetch(page: Int, refreshing: Boolean, request: Int, quiet: Boolean = false) {
+        if (page == 1) lastLoaded = clock.markNow()
+        if (!quiet) mutableState.update { it.copy(loading = !refreshing, refreshing = refreshing, error = null) }
         val view = mutableState.value.view
         val query = mutableState.value.query
         val tag = mutableState.value.tag
@@ -213,14 +233,33 @@ class LibraryModel(
                 val result = load(LibraryRequest(view, query, page, tag, site, order, length))
                 if (request != generation) return@launch
                 mutableState.update { state ->
-                    val items = if (page == 1) result.items else state.items + result.items.filter { new -> state.items.none { it.id == new.id } }
-                    state.copy(items = items, page = result.page, perPage = result.perPage, total = result.total, hasMore = result.hasMore && !result.offline, loading = false, refreshing = false, offline = result.offline, waiting = runCatching { waiting() }.getOrDefault(state.waiting), refused = runCatching { refused() }.getOrDefault(state.refused))
+                    val items = when {
+                        // A quiet refresh keeps the pages scrolled to below the first: the rows after the
+                        // last one the fresh first page still lists (rows above it that it no longer lists
+                        // were archived or deleted meanwhile).
+                        quiet && state.page > 1 && !result.offline -> {
+                            val fresh = result.items.mapTo(HashSet()) { it.id }
+                            val last = state.items.indexOfLast { it.id in fresh }
+                            result.items + state.items.drop(if (last < 0) state.perPage else last + 1).filter { it.id !in fresh }
+                        }
+                        page == 1 -> result.items
+                        else -> state.items + result.items.filter { new -> state.items.none { it.id == new.id } }
+                    }
+                    val shownPage = if (quiet && state.page > 1 && !result.offline) state.page else result.page
+                    state.copy(items = items, page = shownPage, perPage = result.perPage, total = result.total, hasMore = result.hasMore && !result.offline, loading = false, refreshing = false, offline = result.offline, waiting = runCatching { waiting() }.getOrDefault(state.waiting), refused = runCatching { refused() }.getOrDefault(state.refused))
                 }
             } catch (error: Exception) {
                 if (error is kotlinx.coroutines.CancellationException) throw error
                 if (request != generation) return@launch
+                // A quiet refresh that fails leaves the list as it was.
+                if (quiet) return@launch
                 mutableState.update { it.copy(loading = false, refreshing = false, error = error.message ?: "The library could not load.", waiting = runCatching { waiting() }.getOrDefault(it.waiting), refused = runCatching { refused() }.getOrDefault(it.refused)) }
             }
         }
+    }
+
+    private companion object {
+        /** A list loaded this recently is not fetched again when the app comes back. */
+        val RESUME_AFTER = 30.seconds
     }
 }

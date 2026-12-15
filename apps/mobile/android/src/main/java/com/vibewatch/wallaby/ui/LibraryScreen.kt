@@ -151,6 +151,8 @@ import com.vibewatch.wallaby.core.api.Entry
 import com.vibewatch.wallaby.core.api.LibraryView
 import com.vibewatch.wallaby.core.api.WallabyApi
 import com.vibewatch.wallaby.core.offline.RefusedLink
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.vibewatch.wallaby.core.library.LibraryModel
 import com.vibewatch.wallaby.core.library.LibraryState
 import com.vibewatch.wallaby.core.api.readingTimeLabel
@@ -193,6 +195,13 @@ fun LibraryScreen(
         briefing = latest?.takeIf { it.status == "ready" && it.artifactId != null }
     }
     val state by model.state.collectAsState()
+    // Back from another app (a link shared from the browser, articles archived on the web): the
+    // list and the articles kept offline catch up.
+    val resumeScope = rememberCoroutineScope()
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        model.resumed()
+        resumeScope.launch { runCatching { library.refreshKept() } }
+    }
     var review by remember { mutableStateOf<List<ReviewItem>>(emptyList()) }
     LaunchedEffect(graph, state.offline) { review = runCatching { library.review() }.getOrNull()?.items.orEmpty() }
     val context = LocalContext.current

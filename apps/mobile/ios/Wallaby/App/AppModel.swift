@@ -165,6 +165,10 @@ final class AppModel {
         Task {
             await handOverSavedOffline()
             _ = try? await graph.library.sync()
+            // Back from another app (a link shared from Safari, articles archived on the web): the
+            // list and the articles kept offline catch up.
+            libraryModel?.resumed()
+            try? await graph.library.refreshKept()
             try? await graph.listen.refreshQueue()
         }
         lookForCopiedLink()

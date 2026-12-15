@@ -37,6 +37,9 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.random.Random
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 /** What a prefetch run did, for logs and the Settings screen. */
 data class PrefetchReport(val articles: Int, val plans: Int, val failed: Int)
@@ -60,6 +63,7 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
         api.entries(view, query, page, tag = tag?.let { it.slug.ifEmpty { it.label } }, site = site, order = order, length = length).also { fresh ->
             // The kept first page is the list as it usually is: newest first, every length.
             if (page == 1 && query.isBlank() && order == LibraryOrder.Newest && length == null) store.putPage(pageKey(view, tag, site), fresh.items)
+            keepCurrent(fresh.items)
         }
     } catch (error: WallabyException) {
         if (!error.unreachable) throw error
@@ -165,11 +169,73 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
         return inView && (tag == null || tags.any { Tags.same(it, tag.label) }) && (site == null || domain?.contains(site, ignoreCase = true) == true)
     }
 
+    /**
+     * Brings the articles kept on the phone up to date with changes made on other devices: archived,
+     * starred, tagged, read further, or deleted. Articles with changes still to send keep the phone's
+     * version. Quietly does nothing when the instance can't be reached.
+     */
+    @Throws(Exception::class)
+    suspend fun refreshKept() {
+        // Coming back to the app often: at most once every few minutes.
+        if (keptRefreshed?.let { it.elapsedNow() < KEPT_REFRESH } == true) return
+        keptRefreshed = TimeSource.Monotonic.markNow()
+        catchUpKept()
+    }
+
+    private suspend fun catchUpKept() {
+        val kept = store.entries().map { it.id }
+        for (chunk in kept.chunked(IDS_PER_REQUEST)) {
+            val fresh = try { api.summariesById(chunk) } catch (error: WallabyException) { if (error.unreachable) return else throw error }
+            keepCurrent(fresh)
+            val found = fresh.mapTo(HashSet()) { it.id }
+            val pending = pendingSubjects()
+            for (id in chunk) if (id !in found && id !in pending) forget(id)
+        }
+    }
+
+    private var keptRefreshed: TimeMark? = null
+
+    /** The instance's flags, progress and tags for articles kept on the phone, unless a change of the phone's is still to send. */
+    private fun keepCurrent(fresh: List<Entry>) {
+        if (fresh.isEmpty()) return
+        val pending = pendingSubjects()
+        for (entry in fresh) {
+            if (entry.id in pending) continue
+            val kept = store.summary(entry.id) ?: continue
+            val current = kept.copy(archived = entry.archived, starred = entry.starred, tags = entry.tags, readingProgress = entry.readingProgress, listenParagraph = entry.listenParagraph, title = entry.title)
+            if (current != kept) {
+                store.putEntry(current)
+                store.amendPages(entry.id) { current }
+            }
+        }
+    }
+
+    /** Articles the phone has changes for that haven't reached the instance. */
+    private fun pendingSubjects(): Set<String> = store.changes().mapNotNullTo(HashSet()) { change ->
+        when (change) {
+            is Change.Update -> change.entryId
+            is Change.Progress -> change.entryId
+            is Change.Delete -> change.entryId
+            is Change.AddAnnotation -> change.entryId
+            is Change.EditAnnotation -> change.entryId
+            is Change.DeleteAnnotation -> change.entryId
+            else -> null
+        }
+    }
+
+    /** An article deleted on another device leaves the phone too: its copy, and the kept lists. */
+    private fun forget(id: String) {
+        store.removeEntry(id)
+        store.amendPages(id) { null }
+    }
+
     /** An article with its text, kept for reading offline. */
     @Throws(Exception::class)
     suspend fun entry(id: String): Entry = try {
         api.entry(id).also(store::putEntry)
     } catch (error: WallabyException) {
+        // Deleted on another device: the phone's copy goes too.
+        if (error.status == 404 && id !in pendingSubjects()) forget(id)
         if (!error.unreachable) throw error
         store.entry(id)?.takeIf { it.content != null }?.let { ArticleImages.inline(it, store.images(id)) }
             ?: throw WallabyException("This article isn’t saved for offline reading.", 0, "offline")
@@ -598,6 +664,8 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
     @Throws(Exception::class)
     suspend fun prefetch(voice: String, unread: Int = 30, withVoice: Boolean = true, images: Boolean = true, prepareVoice: (suspend (ModelDownload) -> Unit)? = null): PrefetchReport {
         sync()
+        // What changed on other devices reaches the kept copies (and the phone's search) first.
+        try { catchUpKept() } catch (error: WallabyException) { if (error.unreachable) throw error }
         val queue = queue()
         val ids = LinkedHashSet<String>()
         queue.mapNotNullTo(ids) { it.entry?.id }
@@ -801,6 +869,10 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
         val RETRY_LATER = setOf(401, 403, 408, 425, 429)
         /** Changes made offline sent at the same time, when they are about different articles. */
         const val SYNC_PARALLEL = 4
+        /** Articles the instance looks up in one request (`?ids=`). */
+        const val IDS_PER_REQUEST = 100
+        /** How often the kept articles are compared with the instance, at most. */
+        val KEPT_REFRESH = 5.minutes
         /** How much of an article's text the phone's search indexes. */
         const val SEARCHABLE_TEXT = 20_000
         /** Limits on the images kept with an article for reading offline. */

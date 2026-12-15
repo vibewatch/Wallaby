@@ -104,6 +104,11 @@ class WallabyApi(private val connection: Connection, private val transport: Http
     @Throws(Exception::class)
     suspend fun savedEntry(url: String): Entry? = get<EntryPage>("entries?url=${encode(url)}").items.firstOrNull()
 
+    /** Several articles without their text, in one request (at most 100); unknown or deleted ids are left out. */
+    @Throws(Exception::class)
+    suspend fun summariesById(ids: List<String>): List<Entry> =
+        if (ids.isEmpty()) emptyList() else get<EntryPage>("entries?ids=${ids.joinToString(",") { encode(it) }}").items
+
     /** Several articles with their text, as [entry] gives each, in one request; unknown ids are left out. */
     @Throws(Exception::class)
     suspend fun entriesById(ids: List<String>): List<Entry> =

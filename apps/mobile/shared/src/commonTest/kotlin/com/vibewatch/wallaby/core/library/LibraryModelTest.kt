@@ -7,6 +7,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TestTimeSource
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import com.vibewatch.wallaby.core.api.Entry
@@ -41,6 +43,25 @@ class LibraryModelTest {
 
         // e31 moved up onto the first page on the server; it must still be listed.
         assertEquals((1..31).map { "e$it" } - "e5", settled().items.map { it.id })
+    }
+
+    @Test fun comingBackToTheAppListsWhatWasSavedMeanwhileKeepingThePagesScrolledTo() = runTest(UnconfinedTestDispatcher()) {
+        val clock = TestTimeSource()
+        val model = LibraryModel(backgroundScope, clock = clock) { request -> api.entries(request.view, request.query, request.page, tag = request.tag?.slug, site = request.site, order = request.order, length = request.length) }
+        suspend fun settled() = model.state.first { !it.loading && !it.refreshing }
+        settled()
+        model.loadMore()
+        assertEquals(31, settled().items.size)
+
+        // A link shared from the browser while away.
+        server.add(0, "shared")
+        model.resumed()
+        assertEquals("e1", settled().items.first().id, "not again within half a minute")
+        clock += 31.seconds
+        model.resumed()
+        val state = model.state.first { it.items.first().id == "shared" }
+        assertEquals(listOf("shared") + (1..31).map { "e$it" }, state.items.map { it.id })
+        assertEquals(2, state.page)
     }
 
     @Test fun theNextArticleIsTheOneListedAfterSkippingArchivedOnes() = runTest(UnconfinedTestDispatcher()) {

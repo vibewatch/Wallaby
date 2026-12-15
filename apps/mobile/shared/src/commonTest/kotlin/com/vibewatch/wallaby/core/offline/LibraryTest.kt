@@ -22,6 +22,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okio.Path.Companion.toPath
 import okio.fakefilesystem.FakeFileSystem
+import com.vibewatch.wallaby.core.api.WallabyException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -212,6 +213,38 @@ class LibraryTest {
         assertEquals("offline", missing.code)
     }
 
+    @Test fun articlesChangedOrDeletedOnAnotherDeviceAreUpdatedOnThePhone() = runTest {
+        val server = Server()
+        val library = Library(server.api, store())
+        library.prefetch("af_heart", unread = 5, withVoice = false)
+        // On the web: e1 archived and read further, e2 deleted; on the phone, offline, e3 starred.
+        server.articles.getValue("e1").apply { archived = true; progress = 0.7 }
+        server.articles.remove("e2")
+        server.online = false
+        library.update(library.entry("e3"), starred = true)
+        server.articles.getValue("e3").starred = false
+        server.online = true
+
+        library.refreshKept()
+        assertTrue(library.keptEntry("e1")!!.let { it.archived && it.readingProgress == 0.7 })
+        assertNull(library.keptEntry("e2"))
+        // The phone's own change is still to send, so its version stays.
+        assertTrue(library.keptEntry("e3")!!.starred)
+        server.online = false
+        val unread = library.entries(LibraryView.Unread).items.map { it.id }
+        assertFalse("e1" in unread)
+        assertFalse("e2" in unread)
+    }
+
+    @Test fun anArticleDeletedElsewhereLeavesThePhoneWhenOpened() = runTest {
+        val server = Server()
+        val library = Library(server.api, store())
+        library.prefetch("af_heart", unread = 5, withVoice = false)
+        server.articles.remove("e2")
+        assertFailsWith<WallabyException> { library.entry("e2") }
+        assertNull(library.keptEntry("e2"))
+    }
+
     @Test fun replaysChangesMadeOfflineInOrder() = runTest {
         val server = Server()
         val library = Library(server.api, store())
@@ -336,7 +369,8 @@ class LibraryTest {
         // Kept within a day: neither the articles nor unchanged plans are fetched again.
         server.requests.clear()
         assertEquals(PrefetchReport(articles = 0, plans = 0, failed = 0), library.prefetch("af_heart", unread = 45))
-        assertEquals(2, server.requests.count { it == "GET entries" })
+        // The two lists, and one look at the 45 kept articles' flags (archived elsewhere, say).
+        assertEquals(3, server.requests.count { it == "GET entries" })
     }
 
     @Test fun listsKeptArticlesWithoutReadingTheirTextAndWritesTheIndexOncePerArticle() = runTest {
