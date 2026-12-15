@@ -1,19 +1,31 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import { closeBrowser, renderViaBrowser, type BrowserFactory, type RenderRoute } from "../src";
+import { chromiumLaunchOptions } from "../src/browser";
 
 // A scriptable fake Playwright browser: records routed URLs and returns a
 // scripted sequence of page.content() results (to simulate a challenge clearing).
 function fakeBrowser(script: { status: number; contents: string[] }) {
   const routed: string[] = [];
   const aborted: string[] = [];
+  const contextOptions: unknown[] = [];
+  const webSockets: { url: string; closed: boolean }[] = [];
   let contentIndex = 0;
 
   const factory: BrowserFactory = async () => ({
     on() {},
     async close() {},
-    async newContext() {
+    async newContext(options) {
+      contextOptions.push(options);
       return {
+        async routeWebSocket(pattern, handler) {
+          // A page opening a WebSocket to an internal service.
+          const url = "ws://127.0.0.1:6379/";
+          if (!pattern.test(url)) return;
+          const socket = { url, closed: false };
+          webSockets.push(socket);
+          await handler({ url: () => url, close: async () => { socket.closed = true; } });
+        },
         async route(_pattern, handler) {
           // Exercise the SSRF route guard with one safe (public IP) and one
           // private subresource. A public IP literal avoids a real DNS lookup.
@@ -48,7 +60,7 @@ function fakeBrowser(script: { status: number; contents: string[] }) {
     },
   });
 
-  return { factory, routed, aborted };
+  return { factory, routed, aborted, contextOptions, webSockets };
 }
 
 describe("renderViaBrowser", () => {
@@ -71,6 +83,18 @@ describe("renderViaBrowser", () => {
     expect(aborted).toContain("http://127.0.0.1/secret");
   });
 
+  it("closes every WebSocket the page opens, which request routing never sees", async () => {
+    const { factory, webSockets } = fakeBrowser({ status: 200, contents: ["<html><body>ok</body></html>"] });
+    await renderViaBrowser("https://93.184.216.34/a", 5_000, { factory, now: () => 0, sleep: async () => {} });
+    expect(webSockets).toEqual([{ url: "ws://127.0.0.1:6379/", closed: true }]);
+  });
+
+  it("blocks service workers, whose requests would skip the route guard", async () => {
+    const { factory, contextOptions } = fakeBrowser({ status: 200, contents: ["<html><body>ok</body></html>"] });
+    await renderViaBrowser("https://93.184.216.34/a", 5_000, { factory, now: () => 0, sleep: async () => {} });
+    expect(contextOptions).toEqual([expect.objectContaining({ serviceWorkers: "block" })]);
+  });
+
   it("waits through a clearing challenge page", async () => {
     // First content() is a challenge, second is the real page.
     const { factory } = fakeBrowser({
@@ -89,5 +113,20 @@ describe("renderViaBrowser", () => {
   it("rejects a private target before rendering", async () => {
     const { factory } = fakeBrowser({ status: 200, contents: ["x"] });
     await expect(renderViaBrowser("http://127.0.0.1/x", 5_000, { factory })).rejects.toThrow(/non-public address/);
+  });
+});
+
+describe("chromiumLaunchOptions", () => {
+  const options = chromiumLaunchOptions({ server: "http://127.0.0.1:4567", username: "u", password: "p" });
+
+  it("sends all of Chromium's traffic, loopback included, through the vetting proxy", () => {
+    expect(options.proxy).toEqual({ server: "http://127.0.0.1:4567", username: "u", password: "p" });
+    // Chromium otherwise connects to loopback directly, whatever the proxy setting.
+    expect(options.args).toContain("--proxy-bypass-list=<-loopback>");
+  });
+
+  it("keeps WebRTC and QUIC from sending UDP around the proxy", () => {
+    expect(options.args).toContain("--force-webrtc-ip-handling-policy=disable_non_proxied_udp");
+    expect(options.args).toContain("--disable-quic");
   });
 });
