@@ -18,3 +18,7 @@ apps/web/prisma/postgresql/schema.prisma
 apps/extension/dist/
 apps/obsidian/dist/
 apps/web/public/tts/
+
+# SQLite in WAL mode
+*.db-wal
+*.db-shm
