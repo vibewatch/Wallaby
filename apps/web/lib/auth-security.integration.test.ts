@@ -6,8 +6,11 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 
 import { hash } from "bcryptjs";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { workspacePath } from "@/lib/workspace-path";
+
+// Concurrent guesses are SQLite write transactions that wait on each other; slow CI runners need longer.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 60_000 });
 
 // Prisma reads prisma/schema.prisma from the web app, whichever directory the test runner started in.
 const webRoot = new URL("..", import.meta.url).pathname;
