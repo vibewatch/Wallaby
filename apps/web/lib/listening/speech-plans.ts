@@ -168,6 +168,10 @@ export async function planEntryParagraphs(
     source = "database";
     const row = await db.speechPlanCache.findUnique({ where: { entryId_voice_model: { entryId, voice: voice.id, model } } });
     const stored = row && row.contentHash === text.contentHash ? decodePlan(row.plan, text.paragraphs.length) : null;
+    // Plans unread for 30 days are pruned (lib/maintenance.ts): reading one keeps it, marked at most daily.
+    if (stored && Date.now() - row!.updatedAt.getTime() > 86_400_000) {
+      await db.speechPlanCache.updateMany({ where: { id: row!.id }, data: { updatedAt: new Date() } }).catch(() => {});
+    }
     cached = { contentHash: text.contentHash, planned: stored ?? text.paragraphs.map(() => null) };
     if (!stored) source = "planned";
   }
