@@ -18,7 +18,6 @@ final class AppDiagnostics: NSObject, MXMetricManagerSubscriber {
             case "warn": logger.warning("\(line, privacy: .public)")
             default: logger.info("\(line, privacy: .public)")
             }
-            return KotlinUnit()
         }
         MXMetricManager.shared.add(self)
         Diagnostics.shared.info(event: "app.started", detail: "version=\(Self.version) ios=\(ProcessInfo.processInfo.operatingSystemVersionString)")
