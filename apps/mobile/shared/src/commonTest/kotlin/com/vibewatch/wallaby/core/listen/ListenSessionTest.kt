@@ -74,8 +74,10 @@ class ListenSessionTest {
         val usage = mutableListOf<UsageEvent>()
         val sizes = mutableMapOf<String, Int>()
         val refused = mutableSetOf<String>()
+        /** Articles whose speech can't be loaded (no connection to the instance, say). */
+        val broken = mutableSetOf<String>()
         override suspend fun plans(track: Track): PlanSource = when (track) {
-            is Track.Article -> if (track.entryId in refused) PlanSource { _, _ -> throw WallabyException("Other language", 422, "unsupported_language") } else pages(sizes[track.entryId] ?: 2)
+            is Track.Article -> if (track.entryId in broken) throw WallabyException("The instance couldn’t be reached.", 0) else if (track.entryId in refused) PlanSource { _, _ -> throw WallabyException("Other language", 422, "unsupported_language") } else pages(sizes[track.entryId] ?: 2)
             is Track.Overview -> overviewPlans(OverviewSpeech(track.artifactId, VOICE_MODEL, 24_000, OverviewVoices(Voice("af_heart", 0), Voice("bm_fable", 3)),
                 listOf(OverviewTurn(0, "host", Voice("af_heart", 0), paragraph(0)), OverviewTurn(1, "guest", Voice("bm_fable", 3), paragraph(1)))))
         }
@@ -183,6 +185,27 @@ class ListenSessionTest {
         advanceTimeBy(30_000)
         assertEquals("Skipped “fr”: the natural voice speaks English and Chinese.", session.state.notice)
         assertTrue("entry:en" in backend.finished)
+    }
+
+    @Test fun skipsAQueuedArticleThatCannotBePlayedAndStopsAfterAFewInARow() = runTest {
+        val backend = Backend(mutableListOf(item("q1", "a"), item("q2", "gone"), item("q3", "c")))
+        backend.broken += "gone"
+        val session = session(backend)
+        session.refreshQueue()
+        session.playQueue()
+        advanceTimeBy(30_000)
+        assertEquals(listOf("entry:a", "entry:c"), backend.finished)
+        assertEquals("Skipped “gone”: The instance couldn’t be reached.", session.state.notice)
+
+        // With every article failing (the connection is gone), it stops instead of running through the queue.
+        val all = Backend(MutableList(6) { item("q$it", "x$it") })
+        all.broken += (0 until 6).map { "x$it" }
+        val failing = session(all)
+        failing.refreshQueue()
+        failing.playQueue()
+        advanceTimeBy(30_000)
+        assertEquals("entry:x3", failing.state.track?.key)
+        assertEquals("The instance couldn’t be reached.", failing.state.notice)
     }
 
     @Test fun readsAnAudioOverviewInTwoVoices() = runTest {

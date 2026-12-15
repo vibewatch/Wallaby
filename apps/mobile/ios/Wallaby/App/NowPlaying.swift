@@ -13,6 +13,7 @@ final class NowPlaying {
     private var artworkFor: String?
     private var artwork: MPMediaItemArtwork?
     private var wasPlaying = false
+    private var playingBeforeInterruption = false
 
     init(app: AppModel) {
         self.app = app
@@ -30,16 +31,13 @@ final class NowPlaying {
         center.playCommand.addTarget { [weak self] _ in self?.session?.resume(); return .success }
         center.pauseCommand.addTarget { [weak self] _ in self?.session?.pause(); return .success }
         center.togglePlayPauseCommand.addTarget { [weak self] _ in self?.session?.toggle(); return .success }
-        center.nextTrackCommand.addTarget { [weak self] _ in
-            guard let session = self?.session else { return .commandFailed }
-            if session.state.upNext != nil { session.skipTrack() } else { session.nextParagraph() }
-            return .success
-        }
+        // Next and previous move by a paragraph, as on Android and the web (lock screen, headphones,
+        // AirPods); the queue moves on to the next article by itself. There is no "15 seconds" skip:
+        // the voice moves by paragraphs, not by time.
+        center.nextTrackCommand.addTarget { [weak self] _ in self?.session?.nextParagraph(); return .success }
         center.previousTrackCommand.addTarget { [weak self] _ in self?.session?.previousParagraph(); return .success }
-        center.skipForwardCommand.preferredIntervals = [15]
-        center.skipForwardCommand.addTarget { [weak self] _ in self?.session?.nextParagraph(); return .success }
-        center.skipBackwardCommand.preferredIntervals = [15]
-        center.skipBackwardCommand.addTarget { [weak self] _ in self?.session?.previousParagraph(); return .success }
+        center.skipForwardCommand.isEnabled = false
+        center.skipBackwardCommand.isEnabled = false
         // Highlight sentence, where the system offers it (CarPlay, and the lock screen on some iOS versions).
         center.bookmarkCommand.localizedTitle = "Highlight sentence"
         center.bookmarkCommand.localizedShortTitle = "Highlight"
@@ -115,10 +113,16 @@ final class NowPlaying {
         MPMediaItemArtwork(boundsSize: image.size) { _ in image }
     }
 
+    /// A call or an alarm pauses the voice; afterwards it carries on only if it was playing when the
+    /// interruption began (not when the reader had paused it themselves).
     private func interrupted(_ type: AVAudioSession.InterruptionType?, resume: Bool) {
         switch type {
-        case .began: session?.pause()
-        case .ended: if resume { session?.resume() }
+        case .began:
+            playingBeforeInterruption = session?.state.narration.status == .playing
+            session?.pause()
+        case .ended:
+            if resume && playingBeforeInterruption { session?.resume() }
+            playingBeforeInterruption = false
         default: break
         }
     }

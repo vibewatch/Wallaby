@@ -124,7 +124,13 @@ highlighted.
 - English has four voices and Chinese six. The first Chinese article
   downloads the Chinese voice once, on Wi-Fi, and shows its progress.
 - Listening continues in the background, on the lock screen, and from
-  headphones; it pauses for calls.
+  headphones. Next and previous there (and a double tap on AirPods or
+  earbuds) move by a paragraph, as in the app; the queue moves on to the next
+  article by itself. A call pauses it, and it carries on afterwards only if it
+  was playing.
+- An article in the queue that can't be played (its text or voice didn't
+  load) is skipped for the next one, saying why; after three in a row,
+  listening stops instead.
 - **Highlight sentence** keeps the sentence being read as a highlight on the
   article, without looking at the screen. On Android it is a button on the
   media notification, the lock screen and Android Auto. On iPhone, say "Hey

@@ -124,6 +124,7 @@ class ListenSession(
     private var reportedParagraph = -1
     private var playingSince: Long? = null
     private var listenedMs = 0L
+    private var failedInARow = 0
 
     init {
         scope.launch { narrator.states.collect(::follow) }
@@ -131,17 +132,26 @@ class ListenSession(
 
     /** Plays [track] from [from], or from where the reader left off. */
     fun play(track: Track, from: Int? = null) {
+        failedInARow = 0
+        start(track, from, notice = null)
+    }
+
+    /**
+     * Plays [track]; [notice] is kept on screen (why the one before was skipped). A queued track that
+     * can't be played (its text didn't load, say) is skipped for the next, a few in a row at most.
+     */
+    private fun start(track: Track, from: Int?, notice: String?) {
         flushUsage()
         reportedParagraph = -1
         lastReport = Long.MIN_VALUE
-        flow.update { it.copy(track = track, notice = null) }
+        flow.update { it.copy(track = track, notice = notice) }
         scope.launch {
             val plans = try {
                 backend.plans(track)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                flow.update { it.copy(notice = error.message) }
+                if (!skipFailed(track, error.message)) flow.update { it.copy(notice = error.message) }
                 return@launch
             }
             val start = from ?: (track as? Track.Article)?.resumeParagraph ?: 0
@@ -177,6 +187,21 @@ class ListenSession(
     fun skipTrack() {
         val next = state.upNext ?: return
         play(next)
+    }
+
+    /**
+     * When [track] is queued and something follows it, moves on to that, saying why [track] was
+     * skipped; false (nothing done) otherwise, or after [MAX_SKIPPED] failures in a row, so a lost
+     * connection doesn't run through the whole queue.
+     */
+    private fun skipFailed(track: Track, reason: String?): Boolean {
+        val queued = state.queue.any { it.id == track.queueItemId || Track.of(it)?.key == track.key }
+        val next = state.upNext
+        if (!queued || next == null || failedInARow >= MAX_SKIPPED) return false
+        failedInARow += 1
+        flow.update { it.copy(skipped = it.skipped + track.key) }
+        start(next, null, notice = "Skipped “${track.title}”: ${reason?.trimEnd('.') ?: "it couldn’t be played"}.")
+        return true
     }
 
     fun stop() {
@@ -248,6 +273,7 @@ class ListenSession(
             flow.update { it.copy(sleep = SleepTimer.Off) }
         }
 
+        if (narration.status == NarrationStatus.Playing) failedInARow = 0
         when {
             narration.status == NarrationStatus.Finished && before.status != NarrationStatus.Finished -> finished(track)
             narration.status == NarrationStatus.Failed && before.status != NarrationStatus.Failed && narration.errorCode == "unsupported_language" && state.upNext != null -> {
@@ -256,6 +282,8 @@ class ListenSession(
                 play(next)
                 flow.update { it.copy(skipped = it.skipped + track.key, notice = "Skipped “${track.title}”: the natural voice speaks English and Chinese.") }
             }
+            // A queued article that fails part of the way (its speech didn't load): on to the next.
+            narration.status == NarrationStatus.Failed && before.status != NarrationStatus.Failed -> skipFailed(track, narration.message?.trimEnd('.'))
         }
     }
 
@@ -274,7 +302,7 @@ class ListenSession(
             flow.update { it.copy(sleep = SleepTimer.Off) }
             return
         }
-        if (next != null) play(next)
+        if (next != null) start(next, null, notice = null)
     }
 
     private fun report(force: Boolean, paragraph: Int = state.narration.paragraph) {
@@ -302,5 +330,7 @@ class ListenSession(
     companion object {
         const val REPORT_EVERY_MS = 5_000L
         const val FADE_MS = 10_000L
+        /** Queued tracks skipped one after another because they failed, before stopping to say so. */
+        const val MAX_SKIPPED = 3
     }
 }

@@ -464,11 +464,18 @@ export function ListeningProvider({ children, naturalAccess, autoArchiveListened
     return response.ok ? ((await response.json()) as { items: QueueItemJson[] }).items : [];
   }, []);
 
-  /** Plays the first playable item from `items[start]` on. */
+  /** Plays the first playable item from `items[start]` on, saying which were skipped and why. */
   const playItems = useCallback(async (items: QueueItemJson[], start: number) => {
+    const skipped: string[] = [];
     for (let index = start; index < items.length; index++) {
-      const next = await trackForItem(items[index]!).catch(() => null);
-      if (next && trackTexts(next.track).length) { play(next.track, next.from); return true; }
+      const item = items[index]!;
+      const next = await trackForItem(item).catch(() => null);
+      if (next && trackTexts(next.track).length) {
+        play(next.track, next.from);
+        if (skipped.length) setNotice(`Skipped ${skipped.map((title) => `“${title}”`).join(", ")}: it couldn't be loaded, or isn't ready yet.`);
+        return true;
+      }
+      skipped.push(item.entry?.title ?? item.artifact?.title ?? "an item");
     }
     return false;
   }, [play]);
