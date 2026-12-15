@@ -2,7 +2,7 @@
 
 import { ArrowUp, MessageCircleQuestion, RotateCcw } from "lucide-react";
 import Link from "@/components/link";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { memo, useEffect, useRef, useState, useTransition } from "react";
 
 import { CitedText, sourceHref, type SourceRef } from "@/components/studio/cited-text";
 import { UpgradeNote, type FeatureAccess } from "@/components/studio/upgrade-note";
@@ -36,6 +36,19 @@ function CitedArticles({ sources }: { sources: SourceRef[] }) {
     </ol>
   );
 }
+
+/**
+ * The conversation so far. It changes only when a message is added, so the answers already given
+ * are not parsed and drawn again with each frame of a streaming answer or each key typed.
+ */
+const Messages = memo(function Messages({ messages, library }: { messages: ChatMessage[]; library: boolean }) {
+  return messages.map((message) => (
+    <div key={message.id} className={`ask-message ${message.role}`}>
+      {message.role === "assistant" ? <CitedText text={message.content} sources={message.sources} /> : <p>{message.content}</p>}
+      {message.role === "assistant" && library ? <CitedArticles sources={message.sources} /> : null}
+    </div>
+  ));
+});
 
 /** Grounded chat: answers stream in, then arrive with links to the sources they cite. */
 export function AskPanel({ target, initialMessages, access, suggestions = [], placeholder = "Ask about this…", initialQuestion, onAsked }: Props) {
@@ -127,12 +140,7 @@ export function AskPanel({ target, initialMessages, access, suggestions = [], pl
             <p>Answers come only from {target.library ? "the articles in your library" : target.notebookId ? "this notebook's sources" : "this article"}, with numbered links to where they come from.</p>
           </div>
         ) : null}
-        {messages.map((message) => (
-          <div key={message.id} className={`ask-message ${message.role}`}>
-            {message.role === "assistant" ? <CitedText text={message.content} sources={message.sources} /> : <p>{message.content}</p>}
-            {message.role === "assistant" && target.library ? <CitedArticles sources={message.sources} /> : null}
-          </div>
-        ))}
+        <Messages messages={messages} library={Boolean(target.library)} />
         {busy ? <div className="ask-message assistant streaming">{streaming ? <CitedText text={streaming} /> : <p className="ask-thinking"><span /><span /><span /></p>}</div> : null}
       </div>
       {error ? <p className="studio-error" role="alert">{error}</p> : null}

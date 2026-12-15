@@ -313,6 +313,9 @@ describe("app readers without JavaScript", () => {
     const summaries = await (await list(`ids=${first}`)).json() as { items: Record<string, unknown>[] };
     expect(summaries.items[0]).not.toHaveProperty("content");
     expect((await list(`ids=${Array.from({ length: 101 }, (_, i) => `e${i}`).join(",")}`)).status).toBe(400);
+    // With their content, entries are parsed on the server, so fewer come at once.
+    expect((await list(`ids=${Array.from({ length: 21 }, (_, i) => `e${i}`).join(",")}&include=content`)).status).toBe(400);
+    expect((await list(`ids=${Array.from({ length: 21 }, (_, i) => `e${i}`).join(",")}`)).status).toBe(200);
   });
 
   it("sends an app keeping articles offline their paragraphs and highlights, and leaves out text it already has", async () => {

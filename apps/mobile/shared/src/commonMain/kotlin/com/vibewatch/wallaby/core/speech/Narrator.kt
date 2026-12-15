@@ -343,7 +343,10 @@ class Narrator(
     private fun follow(paragraph: SpokenParagraph, atMs: Long) {
         val spoken = paragraph.words.lastOrNull { it.startMs <= atMs }
         val sentence = spoken?.let { w -> paragraph.chunks.firstOrNull { w.start in it } } ?: state.sentence
-        if (sentence != state.sentence) state = state.copy(sentence = sentence)
+        // The position comes from the player's own thread (an IO thread on Android) while the controls
+        // change the state on the main one: only the sentence is changed here, atomically, so a pause
+        // or a speed set meanwhile is never written over with the state from before it.
+        if (sentence != state.sentence) flow.update { if (it.sentence == sentence) it else it.copy(sentence = sentence) }
         if (following) word.value = spoken?.let { it.start until it.end }
     }
 

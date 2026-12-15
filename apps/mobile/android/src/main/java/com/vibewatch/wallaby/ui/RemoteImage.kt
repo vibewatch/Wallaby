@@ -57,7 +57,12 @@ internal object PreviewImages {
         cache.get(url)?.let { return@withContext it }
         if (synchronized(failed) { url in failed }) return@withContext null
         val bitmap = runCatching { fetch(url, targetWidth) }.getOrNull()
-        if (bitmap == null) synchronized(failed) { failed += url } else cache.put(url, bitmap)
+        if (bitmap == null) synchronized(failed) { failed += url } else {
+            // Uploaded to the GPU now, off the main thread, rather than in the first frame that draws
+            // it, where a card scrolling into view would wait for it.
+            bitmap.prepareToDraw()
+            cache.put(url, bitmap)
+        }
         bitmap
     }
 

@@ -14,13 +14,11 @@ object PlaybackConnection {
     private var controller: ListenableFuture<MediaController>? = null
 
     fun ensure(context: Context) {
-        if (controller != null) return
+        // Connecting, or connected: nothing to do. A service that stopped (disconnected, or the
+        // connection refused) is started again with a new connection.
+        controller?.let { pending -> if (!pending.isDone || runCatching { pending.get().isConnected }.getOrDefault(false)) return }
+        controller?.let(MediaController::releaseFuture)
         val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
         controller = MediaController.Builder(context.applicationContext, token).buildAsync()
-    }
-
-    fun release() {
-        controller?.let(MediaController::releaseFuture)
-        controller = null
     }
 }

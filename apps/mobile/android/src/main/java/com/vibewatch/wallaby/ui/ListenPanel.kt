@@ -39,6 +39,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -86,7 +87,9 @@ fun ListenPanel(
     modifier: Modifier = Modifier,
     onFollow: (() -> Unit)? = null,
 ) {
-    val state = states.value
+    // The sentence moves every few seconds while reading; only [SpokenText] shows it, so the rest of
+    // the panel is composed again for a new paragraph or control, not for each sentence.
+    val state by remember(states) { derivedStateOf { states.value.withoutSentence() } }
     val narration = state.narration
     Surface(
         modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp).navigationBarsPadding().padding(bottom = 12.dp).testTag("listen-panel"),
@@ -108,7 +111,7 @@ fun ListenPanel(
                 IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, stringResource(R.string.listen_stop)) }
             }
             state.notice?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            SpokenText(narration, session.narrator.words)
+            SpokenText(states, session.narrator.words)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 VoicePicker(narration.currentVoice, NarrationVoice.forLanguage(narration.language), onVoice)
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
@@ -132,7 +135,9 @@ fun ListenPanel(
 /** A slim player above the library and queue while something is being listened to. */
 @Composable
 fun MiniPlayer(session: ListenSession, onOpen: () -> Unit, modifier: Modifier = Modifier) {
-    val state by session.states.collectAsStateWithLifecycle()
+    val states = session.states.collectAsStateWithLifecycle()
+    // It shows the paragraph, not the sentence: composed again as paragraphs change, not sentences.
+    val state by remember(states) { derivedStateOf { states.value.withoutSentence() } }
     val track = state.track ?: return
     val narration = state.narration
     Surface(
@@ -214,7 +219,8 @@ private fun sleepLabel(timer: SleepTimer) = when (timer) {
 }
 
 @Composable
-private fun SpokenText(state: NarrationState, words: StateFlow<IntRange?>) {
+private fun SpokenText(states: State<ListenState>, words: StateFlow<IntRange?>) {
+    val state = states.value.narration
     val message = state.message
     if (message != null) {
         Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(end = 10.dp).testTag("listen-message"))
@@ -272,6 +278,9 @@ private fun VoicePicker(voice: NarrationVoice, options: List<NarrationVoice>, on
         }
     }
 }
+
+/** The session as the controls show it: everything but the sentence being read. */
+private fun ListenState.withoutSentence(): ListenState = if (narration.sentence == null) this else copy(narration = narration.copy(sentence = null))
 
 @Composable
 fun statusLine(state: NarrationState): String = when (state.status) {

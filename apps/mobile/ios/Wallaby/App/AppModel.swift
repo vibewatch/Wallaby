@@ -40,6 +40,10 @@ final class AppModel {
     private(set) var graph: WallabyGraph?
     /// The listening session as it changes (by paragraph and sentence); nil while not connected.
     private(set) var listen: ListenState?
+    /// The article being listened to, apart from [listen]: it changes only when another article
+    /// starts or listening stops, so a reader showing some other article isn't drawn again for
+    /// every sentence.
+    private(set) var listeningEntry: String?
     /// The word being spoken, for the views that highlight it.
     let spoken = Spoken()
     /// Set when the instance rejected the token, for the connect screen to explain.
@@ -72,6 +76,9 @@ final class AppModel {
     /// How many views showing the spoken word are on screen: with none (the library under the mini
     /// player), the voice doesn't follow each word either.
     @ObservationIgnored private var showingWords = 0
+    /// When the listen queue was last fetched on coming back to the app: at most every few minutes,
+    /// as the queue screen fetches it again when opened.
+    @ObservationIgnored private var queueRefreshed: Date?
     @ObservationIgnored private lazy var nowPlaying = NowPlaying(app: self)
     @ObservationIgnored private lazy var liveListening = LiveListening()
 
@@ -216,6 +223,8 @@ final class AppModel {
             // list and the articles kept offline catch up.
             libraryModel?.resumed()
             try? await graph.library.refreshKept()
+            if let last = queueRefreshed, Date().timeIntervalSince(last) < 5 * 60 { return }
+            queueRefreshed = Date()
             try? await graph.listen.refreshQueue()
         }
         lookForCopiedLink()
@@ -284,9 +293,12 @@ final class AppModel {
         self.graph = graph
         graph.setFollowing(on: followsWords)
         watching = graph.watchListen { [weak self] state in
-            self?.listen = state
-            self?.nowPlaying.update(state)
-            self?.liveListening.update(state)
+            guard let self else { return }
+            self.listen = state
+            let entry: String? = state.active ? (state.track as? Track.Article)?.entryId : nil
+            if self.listeningEntry != entry { self.listeningEntry = entry }
+            self.nowPlaying.update(state)
+            self.liveListening.update(state)
         }
         watchingWord = graph.watchWord { [weak self] word in self?.spoken.word = word }
         nowPlaying.attach()
@@ -313,5 +325,7 @@ final class AppModel {
         graph?.close()
         graph = nil
         listen = nil
+        listeningEntry = nil
+        queueRefreshed = nil
     }
 }

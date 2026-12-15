@@ -27,10 +27,13 @@ export function ReaderListen({ entry }: { entry: ReaderEntry }) {
   useEffect(() => {
     let detach = () => {};
     // After a frame, so the annotator has rendered the article.
-    const frame = requestAnimationFrame(() => {
-      detach = attachReader(entry.id, articleBlocks);
-      setCount(articleBlocks().length);
-    });
+    // The article is walked once for both the player and the count.
+    const findBlocks = () => {
+      const blocks = articleBlocks();
+      setCount(blocks.length);
+      return blocks;
+    };
+    const frame = requestAnimationFrame(() => { detach = attachReader(entry.id, findBlocks); });
     return () => { cancelAnimationFrame(frame); detach(); };
   }, [attachReader, entry.id]);
 

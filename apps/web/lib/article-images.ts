@@ -355,17 +355,39 @@ export function thumbnailPath(relativePath: string, width: ThumbnailWidth): stri
 
 const thumbnailSuffix = /\.w\d+\.webp$/;
 
-/** A stored image's thumbnail at [width], made once from the original and then read from disk. */
+/** Thumbnails being made, so a page of cards asking at once makes each only once. */
+const makingThumbnails = new Map<string, Promise<Buffer>>();
+/** Originals a thumbnail can't be made from (malformed), so they are not decoded again on every view. */
+const unmakeableThumbnails = new Set<string>();
+
+/**
+ * A stored image's thumbnail at [width], made once from the original and then read from disk.
+ * Throws when the original can't be made into one; the original is served instead.
+ */
 export async function readEntryThumbnail(relativePath: string, width: ThumbnailWidth, mediaRoot = getMediaRoot()): Promise<Buffer> {
   const path = resolveMediaPath(thumbnailPath(relativePath, width), mediaRoot);
   const kept = await readFile(path).catch(() => null);
   if (kept?.length) return kept;
+  if (unmakeableThumbnails.has(path)) throw new Error("This image has no thumbnail");
+  const pending = makingThumbnails.get(path) ?? makeThumbnail(relativePath, width, path, mediaRoot).finally(() => makingThumbnails.delete(path));
+  makingThumbnails.set(path, pending);
+  return pending;
+}
+
+async function makeThumbnail(relativePath: string, width: ThumbnailWidth, path: string, mediaRoot: string): Promise<Buffer> {
   const original = await readEntryImage(relativePath, mediaRoot);
-  const bytes = await sharp(original, { failOn: "warning", limitInputPixels: MAX_INPUT_PIXELS })
-    .rotate()
-    .resize({ width, withoutEnlargement: true })
-    .webp({ quality: 72 })
-    .toBuffer();
+  let bytes: Buffer;
+  try {
+    bytes = await sharp(original, { failOn: "warning", limitInputPixels: MAX_INPUT_PIXELS })
+      .rotate()
+      .resize({ width, withoutEnlargement: true })
+      .webp({ quality: 72 })
+      .toBuffer();
+  } catch (error) {
+    if (unmakeableThumbnails.size >= 1_000) unmakeableThumbnails.clear();
+    unmakeableThumbnails.add(path);
+    throw error;
+  }
   const temporary = `${path}.${randomUUID()}.tmp`;
   try {
     await writeFile(temporary, bytes, { flag: "wx", mode: 0o640 });

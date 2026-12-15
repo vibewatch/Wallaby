@@ -140,7 +140,6 @@ class WallabyGraph(
     /** Whether the app is in front: only then is each word followed (see [Narrator.setFollowing]). */
     fun setFollowing(on: Boolean) = narrator.setFollowing(on)
     fun watchLibrary(model: LibraryModel, onEach: (LibraryState) -> Unit): Watching = watch(model.state, onEach)
-    fun watchPreferences(onEach: (Preferences?) -> Unit): Watching = watch(preferences, onEach)
 
     /** Delivers each value of [flow] on the main thread until the returned [Watching] is cancelled. */
     fun <T> watch(flow: Flow<T>, onEach: (T) -> Unit): Watching = Watching(scope.launch { flow.collect { onEach(it) } })
@@ -174,7 +173,7 @@ class WallabyGraph(
 /** Made once: a date formatter is costly to set up, and the widget asks for the date with each change. */
 private val dayFormatter by lazy {
     NSDateFormatter().apply {
-        calendar = NSCalendar(calendarIdentifier = platform.Foundation.NSCalendarIdentifierGregorian)!!
+        calendar = NSCalendar(calendarIdentifier = platform.Foundation.NSCalendarIdentifierGregorian)
         locale = NSLocale(localeIdentifier = "en_US_POSIX")
         dateFormat = "yyyy-MM-dd"
         // Follows the phone's time zone as it changes (travelling), though the formatter is kept.

@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,6 +72,7 @@ import com.vibewatch.wallaby.data.ReaderSettings
 import com.vibewatch.wallaby.playback.PlaybackConnection
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -157,12 +159,16 @@ fun ReaderScreen(
         startParagraph?.let { textList.scrollToItem(it.coerceAtLeast(0)) }
         reportUnsynced(context, library, entryId, snackbar)
     }
-    // Save progress while reading, at most every half minute (each save wakes the radio), and once more on leaving.
+    // Save progress while reading, at most every half minute (each save wakes the radio), and once more
+    // on leaving. Between saves it waits for the reader to move on rather than waking to look, so an
+    // article left open (the phone in a pocket, another app in front) costs nothing.
     LaunchedEffect(entryId) {
         var saved = -1.0
         while (true) {
             delay(30_000)
-            if (entry != null && progress > saved + 0.02) { saved = progress; persist(graph, entryId, progress) }
+            val at = snapshotFlow { if (entry != null) progress else -1.0 }.first { it > saved + 0.02 }
+            saved = at
+            persist(graph, entryId, at)
         }
     }
     DisposableEffect(entryId) { onDispose { if (entry != null) { persist(graph, entryId, progress); onProgress(progress) } } }
@@ -331,7 +337,7 @@ fun ReaderScreen(
                     } else {
                         // A new style, or newer text from the instance, re-sets the article, keeping the reader's place.
                         key(style, current.content) {
-                            val resumeAt = remember { progress }
+                            val resumeAt = remember { Snapshot.withoutReadObservation { progress } }
                             val sentence by remember {
                                 derivedStateOf { if (listeningHere && following) listenState.value.narration.let { ArticleText.findableSentence(it.text, it.sentence) } else null }
                             }

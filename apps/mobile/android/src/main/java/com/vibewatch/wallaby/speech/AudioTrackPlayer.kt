@@ -52,6 +52,7 @@ class AudioTrackPlayer : PcmPlayer {
             var written = 0
             var last = -1L
             var stillSince = 0L
+            var padded = false
             while (true) {
                 ensureActive()
                 if (paused.value) {
@@ -69,10 +70,15 @@ class AudioTrackPlayer : PcmPlayer {
                 val played = using(audio) { head(this) } - start
                 if (played >= samples.size) break
                 if (written >= samples.size && played == last) {
-                    // Before Android 12 a track starts only once its buffer is full, which a short
-                    // paragraph alone never fills; it goes on with the next one.
                     val now = System.nanoTime() / 1_000_000
                     if (stillSince == 0L) stillSince = now
+                    else if (!padded && played <= 0 && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                        // Before Android 12 a track starts only once its buffer is full, which a short
+                        // paragraph (a heading) alone never fills: silence fills the rest, so it plays.
+                        padded = true
+                        using(audio) { write(FloatArray(bufferSizeInFrames), 0, bufferSizeInFrames, AudioTrack.WRITE_NON_BLOCKING) }
+                    }
+                    // A track that doesn't move at all past the paragraph's due end is given up on.
                     else if (now - stillSince > STALL_MS + (samples.size - played) * 1000L / sampleRate) break
                 } else stillSince = 0L
                 last = played
@@ -125,7 +131,9 @@ class AudioTrackPlayer : PcmPlayer {
             .setAudioFormat(format)
             .setTransferMode(AudioTrack.MODE_STREAM)
             .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_POWER_SAVING)
-            .setBufferSizeInBytes(max(minimum, sampleRate * Float.SIZE_BYTES * BUFFER_SECONDS))
+            // Before Android 12 a short paragraph is padded with silence up to the buffer's size, so
+            // the buffer is kept to a second there, to keep the pause after it short.
+            .setBufferSizeInBytes(max(minimum, sampleRate * Float.SIZE_BYTES * if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) BUFFER_SECONDS else 1))
             .build()
         // A paragraph starts once a tenth of a second is buffered, not the whole buffer, which a
         // heading alone would never fill.

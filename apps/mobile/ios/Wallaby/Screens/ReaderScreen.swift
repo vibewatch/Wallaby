@@ -44,10 +44,9 @@ struct ReaderScreen: View {
     @State private var shownParagraphs = Remembered<ParagraphInputs, [TextParagraph]>()
 
     private var listen: ListenState? { app.listen }
-    private var listeningHere: Bool {
-        guard let listen, listen.active, let article = listen.track as? Track.Article else { return false }
-        return article.entryId == entryId
-    }
+    /// Read through [AppModel.listeningEntry], so that while another article plays this screen
+    /// doesn't read [listen] and isn't drawn again for every sentence.
+    private var listeningHere: Bool { app.listeningEntry == entryId }
 
     var body: some View {
         content
@@ -190,7 +189,7 @@ struct ReaderScreen: View {
 
     @ViewBuilder
     private var bottomBar: some View {
-        if let listen, listeningHere {
+        if listeningHere, let listen {
             ListenPanel(state: listen, session: graph.listen, onFollow: following ? nil : { following = true })
         } else if let entry {
             VStack(spacing: 8) {

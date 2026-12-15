@@ -115,7 +115,8 @@ export default class WallabyPlugin extends Plugin {
       }
     }));
     this.app.workspace.onLayoutReady(() => void this.sync(false));
-    this.registerInterval(window.setInterval(() => void this.sync(false), syncEveryMinutes * 60_000));
+    // Offline, the timed sync waits for the next time rather than wake the network to fail.
+    this.registerInterval(window.setInterval(() => { if (navigator.onLine) void this.sync(false); }, syncEveryMinutes * 60_000));
   }
 
   configured() {
@@ -195,8 +196,22 @@ export default class WallabyPlugin extends Plugin {
 }
 
 class WallabySettingTab extends PluginSettingTab {
+  /** What the token and folder fields hold, saved on leaving the field or, failing that, on closing the settings. */
+  private fields: { token?: () => string; folder?: () => string } = {};
+
   constructor(app: App, private readonly plugin: WallabyPlugin) {
     super(app, plugin);
+  }
+
+  /** Closing the settings (Esc, or a tap elsewhere on a phone) may not leave the field first. */
+  hide() {
+    const settings = this.plugin.data.settings;
+    const token = this.fields.token?.();
+    const folder = this.fields.folder?.().trim() || "Wallaby";
+    if ((token !== undefined && token !== settings.token) || (this.fields.folder && folder !== settings.folder)) {
+      void this.plugin.saveSettings({ ...(token !== undefined ? { token } : {}), ...(this.fields.folder ? { folder } : {}) });
+    }
+    this.fields = {};
   }
 
   display() {
@@ -222,12 +237,19 @@ class WallabySettingTab extends PluginSettingTab {
     token
       .addText((text) => {
         text.inputEl.type = "password";
-        text.setValue(settings.token).onChange((token) => this.plugin.saveSettings({ token }));
+        text.setValue(settings.token);
+        this.fields.token = () => text.getValue();
+        // Saved once the field is left, as the folder is: each save writes secret storage and `data.json`.
+        text.inputEl.addEventListener("change", () => void this.plugin.saveSettings({ token: text.getValue() }));
       });
     new Setting(containerEl)
       .setName("Folder")
       .setDesc("One note per article with highlights. Wallaby writes only between the %% wallaby:begin %% and %% wallaby:end %% lines; what you write around them stays.")
-      .addText((text) => text.setPlaceholder("Wallaby").setValue(settings.folder).onChange((folder) => this.plugin.saveSettings({ folder: folder.trim() || "Wallaby" })));
+      .addText((text) => {
+        text.setPlaceholder("Wallaby").setValue(settings.folder);
+        this.fields.folder = () => text.getValue();
+        text.inputEl.addEventListener("change", () => void this.plugin.saveSettings({ folder: text.getValue().trim() || "Wallaby" }));
+      });
     new Setting(containerEl)
       .setName("Sync")
       .setDesc(`Highlights sync when Obsidian starts and every ${syncEveryMinutes} minutes. The notes use your template from Settings → Highlights export in Wallaby.`)

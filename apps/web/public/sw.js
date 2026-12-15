@@ -65,7 +65,12 @@ self.addEventListener("fetch", (event) => {
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-  if (isPrivate(url)) return;
+  if (isPrivate(url)) {
+    // Never cached; a navigation still uses the response navigation preload already asked for,
+    // rather than having the browser ask for the page a second time.
+    if (request.mode === "navigate") event.respondWith(Promise.resolve(event.preloadResponse).then((preloaded) => preloaded ?? fetch(request)));
+    return;
+  }
 
   if (request.mode === "navigate") {
     // Network-first: the library is always live when there is a connection,

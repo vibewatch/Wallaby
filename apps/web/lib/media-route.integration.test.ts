@@ -116,6 +116,9 @@ describe("/media/[id]", () => {
     expect(etag).toMatch(/-w320"$/);
     const bytes = Buffer.from(await thumbnail.arrayBuffer());
     expect((await sharp(bytes).metadata()).width).toBe(320);
+    // A page of cards asking at once makes it once.
+    const together = await Promise.all([160, 160, 160].map(() => get(`/media/${id}?w=160`).then((response) => response.arrayBuffer())));
+    expect(new Set(together.map((body) => Buffer.from(body).toString("base64"))).size).toBe(1);
     expect(bytes.length).toBeLessThan(png.length);
     // Made once, then kept beside the original.
     expect((await stat(join(process.env.WALLABY_MEDIA_DIR!, `${relativePath}.w320.webp`))).size).toBe(bytes.length);
@@ -133,6 +136,8 @@ describe("/media/[id]", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("image/png");
     expect(await response.text()).toBe("not really a png");
+    // Not tried again on every view.
+    expect(await (await get(`/media/${id}?w=320`)).text()).toBe("not really a png");
   });
 
   it("keeps thumbnails of stored images when cleaning up, and removes ones left behind", async () => {

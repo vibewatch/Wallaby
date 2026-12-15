@@ -2,7 +2,7 @@
 
 import { Languages, Loader2 } from "lucide-react";
 import Link from "@/components/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { FeatureAccess } from "@/components/studio/upgrade-note";
 import { readableBlocks } from "@/lib/ai/blocks";
@@ -80,17 +80,21 @@ export function ParallelTranslation({ entryId, language, languageLabel, credits,
 
   const waitFor = (current: Translation) => waitForArtifact(current, { budgetMs: 300_000, signal: unmounted.current?.signal });
 
-  // A translation that was already being made when the page opened.
+  // A translation that was already being made when the page opened. Each server render of the page
+  // (starring, tagging) passes a new object; the checks go on rather than start over.
+  const initialKey = initial ? `${initial.id}:${initial.status}` : null;
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the same translation by id and status
+  const opened = useMemo(() => initial, [initialKey]);
   useEffect(() => {
-    if (!initial || (initial.status !== "queued" && initial.status !== "running")) return;
+    if (!opened || (opened.status !== "queued" && opened.status !== "running")) return;
     const controller = new AbortController();
-    void waitForArtifact(initial, { budgetMs: 300_000, signal: controller.signal }).then((done) => {
+    void waitForArtifact(opened, { budgetMs: 300_000, signal: controller.signal }).then((done) => {
       setTranslation(done);
       setWorking(false);
       if (done.status === "failed") setError(done.error ?? "The translation could not be made");
     }, () => undefined);
     return () => controller.abort();
-  }, [initial]);
+  }, [opened]);
 
   async function translate() {
     setWorking(true);

@@ -32,9 +32,12 @@ export function ReadingProgress({ entryId, initialProgress, archiveOnFinish }: P
   const latest = useRef(clampProgress(initialProgress));
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bar = useRef<HTMLSpanElement>(null);
+  // Where the page opened is restored once. Starring, archiving, or tagging renders the page again
+  // with the stored (furthest) progress, which must not measure, re-listen, and scroll the reader there.
+  const [opened] = useState(initialProgress);
   // Whether we resume depends only on the stored value, so it is derived rather
   // than discovered in the effect that performs the scroll.
-  const resuming = shouldResume(initialProgress) && !dismissed;
+  const resuming = shouldResume(opened) && !dismissed;
 
   const persist = useCallback((value: number, beacon: boolean) => {
     if (value === saved.current || (Math.abs(value - saved.current) < SAVE_DELTA && value !== 1)) return;
@@ -107,7 +110,7 @@ export function ReadingProgress({ entryId, initialProgress, archiveOnFinish }: P
 
     // Restore before the first scroll event so the reader lands where they
     // stopped rather than watching the page jump after they start reading.
-    const start = clampProgress(initialProgress);
+    const start = clampProgress(opened);
     if (shouldResume(start)) {
       const rect = target.getBoundingClientRect();
       const top = rect.top + window.scrollY;
@@ -126,7 +129,7 @@ export function ReadingProgress({ entryId, initialProgress, archiveOnFinish }: P
       document.removeEventListener("visibilitychange", onVisibility);
       onLeave();
     };
-  }, [initialProgress, persist]);
+  }, [opened, persist]);
 
   return (
     <>

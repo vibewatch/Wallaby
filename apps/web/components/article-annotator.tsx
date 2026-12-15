@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 
 import { readableBlocks } from "@/lib/ai/blocks";
 import type { Anchor, RangeSelector } from "@/lib/quote-locator";
@@ -22,8 +22,14 @@ export function ArticleAnnotator({ entryId, html, annotations }: { entryId: stri
   const [error, setError] = useState<string | null>(null);
   /** Whether the article in the page carries marks drawn here, which must go before drawing again. */
   const drawn = useRef(false);
+  // Every server render of the page (starring, tagging, archiving) passes a new array; the article is
+  // parsed and its marks drawn again only when the highlights themselves changed.
+  const signature = JSON.stringify(annotations);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the same highlights by value
+  const highlighted = useMemo(() => annotations, [signature]);
 
   useEffect(() => {
+    const annotations = highlighted;
     const root = rootRef.current;
     if (!root) return;
     // The server's markup is the article as is: it is only parsed and laid out again to clear old marks.
@@ -53,7 +59,7 @@ export function ArticleAnnotator({ entryId, html, annotations }: { entryId: stri
     // Exported notes link to `#annotation-<id>`; the marks only exist now, so scroll to them here.
     const target = window.location.hash.startsWith("#annotation-") ? document.getElementById(decodeURIComponent(window.location.hash.slice(1))) : null;
     target?.scrollIntoView({ block: "center" });
-  }, [annotations, html]);
+  }, [highlighted, html]);
 
   useEffect(() => {
     // Selections change on every step of a drag (and of keyboard selection): the selection is read

@@ -45,4 +45,16 @@ describe("SpeechQueue", () => {
     expect(made).toBe(4);
     queue.dispose();
   });
+
+  it("reports the voice's download in whole percents, once each", async () => {
+    synthesize.mockImplementation(async (text: string, { onProgress }: { onProgress?: (percent: number) => void }) => {
+      for (const percent of [0, 0.2, 0.7, 1.1, 1.9, 2, 99.5, 100]) onProgress?.(percent);
+      return { audio: new Blob([new Uint8Array(44 + 48_000)], { type: "audio/wav" }), words: [], device: "wasm" };
+    });
+    const reported: number[] = [];
+    const queue = new SpeechQueue([{ text: "One.", voice: "af_heart" }], (percent) => reported.push(percent));
+    await queue.render(0);
+    expect(reported).toEqual([0, 1, 2, 99, 100]);
+    queue.dispose();
+  });
 });

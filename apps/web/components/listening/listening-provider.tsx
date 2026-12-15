@@ -173,7 +173,11 @@ export function useQueueChanged(): () => void {
   return useContext(QueueChangedContext);
 }
 
-export function ListeningProvider({ children, naturalAccess, autoArchiveListened }: { children: React.ReactNode; naturalAccess: FeatureAccess; autoArchiveListened: boolean }) {
+export function ListeningProvider({ children, naturalAccess: givenAccess, autoArchiveListened }: { children: React.ReactNode; naturalAccess: FeatureAccess; autoArchiveListened: boolean }) {
+  // The layout passes a new object with each server render (any action in the library); the player
+  // and everything that listens to it are redrawn only when the access itself changes.
+  const { available, included, planName } = givenAccess;
+  const naturalAccess = useMemo<FeatureAccess>(() => ({ available, included, planName }), [available, included, planName]);
   const [track, setTrack] = useState<Track | null>(null);
   const [current, setCurrent] = useState(0);
   const [playing, setPlaying] = useState(false);

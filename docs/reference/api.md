@@ -130,7 +130,7 @@ Returns `{ "items": [entry], "page", "perPage", "total" }`.
 | `domain`, `language`, `httpStatus` | Domain contains, language code, HTTP status |
 | `notParsed`, `hasPreview`, `hasAnnotations`, `isShared` | `1` to require |
 | `url` | Look up one address instead: `items` holds the saved entry, or is empty |
-| `ids` | Load these entries instead, comma-separated, at most 100 (more answers `400` with `too_many_ids`): `items` holds them in that order, leaving out unknown ones. The apps keep articles offline this way, with `include=content&highlights=1`. With `ids` and `include=content`, `include` may also name `paragraphs` (as `GET /api/entries/:id/paragraphs` gives them) and `annotations` (as `GET /api/entries/:id/annotations` gives them), comma-separated: `include=content,paragraphs,annotations` |
+| `ids` | Load these entries instead, comma-separated, at most 100, or 20 with `include=content` (more answers `400` with `too_many_ids`): `items` holds them in that order, leaving out unknown ones. The apps keep articles offline this way, with `include=content&highlights=1`. With `ids` and `include=content`, `include` may also name `paragraphs` (as `GET /api/entries/:id/paragraphs` gives them) and `annotations` (as `GET /api/entries/:id/annotations` gives them), comma-separated: `include=content,paragraphs,annotations` |
 | `known` | With `ids` and `include=content`: `<id>:<contentVersion>` pairs, comma-separated, for articles whose text the client already has. An entry whose `contentVersion` is still the one given comes without `content` and `paragraphs` (its other fields, and `annotations` when asked, are sent) |
 
 ### `POST /api/entries`

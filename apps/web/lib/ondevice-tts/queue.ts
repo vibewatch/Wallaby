@@ -29,7 +29,15 @@ export class SpeechQueue {
 
   constructor(items: readonly SpeechItem[], onProgress?: (percent: number) => void, chinese?: ChineseSpeech) {
     this.items = items;
-    this.onProgress = onProgress;
+    // The workers report each piece of the model download (thousands of them); players redraw only
+    // when the whole percent they show changes.
+    let shown = -1;
+    this.onProgress = onProgress && ((percent) => {
+      const whole = Math.floor(percent);
+      if (whole === shown) return;
+      shown = whole;
+      onProgress(whole);
+    });
     this.chinese = chinese;
   }
 

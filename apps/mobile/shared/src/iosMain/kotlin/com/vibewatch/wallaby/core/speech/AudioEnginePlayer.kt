@@ -54,7 +54,6 @@ class AudioEnginePlayer : PcmPlayer {
             connectedRate = sampleRate.toDouble()
         }
         val buffer = AVAudioPCMBuffer(pCMFormat = format, frameCapacity = samples.size.toUInt())
-            ?: error("Audio output is not available")
         buffer.frameLength = samples.size.toUInt()
         val channel = buffer.floatChannelData?.get(0) ?: error("Audio output is not available")
         if (samples.isNotEmpty()) samples.usePinned { memcpy(channel, it.addressOf(0), (samples.size * Float.SIZE_BYTES).convert()) }

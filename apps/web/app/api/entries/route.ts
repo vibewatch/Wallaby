@@ -53,7 +53,9 @@ async function handleGET(request: Request) {
   const ids = params.get("ids");
   if (ids !== null) {
     const wanted = [...new Set(ids.split(",").map((id) => id.trim()).filter(Boolean))];
-    if (wanted.length > 100) return apiError(400, "too_many_ids", "Ask for at most 100 entries at a time.");
+    // Each entry with its content is parsed on the server (highlights, paragraphs), so fewer come at once.
+    const most = content ? 20 : 100;
+    if (wanted.length > most) return apiError(400, "too_many_ids", `Ask for at most ${most} entries at a time.`);
     const known = new Map((params.get("known") ?? "").split(",").flatMap((pair) => {
       const at = pair.lastIndexOf(":");
       return at > 0 ? [[pair.slice(0, at).trim(), pair.slice(at + 1).trim()] as const] : [];
