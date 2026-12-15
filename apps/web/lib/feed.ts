@@ -1,14 +1,36 @@
+import { createHash, randomBytes } from "node:crypto";
+
 import type { Prisma } from "@prisma/client";
 
 import { db } from "@/lib/db";
 import { pageNumber } from "@/lib/pagination";
 import { escapeXml, xmlCdata } from "@/lib/text";
 
+/** Only a token's SHA-256 is stored, as for API tokens; a feed URL is matched by hashing its token. */
+export function hashFeedToken(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+/**
+ * Creates (or replaces) the reader's private feed token and returns it. Only its hash is kept, so
+ * this is the one time the token, and with it the feed address, can be shown.
+ */
+export async function issueFeedToken(userId: string): Promise<string> {
+  const token = randomBytes(24).toString("base64url");
+  const feedTokenHash = hashFeedToken(token);
+  await db.userPreference.upsert({ where: { userId }, create: { userId, feedTokenHash }, update: { feedTokenHash } });
+  return token;
+}
+
 export async function renderPrivateFeed(request: Request, input: { username: string; token: string; view?: string; tag?: string; page?: string }) {
-  const user = await db.user.findUnique({ where: { username: input.username }, include: { preference: true } });
-  if (!user?.preference || user.preference.feedToken !== input.token) return new Response("Feed not found", { status: 404 });
+  const notFound = () => new Response("Feed not found", { status: 404 });
+  if (!input.token || input.token.length > 200) return notFound();
+  // Looked up by the token's hash: no comparison of the secret itself, and nothing to leak in timing.
+  const preference = await db.userPreference.findUnique({ where: { feedTokenHash: hashFeedToken(input.token) }, include: { user: true } });
+  if (!preference || preference.user.username !== input.username) return notFound();
+  const user = { ...preference.user, preference };
   const view = input.tag ? "tags" : input.view ?? "all";
-  if (!input.tag && !["all", "unread", "archive", "starred"].includes(view)) return new Response("Feed not found", { status: 404 });
+  if (!input.tag && !["all", "unread", "archive", "starred"].includes(view)) return notFound();
   const limit = Math.min(Math.max(user.preference.feedLimit, 1), 1_000);
   const page = pageNumber(input.page, limit);
   const where: Prisma.EntryWhereInput = {

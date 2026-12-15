@@ -177,6 +177,11 @@ EPUB, PDF, Markdown, or plain text.
 its QR code with your phone's camera to connect the Android or iOS app in one
 step. Revoke a token there to disconnect whatever uses it.
 
+**Settings → Private feed** gives a feed reader your saved articles as Atom or
+RSS. Choose **Create token**, then copy the feed address: like an API token,
+it is shown only once. If you lose it, **Rotate token** shows a new address
+and the old one stops working; **Revoke** turns the feed off.
+
 **Plans** shows your plan and the Studio credits left this period; see
 [Plans and credits](studio.md#plans-and-credits).
 

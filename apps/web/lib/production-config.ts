@@ -51,6 +51,8 @@ export function validateProductionEnvironment(env: Environment = process.env): {
   validateBoolean(env, "WALLABY_BOT_PROFILES", issues);
   validateBoolean(env, "WALLABY_BROWSER_RENDER", issues);
   validateBoolean(env, "WALLABY_ARCHIVE_FALLBACK", issues);
+  const proxyHops = value(env, "WALLABY_TRUSTED_PROXY_HOPS");
+  if (proxyHops && !/^(?:[0-9]|10)$/.test(proxyHops)) issues.push("WALLABY_TRUSTED_PROXY_HOPS must be a whole number from 0 to 10");
   validateSmtp(env, issues);
   validateStudio(env, issues, warnings);
 

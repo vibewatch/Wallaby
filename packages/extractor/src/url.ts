@@ -22,17 +22,30 @@ export function normalizeUrl(input: string | URL): URL {
 }
 
 export async function assertPublicUrl(url: URL): Promise<void> {
-  const host = url.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  await resolvePublicAddresses(url.hostname);
+}
+
+/** Resolves every address of a host name (one lookup, all records). */
+export type AddressResolver = (hostname: string) => Promise<string[]>;
+
+const systemResolver: AddressResolver = async (hostname) =>
+  (await lookup(hostname, { all: true, verbatim: true })).map(({ address }) => address);
+
+/**
+ * Resolves a host once and checks every address it names, returning them. Connect to one of the
+ * returned addresses rather than the name: a second lookup could answer differently (DNS rebinding).
+ */
+export async function resolvePublicAddresses(hostname: string, resolve: AddressResolver = systemResolver): Promise<string[]> {
+  const host = hostname.replace(/^\[|\]$/g, "").toLowerCase();
   if (blockedHostnames.has(host) || host.endsWith(".localhost") || host.endsWith(".local")) {
-    throw new TypeError(`Private hostname is not allowed: ${url.hostname}`);
+    throw new TypeError(`Private hostname is not allowed: ${hostname}`);
   }
 
-  const addresses = ipaddr.isValid(host)
-    ? [host]
-    : (await lookup(host, { all: true, verbatim: true })).map(({ address }) => address);
-  if (!addresses.length) throw new TypeError(`Hostname did not resolve: ${url.hostname}`);
+  const addresses = ipaddr.isValid(host) ? [host] : await resolve(host);
+  if (!addresses.length) throw new TypeError(`Hostname did not resolve: ${hostname}`);
 
   for (const address of addresses) assertPublicAddress(address);
+  return addresses;
 }
 
 /** The single rule for which resolved addresses Wallaby may connect to. */

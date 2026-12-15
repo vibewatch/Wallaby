@@ -2,11 +2,15 @@ import { Notice, Plugin, PluginSettingTab, Setting, TFile, normalizePath, reques
 
 import { instanceBase } from "./instance";
 import { syncHighlights, type ChangePage, type NoteStore, type SyncState, type WallabyClient } from "./sync";
+import { secretStoreOf, tokenSecretId, TokenStore } from "./token-store";
 
 interface Settings {
   /** The instance's address, e.g. `https://read.example.com`. */
   url: string;
-  /** An API token from Settings → Account in Wallaby. */
+  /**
+   * An API token from Settings → API access in Wallaby. Kept in Obsidian's secret storage when
+   * there is one; `data.json` then holds an empty string.
+   */
   token: string;
   /** The vault folder the notes go in. */
   folder: string;
@@ -72,14 +76,19 @@ function vaultStore(app: App): NoteStore {
 
 export default class WallabyPlugin extends Plugin {
   data: Data = { settings: { ...defaults }, state: { cursor: null, notes: {} } };
+  tokens!: TokenStore;
   private running: Promise<void> | null = null;
 
   async onload() {
+    this.tokens = new TokenStore(secretStoreOf(this.app), tokenSecretId(this.app.vault.getName()));
     const saved = (await this.loadData()) as Partial<Data> | null;
+    const { token, moved } = this.tokens.load(saved?.settings?.token);
     this.data = {
-      settings: { ...defaults, ...saved?.settings },
+      settings: { ...defaults, ...saved?.settings, token },
       state: { cursor: saved?.state?.cursor ?? null, notes: { ...saved?.state?.notes } },
     };
+    // A token an earlier version left in the vault moves to secret storage.
+    if (moved) await this.persist();
     this.addSettingTab(new WallabySettingTab(this.app, this));
     this.addCommand({ id: "sync-highlights", name: "Sync highlights now", callback: () => void this.sync(true) });
     // A note the reader moves or renames keeps being updated where it now is.
@@ -88,7 +97,7 @@ export default class WallabyPlugin extends Plugin {
       const entryId = Object.keys(notes).find((id) => notes[id] === oldPath);
       if (entryId && file instanceof TFile) {
         notes[entryId] = file.path;
-        void this.saveData(this.data);
+        void this.persist();
       }
     }));
     this.app.workspace.onLayoutReady(() => void this.sync(false));
@@ -110,7 +119,7 @@ export default class WallabyPlugin extends Plugin {
       try {
         const result = await syncHighlights(instanceClient(this.data.settings), vaultStore(this.app), this.data.settings.folder, this.data.state);
         this.data.state = result.state;
-        await this.saveData(this.data);
+        await this.persist();
         if (manual || result.written.length) new Notice(result.written.length ? `Wallaby: updated ${result.written.length} ${result.written.length === 1 ? "note" : "notes"}.` : "Wallaby: your notes are up to date.");
       } catch (error) {
         new Notice(`Wallaby: couldn't sync. ${error instanceof Error ? error.message : String(error)}`);
@@ -126,7 +135,13 @@ export default class WallabyPlugin extends Plugin {
     const before = this.data.settings;
     this.data.settings = { ...before, ...changes };
     if (changes.url !== undefined && changes.url.trim() !== before.url.trim()) this.data.state = { cursor: null, notes: {} };
-    await this.saveData(this.data);
+    await this.persist();
+  }
+
+  /** Writes `data.json`; with secret storage, the token goes there instead of into the vault. */
+  async persist() {
+    const settings = this.data.settings;
+    await this.saveData({ ...this.data, settings: { ...settings, token: this.tokens.save(settings.token) } });
   }
 }
 
@@ -143,9 +158,18 @@ class WallabySettingTab extends PluginSettingTab {
       .setName("Instance address")
       .setDesc("Where you read with Wallaby, such as https://read.example.com.")
       .addText((text) => text.setPlaceholder("https://read.example.com").setValue(settings.url).onChange((url) => this.plugin.saveSettings({ url })));
-    new Setting(containerEl)
+    const token = new Setting(containerEl)
       .setName("API token")
-      .setDesc("Create one in Wallaby under Settings → API access.")
+      .setDesc(this.plugin.tokens.secure
+        ? "Create one in Wallaby under Settings → API access. It is kept in Obsidian's secret storage on this device, not in the vault."
+        : "Create one in Wallaby under Settings → API access.");
+    if (!this.plugin.tokens.secure) {
+      token.descEl.createEl("p", {
+        cls: "mod-warning",
+        text: "This version of Obsidian has no secret storage, so the token is saved in the vault, in .obsidian/plugins/wallaby/data.json. Anyone with a copy of the vault can use it: leave that file out of anything you share or sync, or update Obsidian to 1.11.4 or newer to keep the token out of the vault.",
+      });
+    }
+    token
       .addText((text) => {
         text.inputEl.type = "password";
         text.setValue(settings.token).onChange((token) => this.plugin.saveSettings({ token }));

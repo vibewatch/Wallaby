@@ -10,7 +10,10 @@ deploy it safely (TLS, secrets, backups) is in
   claimed with a one-time setup code that only the server log shows, and which
   expires after 24 hours.
 - **Passwords** are hashed with bcrypt. Sign-in, two-factor, and reset attempts
-  are throttled in the database (`AuthThrottle`).
+  are throttled in the database (`AuthThrottle`), per account and per client
+  address. The address is the `X-Forwarded-For` entry added by the trusted
+  reverse proxy (`WALLABY_TRUSTED_PROXY_HOPS` from the right), never the
+  client-supplied left-most entry.
 - **Two-factor authentication** uses an authenticator app or email codes, with
   single-use recovery codes and revocable 15-day trusted devices.
 - **Password reset by email** sends a single-use link that lasts 30 minutes,
@@ -23,8 +26,9 @@ deploy it safely (TLS, secrets, backups) is in
 
 ## Tokens and stored secrets
 
-- API tokens, reset links, and recovery codes are stored only as SHA-256
-  hashes. A token is shown once, when it is created.
+- API tokens, private feed tokens, reset links, and recovery codes are stored
+  only as SHA-256 hashes, and looked up by hash. A token (and a feed's
+  address) is shown once, when it is created.
 - The phone apps can sign in with a password for a token
   (`POST /api/tokens`). It goes through the same password check, sign-in rate
   limits, and two-step challenge as the web sign-in; a two-step challenge is
@@ -33,7 +37,10 @@ deploy it safely (TLS, secrets, backups) is in
   encrypted with AES-256-GCM under `SITE_CREDENTIALS_KEY`.
 - The phone apps encrypt their token with a hardware-backed key
   ([Mobile apps](mobile.md#connection-and-security)). The browser companion
-  keeps its token in local extension storage, never in sync storage.
+  keeps its token in local extension storage, never in sync storage. The
+  Obsidian plugin keeps its token in Obsidian's secret storage (Obsidian
+  1.11.4 and newer), out of the vault; on older versions it falls back to the
+  vault's `data.json` and warns about it in its settings.
 
 ## Requests
 

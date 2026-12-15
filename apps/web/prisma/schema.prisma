@@ -215,7 +215,8 @@ model UserPreference {
   userId              String  @unique
   itemsPerPage        Int     @default(20)
   language            String  @default("en")
-  feedToken           String? @unique
+  /// SHA-256 of the private feed token; the token itself is shown once, when created.
+  feedTokenHash       String? @unique
   feedLimit           Int     @default(50)
   readingSpeed        Float   @default(200)
   actionMarkAsRead    Boolean @default(false)

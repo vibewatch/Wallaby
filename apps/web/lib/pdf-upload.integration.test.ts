@@ -13,11 +13,19 @@ const webRoot = new URL("..", import.meta.url).pathname;
 const execute = promisify(execFile);
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 60_000 });
 
+/** The route handler authenticates whoever the test says is signed in. */
+const signedIn = vi.hoisted(() => ({ userId: null as string | null }));
+vi.mock("@/lib/api-auth", () => ({
+  authenticateApiRequest: async () => signedIn.userId,
+  unauthorized: () => Response.json({ error: { code: "access_denied", message: "Authentication required" } }, { status: 401 }),
+}));
+
 const saved: Record<string, string | undefined> = {};
 let directory: string;
 let db: typeof import("@/lib/db").db;
 let uploads: typeof import("@/lib/pdf-upload");
 let images: typeof import("@/lib/article-images");
+let entriesRoute: typeof import("@/app/api/entries/route");
 let userId: string;
 
 async function pdfWith(lines: string[]): Promise<Uint8Array> {
@@ -41,7 +49,9 @@ beforeAll(async () => {
   db = (await import("@/lib/db")).db;
   uploads = await import("@/lib/pdf-upload");
   images = await import("@/lib/article-images");
+  entriesRoute = await import("@/app/api/entries/route");
   userId = (await db.user.create({ data: { username: `pdf-${randomUUID().slice(0, 8)}`, preference: { create: {} } } })).id;
+  signedIn.userId = userId;
 });
 
 afterAll(async () => {
@@ -90,5 +100,56 @@ describe("PDF uploads", () => {
     await expect(uploads.savePdfUpload(userId, { bytes: await pdfWith(["Too big."]) })).rejects.toMatchObject({ code: "pdf_too_large", status: 413 });
     vi.unstubAllEnvs();
     expect(await db.entry.count({ where: { userId } })).toBe(before);
+  });
+
+  it("refuses a chunked upload over the limit without reading the rest of it", async () => {
+    const boundary = "wallaby-test-boundary";
+    const head = new TextEncoder().encode(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="big.pdf"\r\nContent-Type: application/pdf\r\n\r\n%PDF-1.7\n`);
+    let pulled = 0;
+    let cancelled = false;
+    // No Content-Length: the body arrives in 64 KB chunks, far more of them than the limit allows.
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled += 1;
+        controller.enqueue(pulled === 1 ? head : new Uint8Array(64 * 1024).fill(32));
+        if (pulled === 10_000) controller.close();
+      },
+      cancel() { cancelled = true; },
+    });
+    vi.stubEnv("WALLABY_PDF_MAX_BYTES", String(1024 * 1024));
+    const before = await db.entry.count({ where: { userId } });
+    const response = await entriesRoute.POST(new Request("https://read.example/api/entries", {
+      method: "POST",
+      headers: { "content-type": `multipart/form-data; boundary=${boundary}` },
+      body,
+      duplex: "half",
+    } as RequestInit));
+    vi.unstubAllEnvs();
+    expect(response.status).toBe(413);
+    expect((await response.json()).error.code).toBe("pdf_too_large");
+    expect(pulled).toBeLessThan(40);
+    expect(cancelled).toBe(true);
+    expect(await db.entry.count({ where: { userId } })).toBe(before);
+  });
+
+  it("saves a chunked upload within the limit", async () => {
+    const form = new FormData();
+    form.set("file", new File([Buffer.from(await pdfWith(["Sent without a length."]))], "chunked.pdf", { type: "application/pdf" }));
+    const encoded = new Response(form);
+    const bytes = new Uint8Array(await encoded.arrayBuffer());
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (let offset = 0; offset < bytes.byteLength; offset += 1024) controller.enqueue(bytes.slice(offset, offset + 1024));
+        controller.close();
+      },
+    });
+    const response = await entriesRoute.POST(new Request("https://read.example/api/entries", {
+      method: "POST",
+      headers: { "content-type": encoded.headers.get("content-type")! },
+      body,
+      duplex: "half",
+    } as RequestInit));
+    expect(response.status).toBe(201);
+    expect((await response.json()).title).toBe("Harbour Notes");
   });
 });
