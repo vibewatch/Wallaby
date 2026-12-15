@@ -27,6 +27,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlinx.coroutines.sync.withLock
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -72,15 +73,19 @@ class LibraryTest {
 
         /** Images the articles show, by address, served to anyone (no token). */
         val images = mutableMapOf<String, ByteArray>()
+        /** One request at a time: the library sends from IO threads (real ones on iOS), and this state isn't thread-safe. */
+        private val answering = kotlinx.coroutines.sync.Mutex()
+
         val api by lazy {
             WallabyApi(Connection("https://w.example", "t"), object : HttpTransport {
-                override suspend fun send(method: String, url: String, headers: Map<String, String>, body: com.vibewatch.wallaby.core.api.HttpBody?) = handler.send(method, url, headers, body)
-                override suspend fun download(url: String, headers: Map<String, String>, onBytes: suspend (ByteArray, Int) -> Unit): HttpResponse {
+                override suspend fun send(method: String, url: String, headers: Map<String, String>, body: com.vibewatch.wallaby.core.api.HttpBody?) =
+                    answering.withLock { handler.send(method, url, headers, body) }
+                override suspend fun download(url: String, headers: Map<String, String>, onBytes: suspend (ByteArray, Int) -> Unit): HttpResponse = answering.withLock {
                     if (!online) throw IllegalStateException("offline")
                     requests += "IMAGE $url"
-                    val bytes = images[url] ?: return HttpResponse(404, "")
+                    val bytes = images[url] ?: return@withLock HttpResponse(404, "")
                     onBytes(bytes, bytes.size)
-                    return HttpResponse(200, "", mapOf("Content-Type" to "image/png"))
+                    HttpResponse(200, "", mapOf("Content-Type" to "image/png"))
                 }
             })
         }
