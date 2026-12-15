@@ -79,6 +79,11 @@ export function readerUrl(baseUrl: string, id: string): string {
 export class WallabyClient {
   constructor(private connection: Connection, private fetcher: typeof fetch = fetch.bind(globalThis)) {}
 
+  /** The instance's address, which queued saves are tagged with. */
+  get baseUrl(): string {
+    return this.connection.baseUrl;
+  }
+
   async request(path: string, method = "GET", body?: unknown): Promise<unknown> {
     const requestId = newRequestId();
     let response: Response;

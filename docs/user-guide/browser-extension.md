@@ -59,9 +59,11 @@ the result. Saving this way never overwrites an article you already saved.
   the browser starts, every 15 minutes, and after your next save goes through.
   The popup shows how many pages are waiting. A page your instance refuses
   when it is retried is dropped, with a short "Couldn't save" note in the
-  popup. Content captured with **Save content from this page** is kept for the
+  popup; so is a page it still answers with an error after 8 tries or a week,
+  and the other pages are sent meanwhile. Content captured with **Save content from this page** is kept for the
   retry only when the page is small; a larger page is retried by its address.
-  Disconnecting the browser forgets the waiting pages.
+  Disconnecting the browser, or connecting it to another instance, forgets
+  the waiting pages.
 - Error messages end with the request's id, such as `(request 5d0c6f3e-…)`.
   Quote it when reporting a problem: your instance's logs carry the same id.
 

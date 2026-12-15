@@ -165,7 +165,7 @@ describe("extension capture and context-menu saving", () => {
   it("sends a YouTube video's player data and captions read in the reader's tab", async () => {
     store.connection = configuration;
     const captions = { languageCode: "en", body: '{"events":[{"tStartMs":0,"segs":[{"utf8":"</script> tides"}]}]}' };
-    mock.scripting.executeScript.mockResolvedValueOnce([{ result: { player: '{"videoDetails":{"videoId":"dQw4w9WgXcQ"}}', captions } }]);
+    mock.scripting.executeScript.mockResolvedValueOnce([{ result: { url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", player: '{"videoDetails":{"videoId":"dQw4w9WgXcQ"}}', captions } }]);
     vi.mocked(fetch).mockResolvedValueOnce(Response.json(article, { status: 201 }));
     const url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
     const result = await dispatch({ type: "save", url, changes: { title: "Tides", tags: [], archived: false, starred: false }, videoTabId: 7 });
@@ -175,6 +175,33 @@ describe("extension capture and context-menu saving", () => {
     expect(body.content).toContain('var ytInitialPlayerResponse = {"videoDetails":{"videoId":"dQw4w9WgXcQ"}};');
     expect(body.content).toContain('id="wallaby-youtube-captions"');
     expect(body.content, "the captions cannot close their script early").not.toContain("</script> tides");
+  });
+
+  it("saves a video by its address when the tab moved to another page", async () => {
+    store.connection = configuration;
+    mock.scripting.executeScript.mockResolvedValueOnce([{ result: { url: "https://www.youtube.com/watch?v=aaaaaaaaaaa", player: '{"videoDetails":{"videoId":"dQw4w9WgXcQ"}}', captions: null } }]);
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json(article, { status: 201 }));
+    const result = await dispatch({ type: "save", url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", changes: { title: "Tides", tags: [], archived: false, starred: false }, videoTabId: 7 });
+    expect(result).toMatchObject({ ok: true });
+    expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body)).content).toBeUndefined();
+  });
+
+  it("leaves out oversized player data and captions read in the page", async () => {
+    store.connection = configuration;
+    const url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+    const changes = { title: "Tides", tags: [], archived: false, starred: false };
+    const player = '{"videoDetails":{"videoId":"dQw4w9WgXcQ"}}';
+    mock.scripting.executeScript.mockResolvedValueOnce([{ result: { url, player, captions: { languageCode: "en", body: "x".repeat(4_000_001) } } }]);
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json(article, { status: 201 }));
+    await dispatch({ type: "save", url, changes, videoTabId: 7 });
+    const content = JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body)).content;
+    expect(content).toContain("ytInitialPlayerResponse");
+    expect(content).not.toContain("wallaby-youtube-captions");
+
+    mock.scripting.executeScript.mockResolvedValueOnce([{ result: { url, player: `{"padding":"${"x".repeat(1_000_001)}"}`, captions: null } }]);
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json(article, { status: 201 }));
+    await dispatch({ type: "save", url, changes, videoTabId: 7 });
+    expect(JSON.parse(String(vi.mocked(fetch).mock.calls[1][1]?.body)).content).toBeUndefined();
   });
 
   it("saves a video by its address when its tab can't be read", async () => {
@@ -222,7 +249,7 @@ describe("saves that wait for an unreachable instance", () => {
   it("keeps a save the instance could not receive, and reports how many wait", async () => {
     offline();
     expect(await dispatch({ type: "save", url: "https://news.example.test/tides", changes })).toMatchObject({ ok: true, result: { queued: true, pending: 1 } });
-    expect(store.pendingSaves).toEqual([{ url: "https://news.example.test/tides", changes, queuedAt: expect.any(Number) }]);
+    expect(store.pendingSaves).toEqual([{ url: "https://news.example.test/tides", instance: configuration.baseUrl, changes, queuedAt: expect.any(Number), attempts: 0 }]);
     expect(alarms.get("wallaby-retry-saves")).toMatchObject({ periodInMinutes: 15 });
     expect(await dispatch({ type: "connection" })).toMatchObject({ ok: true, result: { pending: 1 } });
   });
@@ -304,8 +331,88 @@ describe("saves that wait for an unreachable instance", () => {
     offline();
     contextClick({ menuItemId: "wallaby-save-link", linkUrl: "https://news.example.test/story", editable: false });
     await vi.waitFor(() => expect(mock.action.setBadgeText).toHaveBeenCalled());
-    expect(store.pendingSaves).toEqual([{ url: "https://news.example.test/story", queuedAt: expect.any(Number) }]);
+    expect(store.pendingSaves).toEqual([{ url: "https://news.example.test/story", instance: configuration.baseUrl, queuedAt: expect.any(Number), attempts: 0 }]);
     expect(store.lastContextSave).toMatchObject({ message: expect.stringContaining("1 page waiting to be saved") });
+  });
+
+  it("moves past a save the instance keeps failing, and gives it up after 8 tries with a note", async () => {
+    offline();
+    await dispatch({ type: "save", url: "https://news.example.test/broken", changes });
+    offline();
+    await dispatch({ type: "save", url: "https://news.example.test/fine", changes });
+    const pass = (status: number) => {
+      vi.mocked(fetch).mockImplementation(async (_, init) => JSON.parse(String(init?.body)).url.endsWith("/broken") ? new Response(null, { status }) : Response.json(article, { status: 201 }));
+      alarmFired({ name: "wallaby-retry-saves", scheduledTime: Date.now() });
+    };
+    pass(500);
+    await vi.waitFor(() => expect(store.pendingSaves).toEqual([expect.objectContaining({ url: "https://news.example.test/broken", attempts: 1 })]));
+    expect(saved("https://news.example.test/fine")).toBe(true);
+    for (let attempt = 2; attempt <= 7; attempt++) {
+      pass(attempt % 2 ? 503 : 408);
+      await vi.waitFor(() => expect(store.pendingSaves).toEqual([expect.objectContaining({ attempts: attempt })]));
+    }
+    pass(502);
+    await vi.waitFor(() => expect(store.pendingSaves).toBeUndefined());
+    expect(alarms.size).toBe(0);
+    expect(await dispatch({ type: "connection" })).toMatchObject({ ok: true, result: { failed: [{ title: "Tides", message: expect.stringContaining("HTTP 502") }] } });
+  });
+
+  it("gives up a save the instance still fails a week after it was made", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      offline();
+      await dispatch({ type: "save", url: "https://news.example.test/tides", changes });
+      vi.setSystemTime(Date.now() + 7 * 86_400_000);
+      vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 503 }));
+      alarmFired({ name: "wallaby-retry-saves", scheduledTime: Date.now() });
+      await vi.waitFor(() => expect(store.pendingSaves).toBeUndefined());
+      expect(await dispatch({ type: "connection" })).toMatchObject({ ok: true, result: { failed: [{ title: "Tides" }] } });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops at the first save that can't reach the instance, without counting it", async () => {
+    offline();
+    await dispatch({ type: "save", url: "https://news.example.test/first", changes });
+    offline();
+    await dispatch({ type: "save", url: "https://news.example.test/second", changes });
+    vi.mocked(fetch).mockClear().mockRejectedValue(new TypeError("Failed to fetch"));
+    alarmFired({ name: "wallaby-retry-saves", scheduledTime: Date.now() });
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(store.pendingSaves).toEqual([expect.objectContaining({ attempts: 0 }), expect.objectContaining({ attempts: 0 })]);
+  });
+
+  it("drops the waiting saves of another instance when connecting to a new one", async () => {
+    offline();
+    await dispatch({ type: "save", url: "https://news.example.test/tides", changes });
+    const other = { baseUrl: "https://other.example.test", token: "other-token" };
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ items: [], page: 1, perPage: 1, total: 0 }));
+    expect(await dispatch({ type: "connect", ...other })).toMatchObject({ ok: true });
+    expect(store.pendingSaves).toBeUndefined();
+    expect(alarms.size).toBe(0);
+  });
+
+  it("keeps the waiting saves when reconnecting to the same instance", async () => {
+    offline();
+    await dispatch({ type: "save", url: "https://news.example.test/tides", changes });
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ items: [], page: 1, perPage: 1, total: 0 })).mockRejectedValue(new TypeError("Failed to fetch"));
+    expect(await dispatch({ type: "connect", ...configuration, token: "new-token" })).toMatchObject({ ok: true });
+    expect(store.pendingSaves).toHaveLength(1);
+  });
+
+  it("sends only the waiting saves made for the connected instance", async () => {
+    store.pendingSaves = [
+      { url: "https://news.example.test/elsewhere", instance: "https://other.example.test", queuedAt: Date.now(), attempts: 0 },
+      { url: "https://news.example.test/here", instance: configuration.baseUrl, queuedAt: Date.now(), attempts: 0 },
+    ];
+    alarms.set("wallaby-retry-saves", { name: "wallaby-retry-saves", scheduledTime: Date.now() });
+    alarmFired({ name: "wallaby-retry-saves", scheduledTime: Date.now() });
+    await vi.waitFor(() => expect(store.pendingSaves).toBeUndefined());
+    expect(saved("https://news.example.test/here")).toBe(true);
+    expect(saved("https://news.example.test/elsewhere")).toBe(false);
   });
 
   it("forgets the waiting saves on disconnect", async () => {

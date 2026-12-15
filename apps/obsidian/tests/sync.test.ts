@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { syncHighlights, type ChangePage, type NoteStore, type WallabyClient } from "../src/sync";
+import { noteEntryId } from "../src/notes";
+import { forInstance, syncHighlights, type ChangePage, type NoteStore, type SyncState, type WallabyClient } from "../src/sync";
+
+const fresh = (): SyncState => ({ instance: "https://read.example", cursor: null, notes: {}, retry: {} });
 
 /** An instance whose highlights the test changes between syncs. */
 function instance() {
@@ -8,6 +11,7 @@ function instance() {
   let log: { at: number; entryId: string; title: string; quote: string; deleted?: boolean }[] = [];
   let clock = 0;
   const requests: (string | null)[] = [];
+  const failing = new Set<string>();
   const client: WallabyClient = {
     // Like the server: at most two highlights a page; deletions (only with `since`) up to the page's end.
     async changes(since) {
@@ -25,12 +29,13 @@ function instance() {
       } satisfies ChangePage;
     },
     async markdown(entryId) {
+      if (failing.has(entryId)) throw new Error(`HTTP 500 for ${entryId}`);
       const article = articles.get(entryId);
       return article ? `---\ntitle: "${article.title}"\n---\n\n${article.quotes.map((quote) => `> ${quote}`).join("\n\n")}\n` : null;
     },
   };
   return {
-    client, requests,
+    client, requests, failing,
     highlight(entryId: string, title: string, quote: string) {
       const article = articles.get(entryId) ?? { title, quotes: [] };
       article.quotes.push(quote);
@@ -55,6 +60,9 @@ function vault(files: Record<string, string> = {}): NoteStore & { files: Record<
     files,
     async read(path) { return files[path] ?? null; },
     async write(path, content) { files[path] = content; },
+    async byEntry() {
+      return new Map(Object.entries(files).flatMap(([path, text]) => { const id = noteEntryId(text); return id ? [[id, path] as const] : []; }));
+    },
   };
 }
 
@@ -65,7 +73,7 @@ describe("syncing highlights", () => {
     server.highlight("e2", "Bees", "They dance");
     server.highlight("e3", "Moon: a story", "It drifts");
     const notes = vault({ "Wallaby/Tides.md": "Someone else's note" });
-    const result = await syncHighlights(server.client, notes, "Wallaby", { cursor: null, notes: {} });
+    const result = await syncHighlights(server.client, notes, "Wallaby", fresh());
     expect(result.state.notes).toEqual({ e1: "Wallaby/Tides 2.md", e2: "Wallaby/Bees.md", e3: "Wallaby/Moon a story.md" });
     expect(notes.files["Wallaby/Tides.md"]).toBe("Someone else's note");
     expect(notes.files["Wallaby/Tides 2.md"]).toContain("> Twice a day");
@@ -78,7 +86,7 @@ describe("syncing highlights", () => {
     const server = instance();
     server.highlight("e1", "Tides", "Twice a day");
     const notes = vault();
-    let { state } = await syncHighlights(server.client, notes, "Wallaby", { cursor: null, notes: {} });
+    let { state } = await syncHighlights(server.client, notes, "Wallaby", fresh());
     notes.files["Wallaby/Tides.md"] += "\nMy own thoughts.\n";
 
     server.highlight("e1", "Tides", "A spring tide");
@@ -101,7 +109,7 @@ describe("syncing highlights", () => {
     const server = instance();
     server.highlight("e1", "Tides", "Twice a day");
     const notes = vault();
-    const { state } = await syncHighlights(server.client, notes, "Wallaby", { cursor: null, notes: {} });
+    const { state } = await syncHighlights(server.client, notes, "Wallaby", fresh());
     const before = notes.files["Wallaby/Tides.md"];
     server.highlight("e1", "Tides", "Another");
     server.deleteArticle("e1");
@@ -114,12 +122,97 @@ describe("syncing highlights", () => {
     expect(result.state.cursor).toBe("4");
   });
 
-  it("keeps the cursor when a note can't be written, so the next sync tries again", async () => {
+  it("keeps the state when the changes can't be read", async () => {
     const server = instance();
     server.highlight("e1", "Tides", "Twice a day");
-    const broken: NoteStore = { async read() { return null; }, async write() { throw new Error("disk full"); } };
-    const state = { cursor: null, notes: {} };
-    await expect(syncHighlights(server.client, broken, "Wallaby", state)).rejects.toThrow("disk full");
-    expect(state).toEqual({ cursor: null, notes: {} });
+    const state = fresh();
+    const offline = { ...server.client, async changes() { throw new Error("offline"); } };
+    await expect(syncHighlights(offline, vault(), "Wallaby", state)).rejects.toThrow("offline");
+    expect(state).toEqual(fresh());
+  });
+
+  it("writes the other notes when one article fails, reports it, and retries it at the next sync", async () => {
+    const server = instance();
+    server.highlight("e1", "Tides", "Twice a day");
+    server.highlight("e2", "Bees", "They dance");
+    server.highlight("e3", "Moon", "It drifts");
+    server.failing.add("e2");
+    const notes = vault();
+    const first = await syncHighlights(server.client, notes, "Wallaby", fresh());
+    expect(first.written).toEqual(["Wallaby/Tides.md", "Wallaby/Moon.md"]);
+    expect(first.failed).toEqual([{ entryId: "e2", title: "Bees", message: "HTTP 500 for e2" }]);
+    expect(first.state).toMatchObject({ cursor: "3", retry: { e2: "Bees" } });
+
+    // Still failing: still remembered, nothing else is rewritten.
+    const again = await syncHighlights(server.client, notes, "Wallaby", first.state);
+    expect(again.failed).toHaveLength(1);
+    expect(again.state.retry).toEqual({ e2: "Bees" });
+
+    server.failing.clear();
+    const retried = await syncHighlights(server.client, notes, "Wallaby", again.state);
+    expect(retried.written).toEqual(["Wallaby/Bees.md"]);
+    expect(retried.failed).toEqual([]);
+    expect(retried.state.retry).toEqual({});
+  });
+
+  it("forgets a failed article once it is deleted", async () => {
+    const server = instance();
+    server.highlight("e1", "Tides", "Twice a day");
+    server.failing.add("e1");
+    const { state } = await syncHighlights(server.client, vault(), "Wallaby", fresh());
+    server.failing.clear();
+    server.deleteArticle("e1");
+    expect((await syncHighlights(server.client, vault(), "Wallaby", state)).state.retry).toEqual({});
+  });
+
+  it("reports a note that can't be written without mapping the article to it", async () => {
+    const server = instance();
+    server.highlight("e1", "Tides", "Twice a day");
+    const broken: NoteStore = { ...vault(), async write() { throw new Error("disk full"); } };
+    const result = await syncHighlights(server.client, broken, "Wallaby", fresh());
+    expect(result.failed).toEqual([{ entryId: "e1", title: "Tides", message: "disk full" }]);
+    expect(result.state.notes).toEqual({});
+    expect(result.state.retry).toEqual({ e1: "Tides" });
+  });
+
+  it("hands over each note's place as soon as it is written", async () => {
+    const server = instance();
+    server.highlight("e1", "Tides", "Twice a day");
+    server.highlight("e2", "Bees", "They dance");
+    const remembered: SyncState[] = [];
+    await syncHighlights(server.client, vault(), "Wallaby", fresh(), async (state) => { remembered.push(state); });
+    expect(remembered.map(({ notes }) => notes)).toEqual([{ e1: "Wallaby/Tides.md" }, { e1: "Wallaby/Tides.md", e2: "Wallaby/Bees.md" }]);
+    expect(remembered.every(({ cursor }) => cursor === null)).toBe(true);
+  });
+
+  it("finds an article's note by its id instead of writing a second one when the state was lost", async () => {
+    const server = instance();
+    server.highlight("e1", "Tides", "Twice a day");
+    const notes = vault();
+    await syncHighlights(server.client, notes, "Wallaby", fresh());
+    notes.files["Wallaby/Moved/My tides.md"] = notes.files["Wallaby/Tides.md"]! + "Mine\n";
+    delete notes.files["Wallaby/Tides.md"];
+    server.highlight("e1", "Tides", "A spring tide");
+    const result = await syncHighlights(server.client, notes, "Wallaby", fresh());
+    expect(Object.keys(notes.files)).toEqual(["Wallaby/Moved/My tides.md"]);
+    expect(result.state.notes).toEqual({ e1: "Wallaby/Moved/My tides.md" });
+    expect(notes.files["Wallaby/Moved/My tides.md"]).toContain("> A spring tide");
+    expect(notes.files["Wallaby/Moved/My tides.md"]).toContain("Mine");
+  });
+});
+
+describe("the instance the state belongs to", () => {
+  const synced: SyncState = { instance: "https://read.example", cursor: "7", notes: { e1: "Wallaby/Tides.md" }, retry: { e2: "Bees" } };
+
+  it("is kept for the instance it was synced with", () => {
+    expect(forInstance(synced, "https://read.example")).toBe(synced);
+  });
+
+  it("starts over, adopting notes by id, for another instance", () => {
+    expect(forInstance(synced, "https://other.example")).toEqual({ instance: "https://other.example", cursor: null, notes: {}, retry: {} });
+  });
+
+  it("is claimed by the first instance synced", () => {
+    expect(forInstance({ ...synced, instance: null }, "https://read.example")).toEqual(synced);
   });
 });

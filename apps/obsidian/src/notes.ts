@@ -43,12 +43,29 @@ function region(body: string): string {
   return `${regionStart}\n${content ? `${content}\n` : ""}${regionEnd}`;
 }
 
+/** The property naming the article a note belongs to, so a sync finds the note again wherever it is. */
+const entryProperty = "wallaby-id";
+
+/** The article a note belongs to, from its `wallaby-id` property; `null` for other notes. */
+export function noteEntryId(text: string): string | null {
+  const { frontMatter } = splitFrontMatter(text);
+  const value = frontMatter === null ? undefined : properties(frontMatter).find(([key]) => key === entryProperty)?.[1][0]?.slice(entryProperty.length + 1).trim();
+  if (!value) return null;
+  try {
+    return value.startsWith('"') ? String(JSON.parse(value)) : value.replace(/^'(.*)'$/, "$1");
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The note for an article: the export (`export.md`) inside the managed region, merged into the
- * note as the reader left it. Without the markers (removed by hand) the region is added at the end.
+ * note as the reader left it, with the article's id among its properties. Without the markers
+ * (removed by hand) the region is added at the end.
  */
-export function noteContent(existing: string | null, exported: string): string {
+export function noteContent(existing: string | null, exported: string, entryId: string): string {
   const fresh = splitFrontMatter(exported);
+  fresh.frontMatter = mergeFrontMatter(fresh.frontMatter, `${entryProperty}: ${JSON.stringify(entryId)}`);
   const block = region(fresh.body);
   if (existing === null) return `${fresh.frontMatter !== null ? `---\n${fresh.frontMatter}\n---\n\n` : ""}${block}\n`;
   const current = splitFrontMatter(existing);
@@ -61,8 +78,30 @@ export function noteContent(existing: string | null, exported: string): string {
   return `${frontMatter !== null ? `---\n${frontMatter}\n---\n${current.frontMatter !== null ? "" : "\n"}` : ""}${body}`;
 }
 
-/** A file name for an article title that every system accepts and Obsidian can link to. */
+/** Names Windows keeps for devices, alone or before an extension (`nul.txt`); a file can't have them. */
+const reservedName = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?=\.|$)/i;
+/** File names are limited to 255 bytes; this leaves room for a ` 2` suffix and `.md`. */
+const nameBytes = 200;
+
+/**
+ * A file name for an article title that every system accepts and Obsidian can link to. Windows
+ * drops trailing dots and spaces, so they go too, else the note would be written under another name.
+ */
 export function noteName(title: string): string {
-  const name = title.replace(/[\\/:*?"<>|#^[\]\u0000-\u001f]+/g, " ").replace(/\s+/g, " ").trim().replace(/^\.+/, "").slice(0, 120).trim();
+  const cleaned = title.replace(/[\\/:*?"<>|#^[\]\u0000-\u001f]+/g, " ").replace(/\s+/g, " ").replace(/^[.\s]+/, "");
+  const name = withinBytes(cleaned, nameBytes).replace(/[.\s]+$/, "").replace(reservedName, "$1_");
   return name || "Untitled";
+}
+
+/** The longest start of `text` within `limit` bytes of UTF-8, cut between characters as people see them. */
+function withinBytes(text: string, limit: number): string {
+  const encoder = new TextEncoder();
+  let kept = "";
+  let used = 0;
+  for (const { segment } of new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text)) {
+    used += encoder.encode(segment).length;
+    if (used > limit) break;
+    kept += segment;
+  }
+  return kept;
 }
