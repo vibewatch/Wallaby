@@ -927,7 +927,7 @@ test("the Wallaby API honours its JSON contract for entries, notes, tags, and ru
   const anonymousApi = await apiRequest.newContext({ baseURL: e2eBaseUrl });
   const denied = await anonymousApi.get("/api/entries");
   expect(denied.status()).toBe(401);
-  expect(await denied.json()).toEqual({ error: { code: "access_denied", message: "Authentication required" } });
+  expect(await denied.json()).toEqual({ error: { code: "access_denied", message: "Authentication required", requestId: expect.any(String) } });
   await anonymousApi.dispose();
   // The session cookie does not authorize a write that a browser marks as coming from another site.
   const crossSite = await page.request.post("/api/entries", { data: { url: `${url}-cross-site` }, headers: { "sec-fetch-site": "same-site", origin: "https://elsewhere.genisisiq.com" } });
