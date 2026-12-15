@@ -154,6 +154,11 @@ the background, so you can keep reading. Exports cover the whole library, or
 the current view from the library's **Export results**, in JSON, CSV, XML,
 EPUB, PDF, Markdown, or plain text.
 
+EPUB and PDF files are built whole on the server, so each holds at most 500
+entries and 100 MB of articles, highlights, and images. For more, export a
+narrower view (a tag, a search, unread only) or use one of the text formats,
+which have no limit.
+
 ## Settings and plans
 
 ![Settings](../images/web/settings.png)

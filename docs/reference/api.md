@@ -54,7 +54,7 @@ Unlike the rest of the API, this endpoint reads the body as JSON whatever its `C
 | 403 | `insufficient_scope` |
 | 404 | `not_found` |
 | 409 | `not_ready` |
-| 413 | `body_too_large`, `pdf_too_large`, `opml_too_large`, `plan_too_large`, `export_too_large` |
+| 413 | `body_too_large`, `pdf_too_large`, `opml_too_large`, `plan_too_large` |
 | 415 | `unsupported_media_type`, `pdf_invalid` |
 | 422 | `page_unavailable`, `pdf_scanned`, `pdf_invalid`, `feed_not_found`, `feed_unavailable`, `invalid_opml`, `quote_not_found`, `unsupported_language`, `declined` |
 | 429 | `rate_limited`, `too_many_ai_requests` |
