@@ -36,7 +36,7 @@ export default async function ImportPage() {
         </div>
       </section>
       <section className="portability-card">
-        <div className="portability-title"><FileText size={20} /><div><h2>Recent imports</h2><p>Queued work survives restarts. Run a job here or keep <code>npm run import:worker</code> active.</p></div></div>
+        <div className="portability-title"><FileText size={20} /><div><h2>Recent imports</h2><p>Queued work survives restarts. The background worker imports it; <strong>Run now</strong> puts a waiting job first in its queue.</p></div></div>
         <div className="job-list">
           {jobs.map((job) => <article key={job.id}><span className={`job-status ${job.status}`} /> <div><strong>{job.source}</strong><small>{job.createdAt.toLocaleString()}</small></div><p>{job.status} · {job.imported}/{job.total} imported{job.skipped ? ` · ${job.skipped} skipped` : ""}{job.failed ? ` · ${job.failed} failed` : ""}</p>{job.status === "pending" ? <form action={processQueuedImport.bind(null, job.id)}><button className="secondary-button">Run now</button></form> : null}{job.error ? <em>{job.error}</em> : null}</article>)}
           {!jobs.length ? <p className="muted">No import jobs yet.</p> : null}

@@ -1,6 +1,8 @@
+import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, posix } from "node:path";
+import { promisify } from "node:util";
 
 import { expect, request as apiRequest, test, type Locator, type Page } from "@playwright/test";
 import { hash } from "bcryptjs";
@@ -13,7 +15,7 @@ import { getMediaRoot, resolveMediaPath } from "../lib/article-images";
 import { identityThrottleKey } from "../lib/auth-throttle";
 import { generateTotp } from "../lib/two-factor";
 import { deleteTags, preservingPreferences, signIn } from "./helpers";
-import { e2eBaseUrl } from "./environment";
+import { e2eBaseUrl, e2eEnvironment, webRoot } from "./environment";
 
 async function followMobileUtilityLink(page: Page, name: string) {
   await page.locator('summary[aria-label="More navigation"]').click();
@@ -797,6 +799,11 @@ test("a one-time bearer token authenticates without a browser session", async ({
   await expect(tokenRow).toHaveCount(0);
 });
 
+/** One pass of the background worker against the test database: it takes the first queued import. */
+async function runWorkerOnce(): Promise<void> {
+  await promisify(execFile)("npx", ["tsx", "scripts/import-worker.ts", "--once"], { cwd: webRoot, env: { ...process.env, ...e2eEnvironment } });
+}
+
 test("a wallabag library moves in, and a Wallaby export imports back whole", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chrome", "Data portability needs one browser profile");
   await signIn(page);
@@ -822,6 +829,9 @@ test("a wallabag library moves in, and a Wallaby export imports back whole", asy
   await page.reload();
   await expect(page.locator(".job-list article").first()).toContainText("pending · 0/1 imported");
   await page.locator(".job-list article").first().getByRole("button", { name: "Run now" }).click();
+  // "Run now" hands the job to the worker, which runs here as one pass.
+  await runWorkerOnce();
+  await page.reload();
   await expect(page.locator(".job-list article").first()).toContainText("completed · 1/1 imported");
 
   const downloadPromise = page.waitForEvent("download");
@@ -845,6 +855,8 @@ test("a wallabag library moves in, and a Wallaby export imports back whole", asy
   const job = page.locator(".job-list article").first();
   await expect(job).toContainText("wallaby");
   await job.getByRole("button", { name: "Run now" }).click();
+  await runWorkerOnce();
+  await page.reload();
   await expect(page.locator(".job-list article").first()).toContainText("completed");
   const restored = await (await page.request.get(`/api/entries?url=${encodeURIComponent(`https://example.com/import-${unique}`)}`)).json() as { items: { id: string; starred: boolean; tags: string[] }[] };
   expect(restored.items).toMatchObject([{ starred: true, tags: ["portable"] }]);

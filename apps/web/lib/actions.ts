@@ -22,7 +22,7 @@ import { connectTags, createEntryWithResult, EntryNotFoundError, mergeIntoExisti
 import { afterArchiveChoices, entryHref, findListNeighbours, libraryHref, parseAfterArchive, readListParam } from "@/lib/entry-list";
 import { InvalidEntryUrlError } from "@wallaby/shared";
 import { validateIgnoreOriginRule } from "@/lib/ignore-origin";
-import { enqueueImportFile, processImportJob } from "@/lib/import-queue";
+import { enqueueImportFile, expediteImportJob } from "@/lib/import-queue";
 import { importSources } from "@/lib/importers";
 import { parseLetterSpacing, parseLibraryLayout, parseReaderTint, readerFonts, sanitizeReaderCss } from "@/lib/preferences";
 import { normalizeLanguage } from "@/lib/translation-language";
@@ -673,12 +673,12 @@ export async function runImport(formData: FormData) {
   revalidatePath("/entries/import");
 }
 
+/** "Run now": the worker takes this import next, rather than the web request running all of it. */
 export async function processQueuedImport(jobId: string) {
   const user = await requireUser();
   const job = await db.importJob.findFirst({ where: { id: jobId, userId: user.id }, select: { id: true } });
   if (!job) throw new Error("Import job not found");
-  await processImportJob(job.id);
-  revalidatePath("/entries");
+  await expediteImportJob(user.id, job.id);
   revalidatePath("/entries/import");
 }
 
