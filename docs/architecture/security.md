@@ -26,8 +26,9 @@ deploy it safely (TLS, secrets, backups) is in
 
 ## Tokens and stored secrets
 
-- API tokens, reset links, and recovery codes are stored only as SHA-256
-  hashes. A token is shown once, when it is created.
+- API tokens, private feed tokens, reset links, and recovery codes are stored
+  only as SHA-256 hashes, and looked up by hash. A token (and a feed's
+  address) is shown once, when it is created.
 - The phone apps can sign in with a password for a token
   (`POST /api/tokens`). It goes through the same password check, sign-in rate
   limits, and two-step challenge as the web sign-in; a two-step challenge is

@@ -33,6 +33,7 @@ import { parseTheme, THEME_COOKIE, type Theme, themes } from "@/lib/theme";
 import { type ActionResult, parseUndoToken, pluralizeEntries, undoFor } from "@/lib/toast";
 import { recordReview, ReviewNotFoundError, type ReviewResult } from "@/lib/review";
 import { issueApiToken } from "@/lib/api-tokens";
+import { issueFeedToken } from "@/lib/feed";
 import { signInRevocations, verifyPasswordCredentials } from "@/lib/password-auth";
 import { isPasswordResetAvailable, requestPasswordReset, resetPassword } from "@/lib/password-reset";
 import { administratorIssues } from "@/lib/administrator";
@@ -601,19 +602,19 @@ async function writeThemeCookie(theme: Theme) {
   });
 }
 
-export async function rotateFeedToken() {
+export type FeedTokenState = { token?: string };
+
+/** Creates or replaces the private feed token. It is returned this once; only its hash is kept. */
+export async function rotateFeedToken(): Promise<FeedTokenState> {
   const user = await requireUser();
-  await db.userPreference.upsert({
-    where: { userId: user.id },
-    create: { userId: user.id, feedToken: randomBytes(24).toString("base64url") },
-    update: { feedToken: randomBytes(24).toString("base64url") },
-  });
+  const token = await issueFeedToken(user.id);
   revalidatePath("/entries/settings");
+  return { token };
 }
 
 export async function revokeFeedToken() {
   const user = await requireUser();
-  await db.userPreference.updateMany({ where: { userId: user.id }, data: { feedToken: null } });
+  await db.userPreference.updateMany({ where: { userId: user.id }, data: { feedTokenHash: null } });
   revalidatePath("/entries/settings");
 }
 

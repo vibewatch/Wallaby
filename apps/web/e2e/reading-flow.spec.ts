@@ -205,7 +205,7 @@ test("pagination handles invalid and oversized page numbers across library, API,
   const user = await prisma.user.create({ data: {
     username,
     passwordHash: await hash(password, 12),
-    preference: { create: { itemsPerPage: 1, feedLimit: 1, feedToken } },
+    preference: { create: { itemsPerPage: 1, feedLimit: 1, feedTokenHash: createHash("sha256").update(feedToken).digest("hex") } },
   } });
   try {
     await signIn(page, username, password);
@@ -1614,20 +1614,17 @@ test("ranked search applies library filters before its candidate limit", async (
 test("private feeds support tag pagination, limits, and RSS", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chrome", "Feed configuration needs one browser profile");
   await signIn(page);
-  const prisma = new PrismaClient();
-  let token = (await prisma.userPreference.findFirst({ where: { user: { username: "test-reader" } }, select: { feedToken: true } }))?.feedToken ?? null;
-  await prisma.$disconnect();
+  let token: string | null = null;
   const unique = Date.now();
   const tag = `feed-${unique}`;
   const entries: { id: string; title: string }[] = [];
   try { await preservingPreferences(async () => {
     await page.goto("/entries/settings");
     const feedSection = page.locator(".settings-section", { has: page.getByRole("heading", { name: "Private feed" }) });
-    if (!token) {
-      await feedSection.getByRole("button", { name: "Create token" }).click();
-      const path = await page.locator(".feed-code").textContent();
-      token = path?.split("/")[3] ?? null;
-    }
+    // Only the token's hash is stored: its address is shown once, after creating or rotating it.
+    await feedSection.getByRole("button", { name: /^(Create|Rotate) token$/ }).click();
+    const path = await feedSection.locator(".feed-code").textContent();
+    token = path?.split("/")[3] ?? null;
     expect(token).toBeTruthy();
     await feedSection.getByLabel("Entries per feed page").fill("1");
     await feedSection.getByRole("button", { name: "Save feed limit" }).click();

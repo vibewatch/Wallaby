@@ -6,12 +6,13 @@ import Link from "next/link";
 import { AccountSettings } from "@/components/account-settings";
 import { ActionForm } from "@/components/action-form";
 import { CreateTokenForm } from "@/components/create-token-form";
+import { FeedTokenControls } from "@/components/feed-token-controls";
 import { FeedSubscriptions } from "@/components/feed-subscriptions";
 import { NewsletterInboxSettings } from "@/components/newsletter-inbox-settings";
 import { ListeningSettings } from "@/components/listening/listening-settings";
 import { TwoFactorSettings } from "@/components/two-factor-settings";
 import { defaultAnnotationTemplate, templatePlaceholders } from "@/lib/annotation-markdown";
-import { deleteIgnoreOriginRule, deleteSiteCredential, deleteTag, deleteTaggingRule, importTaggingRules, renameTag, resetTaggingRules, revokeApiToken, revokeFeedToken, rotateFeedToken, runTaggingRules, saveAnnotationTemplate, saveUsageMetrics, saveIgnoreOriginRule, saveSiteCredential, saveTaggingRule, updateFeedLimit, updateIgnoreOriginRule, updatePreferences, updateTaggingRule } from "@/lib/actions";
+import { deleteIgnoreOriginRule, deleteSiteCredential, deleteTag, deleteTaggingRule, importTaggingRules, renameTag, resetTaggingRules, revokeApiToken, runTaggingRules, saveAnnotationTemplate, saveUsageMetrics, saveIgnoreOriginRule, saveSiteCredential, saveTaggingRule, updateFeedLimit, updateIgnoreOriginRule, updatePreferences, updateTaggingRule } from "@/lib/actions";
 import { requireUser } from "@/lib/auth-user";
 import { planState } from "@/lib/billing/entitlements";
 import { db } from "@/lib/db";
@@ -186,10 +187,8 @@ export default async function SettingsPage() {
       <section className="settings-section">
         <div className="settings-label"><Rss size={18} /><div><h2>Private feed</h2><p>A revocable token for feed-reader access.</p></div></div>
         <div className="settings-content">
-          {preference.feedToken ? <code className="feed-code">/feed/{profile.username}/{preference.feedToken}/unread</code> : <p className="muted">No feed token has been created.</p>}
-          {preference.feedToken ? <div className="feed-links"><a href={`/feed/${profile.username}/${preference.feedToken}/unread`}>Unread Atom</a><a href={`/feed/${profile.username}/${preference.feedToken}/starred`}>Starred Atom</a><a href={`/feed/${profile.username}/${preference.feedToken}/archive`}>Archive Atom</a><a href={`/feed/${profile.username}/${preference.feedToken}/all?format=rss`}>All RSS</a></div> : null}
           <form action={updateFeedLimit} className="feed-limit"><label><span>Entries per feed page</span><input type="number" name="feedLimit" min="1" max="1000" defaultValue={preference.feedLimit} /></label><button className="secondary-button">Save feed limit</button></form>
-          <div className="inline-actions"><form action={rotateFeedToken}><button className="secondary-button">{preference.feedToken ? "Rotate token" : "Create token"}</button></form>{preference.feedToken ? <form action={revokeFeedToken}><button className="text-danger">Revoke</button></form> : null}</div>
+          <FeedTokenControls username={profile.username} active={Boolean(preference.feedTokenHash)} />
         </div>
       </section>
       <section className="settings-section">
