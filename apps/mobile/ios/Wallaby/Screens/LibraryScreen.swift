@@ -26,7 +26,8 @@ struct LibraryScreen: View {
     @State private var taggingMany: [Entry]?
     @State private var deletingMany: [Entry]?
 
-    var body: some View {
+    /// The library list with its view picker and filter chips.
+    private var list: some View {
         List(selection: $selection) {
             if let state, state.offline {
                 Label("Offline: showing articles kept on this phone.", systemImage: "icloud.slash")
@@ -146,7 +147,44 @@ struct LibraryScreen: View {
             }
             .background(.bar)
         }
-        .toolbar {
+    }
+
+    var body: some View {
+        presentingSheets(list.toolbar { toolbarContent })
+        .overlay(alignment: .bottom) {
+            if let notice {
+                HStack(spacing: 14) {
+                    Text(notice).accessibilityAddTraits(.isStaticText)
+                    if let undo, undo.notice == notice {
+                        Button("Undo") { self.notice = nil; self.undo = nil; undo.run() }
+                            .fontWeight(.semibold)
+                    }
+                }
+                .padding(12)
+                .background(Capsule().fill(.regularMaterial))
+                .padding(.bottom, 12)
+                .task(id: notice) {
+                    try? await Task.sleep(for: .seconds(undo?.notice == notice ? 6 : 3))
+                    if !Task.isCancelled { self.notice = nil; self.undo = nil }
+                }
+            }
+        }
+        .task {
+            guard model == nil else { return }
+            let settings = app.settings
+            let created = graph.libraryModel(savedOrder: { settings.order(of: $0) }, saveOrder: { settings.setOrder($1, of: $0) })
+            model = created
+            app.libraryModel = created
+            watching = graph.watchLibrary(model: created) { state = $0 }
+            let latest = try? await graph.library.latestBriefing()
+            graph.widgetFeed.refresh()
+            briefing = latest.flatMap { $0.status == "ready" && $0.artifactId != nil ? $0 : nil }
+        }
+        .task(id: state?.offline) { review = (try? await graph.library.review().items) ?? review }
+    }
+
+    @ToolbarContentBuilder
+    private var toolbarContent: some ToolbarContent {
             if selecting {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Done") { stopSelecting() }
@@ -196,7 +234,11 @@ struct LibraryScreen: View {
                 } label: { Label("More", systemImage: "ellipsis.circle") }
             }
             }
-        }
+    }
+
+    /// Saving a link, tags, asking, filtering, and the confirmations, on the library.
+    private func presentingSheets(_ content: some View) -> some View {
+        content
         .alert("Save a link", isPresented: $adding) {
             TextField("https://", text: $newLink).keyboardType(.URL).textInputAutocapitalization(.never)
             Button("Save") { save(newLink) }
@@ -231,37 +273,6 @@ struct LibraryScreen: View {
         } message: {
             Text("The token and the articles kept on this phone are removed from it.")
         }
-        .overlay(alignment: .bottom) {
-            if let notice {
-                HStack(spacing: 14) {
-                    Text(notice).accessibilityAddTraits(.isStaticText)
-                    if let undo, undo.notice == notice {
-                        Button("Undo") { self.notice = nil; self.undo = nil; undo.run() }
-                            .fontWeight(.semibold)
-                    }
-                }
-                .padding(12)
-                .background(Capsule().fill(.regularMaterial))
-                .padding(.bottom, 12)
-                .task(id: notice) {
-                    try? await Task.sleep(for: .seconds(undo?.notice == notice ? 6 : 3))
-                    if !Task.isCancelled { self.notice = nil; self.undo = nil }
-                }
-            }
-        }
-        .task {
-            guard model == nil else { return }
-            let settings = app.settings
-            let created = graph.libraryModel(savedOrder: { settings.order(of: $0) }, saveOrder: { settings.setOrder($1, of: $0) })
-            model = created
-            app.libraryModel = created
-            watching = graph.watchLibrary(model: created) { state = $0 }
-            let latest = try? await graph.library.latestBriefing()
-            graph.widgetFeed.refresh()
-            briefing = latest.flatMap { $0.status == "ready" && $0.artifactId != nil ? $0 : nil }
-        }
-        .task(id: state?.offline) { review = (try? await graph.library.review().items) ?? review }
-        .onDisappear { }
     }
 
     private func answer(_ item: ReviewItem, _ result: ReviewResult) {

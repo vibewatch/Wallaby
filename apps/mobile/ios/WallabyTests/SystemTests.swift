@@ -176,7 +176,7 @@ final class SystemTests: XCTestCase {
         _ = try await ToggleListeningIntent().perform()
         try await waitUntil("what is up next starts") {
             let state = graph.listen.state
-            return state.track?.key == expected && [.preparing, .playing].contains(state.narration.status)
+            return state.track?.key == expected && [NarrationStatus.preparing, NarrationStatus.playing].contains(state.narration.status)
         }
         _ = try await ToggleListeningIntent().perform()
         try await waitUntil("it pauses") { graph.listen.state.narration.status == .paused }
