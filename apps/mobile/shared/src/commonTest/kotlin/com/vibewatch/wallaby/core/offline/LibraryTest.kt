@@ -112,6 +112,8 @@ class LibraryTest {
                 // Saving https://example.com/<id> makes article <id>, or finds it.
                 method == "POST" && path == "entries" && payload.getValue("url").jsonPrimitive.content.endsWith("/gone") ->
                     HttpResponse(422, """{"error":{"code":"page_unavailable","message":"The page does not exist (HTTP 404). Nothing was saved."}}""")
+                method == "POST" && path == "entries" && payload.getValue("url").jsonPrimitive.content.endsWith("/broken") ->
+                    HttpResponse(500, """{"error":{"code":"internal_error","message":"Something went wrong."}}""")
                 method == "POST" && path == "entries" && payload.getValue("url").jsonPrimitive.content.endsWith("/busy") ->
                     HttpResponse(429, """{"error":{"code":"rate_limited","message":"Too many requests"}}""")
                 method == "POST" && path == "entries" -> {
@@ -545,6 +547,35 @@ class LibraryTest {
         assertEquals(listOf("https://example.com/busy"), library.waitingLinks())
         library.dismissRefusedLinks()
         assertTrue(library.refusedLinks().isEmpty())
+    }
+
+    @Test fun showsAChangeTheInstanceKeepsFailingOnAndLetsTheReaderDropIt() = runTest {
+        val server = Server()
+        val library = Library(server.api, store())
+        server.online = false
+        assertNull(library.save("https://example.com/broken"))
+        library.delete("e1")
+        assertEquals("Waiting: 1 saved link, 1 deletion", library.syncReport().first())
+        server.online = true
+
+        // Unreachable doesn't count; a failing server does, three times in a row.
+        assertFalse(library.sync())
+        assertNull(library.stuckChange())
+        assertFalse(library.sync())
+        assertFalse(library.sync())
+        val stuck = assertNotNull(library.stuckChange())
+        assertEquals("saved link", stuck.kind)
+        assertEquals("Something went wrong.", stuck.reason)
+        assertNotNull(stuck.requestId)
+        assertTrue(library.syncReport().any { it.startsWith("Last failure: saved link, HTTP 500, 3 in a row") }, library.syncReport().toString())
+        assertTrue("e1" in server.articles)
+
+        // Dropping it lets the changes behind it through.
+        library.discardStuckChange()
+        assertNull(library.stuckChange())
+        assertTrue(library.sync())
+        assertFalse("e1" in server.articles)
+        assertEquals(listOf("Nothing waiting to be sent"), library.syncReport())
     }
 
     @Test fun continueReadingListsStartedArticlesAndIsKeptForOffline() = runTest {

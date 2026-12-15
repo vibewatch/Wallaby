@@ -19,6 +19,7 @@ import com.vibewatch.wallaby.core.api.SaveResult
 import com.vibewatch.wallaby.core.api.WallabyApi
 import com.vibewatch.wallaby.core.api.WallabyException
 import com.vibewatch.wallaby.core.api.sharedLink
+import com.vibewatch.wallaby.core.diagnostics.Diagnostics
 import com.vibewatch.wallaby.core.library.Tags
 import com.vibewatch.wallaby.core.listen.overviewPlans
 import com.vibewatch.wallaby.core.listen.ListenState
@@ -42,6 +43,9 @@ import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
 /** What a prefetch run did, for logs and the Settings screen. */
+/** A change waiting to be sent that the instance keeps failing on: what it is, the instance's answer, and the request to look up. */
+data class StuckChange(val kind: String, val reason: String, val requestId: String?)
+
 data class PrefetchReport(val articles: Int, val plans: Int, val failed: Int)
 
 /**
@@ -606,10 +610,11 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
                         is Change.Save -> refused(change, outcome.reason)
                         else -> Unit
                     }
-                    Later -> { later = true; continue }
+                    is Later -> { failed(change, outcome.error); later = true; continue }
                 }
                 pending.remove(change)
                 unsaved = true
+                sentOrDropped(change, outcome)
             }
             // Sending a highlight twice would make two, so the queue is saved straight after one;
             // the other changes come to the same thing when sent again.
@@ -620,20 +625,84 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
             if (later) return@withLock false
         }
         if (unsaved) store.putChanges(pending)
+        store.putSyncNotes(store.syncNotes().copy(pendingSince = null, failure = null))
         true
     }
 
     private sealed interface Outcome
     private class Sent(val id: String?) : Outcome
     private class Refused(val reason: String) : Outcome
-    private data object Later : Outcome
+    private class Later(val error: WallabyException) : Outcome
+
+    /** Counts how often the same change has failed in a row, so one the instance keeps failing on can be shown. */
+    private fun failed(change: Change, error: WallabyException) {
+        val notes = store.syncNotes()
+        val key = change.key()
+        val attempts = notes.failure?.takeIf { it.change == key && (it.status == 0) == error.unreachable }?.attempts?.plus(1) ?: 1
+        val failure = SyncFailure(key, change.kind(), error.status, error.message.orEmpty(), error.requestId, attempts, store.time())
+        store.putSyncNotes(notes.copy(failure = failure))
+        if (!error.unreachable) Diagnostics.warn("sync.failed", error, "${failure.kind} attempt=$attempts")
+    }
+
+    private fun sentOrDropped(change: Change, outcome: Outcome) {
+        if (outcome is Refused) Diagnostics.warn("sync.refused", detail = change.kind())
+        val notes = store.syncNotes()
+        if (notes.failure?.change == change.key()) store.putSyncNotes(notes.copy(failure = null))
+    }
+
+    /**
+     * A change the instance has failed on [STUCK_AFTER] times in a row (not just an unreachable
+     * instance or a busy one): it holds back every change after it, so the reader is told and can
+     * drop it. Null otherwise.
+     */
+    fun stuckChange(): StuckChange? {
+        val failure = store.syncNotes().failure ?: return null
+        if (failure.status < 500 || failure.attempts < STUCK_AFTER) return null
+        if (store.changes().none { it.key() == failure.change }) return null
+        return StuckChange(failure.kind, failure.reason, failure.requestId)
+    }
+
+    /** Drops the change [stuckChange] names; the ones after it are sent at the next sync. */
+    fun discardStuckChange() {
+        val failure = store.syncNotes().failure ?: return
+        val pending = store.changes()
+        val stuck = pending.firstOrNull { it.key() == failure.change } ?: return
+        store.putChanges(pending - stuck)
+        store.putSyncNotes(store.syncNotes().copy(failure = null))
+        Diagnostics.info("sync.discarded", failure.kind)
+    }
+
+    /** What a bug report needs about syncing: the changes waiting, by kind, since when, and the last failure. No content. */
+    fun syncReport(): List<String> {
+        val pending = store.changes()
+        val notes = store.syncNotes()
+        val now = store.time()
+        fun ago(at: Long) = "${(now - at) / 60_000} min ago"
+        return buildList {
+            add(if (pending.isEmpty()) "Nothing waiting to be sent" else "Waiting: " + pending.groupingBy { it.kind() }.eachCount().entries.joinToString { "${it.value} ${it.key}" })
+            notes.pendingSince?.takeIf { pending.isNotEmpty() }?.let { add("Oldest waiting change made ${ago(it)}") }
+            notes.failure?.let { add("Last failure: ${it.kind}, ${if (it.status == 0) "unreachable" else "HTTP ${it.status}"}, ${it.attempts} in a row, ${ago(it.at)}" + (it.requestId?.let { id -> ", request $id" } ?: "")) }
+            if (notes.refusedLinks.isNotEmpty()) add("Links the instance would not save: ${notes.refusedLinks.size}")
+            val unsynced = notes.unsynced.values.sumOf { it.size }
+            if (unsynced > 0) add("Highlights that could not be placed: $unsynced")
+        }
+    }
+
+    /** The instance's version, or why it isn't known. */
+    suspend fun serverVersion(): String = try {
+        api.serverVersion()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        "unknown (${Diagnostics.describe(error)})"
+    }
 
     private suspend fun send(change: Change): Outcome = try {
         Sent(apply(change))
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (error: WallabyException) {
-        if (error.unreachable || error.status >= 500 || error.status in RETRY_LATER) Later else Refused(error.message ?: "The instance refused it (HTTP ${error.status}).")
+        if (error.unreachable || error.status >= 500 || error.status in RETRY_LATER) Later(error) else Refused(error.message ?: "The instance refused it (HTTP ${error.status}).")
     }
 
     /**
@@ -723,7 +792,7 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
                 }
                 val model = if (voiceAllowed) store.plan(download.id, voice)?.page?.download else null
                 if (model != null && prepareVoice != null && voicesReady.add(model.model.sha256 + model.voice.sha256)) {
-                    try { prepareVoice(model) } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { failed++ }
+                    try { prepareVoice(model) } catch (cancelled: CancellationException) { throw cancelled } catch (error: Exception) { Diagnostics.warn("prefetch.voice_failed", error); failed++ }
                 }
             }
         }
@@ -731,6 +800,7 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
             runCatching { overviewPlans(artifact.id) }
         }
         store.evict(keep = queue.mapNotNull { it.entry?.id }.toSet())
+        Diagnostics.info("prefetch.done", "articles=$articles plans=$plans failed=$failed")
         return PrefetchReport(articles, plans, failed)
     }
 
@@ -847,6 +917,22 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
         store.putSyncNotes(notes.copy(refusedLinks = (notes.refusedLinks.filterNot { it.url == change.url } + RefusedLink(change.url, reason)).takeLast(20)))
     }
 
+    /** Tells a change apart from others while it waits, without keeping what it says. */
+    private fun Change.key(): String = "${kind()}:${toString().hashCode().toUInt().toString(16)}"
+
+    private fun Change.kind(): String = when (this) {
+        is Change.Update -> "article change"
+        is Change.Progress -> "reading position"
+        is Change.Enqueue -> "add to listening queue"
+        is Change.Dequeue -> "remove from listening queue"
+        is Change.Delete -> "deletion"
+        is Change.AddAnnotation -> "new highlight"
+        is Change.EditAnnotation -> "highlight note"
+        is Change.DeleteAnnotation -> "highlight deletion"
+        is Change.Save -> "saved link"
+        is Change.Review -> "review answer"
+    }
+
     private fun Change.entryOf(): String? = when (this) {
         is Change.AddAnnotation -> entryId
         is Change.EditAnnotation -> entryId
@@ -885,6 +971,8 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
         val RETRY_LATER = setOf(401, 403, 408, 425, 429)
         /** Changes made offline sent at the same time, when they are about different articles. */
         const val SYNC_PARALLEL = 4
+        /** Failures in a row, with the instance answering, before a change counts as stuck. */
+        const val STUCK_AFTER = 3
         /** Articles the instance looks up in one request (`?ids=`). */
         const val IDS_PER_REQUEST = 100
         /** How often the kept articles are compared with the instance, at most. */

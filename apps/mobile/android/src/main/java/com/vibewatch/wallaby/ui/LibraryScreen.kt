@@ -17,9 +17,11 @@ import androidx.compose.material3.InputChipDefaults
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material.icons.rounded.Sell
+import androidx.compose.material.icons.rounded.SyncProblem
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material.icons.rounded.ErrorOutline
 import com.vibewatch.wallaby.core.api.ReadingLength
@@ -151,6 +153,7 @@ import com.vibewatch.wallaby.core.api.Entry
 import com.vibewatch.wallaby.core.api.LibraryView
 import com.vibewatch.wallaby.core.api.WallabyApi
 import com.vibewatch.wallaby.core.offline.RefusedLink
+import com.vibewatch.wallaby.core.offline.StuckChange
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.vibewatch.wallaby.core.library.LibraryModel
@@ -416,6 +419,9 @@ fun LibraryScreen(
                     }
                     if (state.waiting.isNotEmpty()) {
                         item(key = "waiting") { WaitingLinks(state.waiting) }
+                    }
+                    state.stuck?.let { stuck ->
+                        item(key = "stuck") { StuckChangeCard(stuck, onRetry = model::refresh, onDrop = model::discardStuck) }
                     }
                     if (state.refused.isNotEmpty()) {
                         item(key = "refused") { RefusedLinks(state.refused, onDismiss = model::dismissRefused) }
@@ -873,6 +879,27 @@ private fun RefusedLinks(links: List<RefusedLink>, onDismiss: () -> Unit) {
             links.forEach { link ->
                 Text(link.url, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(link.reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
+            }
+        }
+    }
+}
+
+@Composable
+private fun StuckChangeCard(stuck: StuckChange, onRetry: () -> Unit, onDrop: () -> Unit) {
+    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth().testTag("stuck-change")) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Icon(Icons.Rounded.SyncProblem, null)
+                Text("A change can’t be sent", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f).semantics { heading() })
+            }
+            Text(
+                "Your instance keeps failing on a ${stuck.kind}: ${stuck.reason.trimEnd('.')}. Changes made after it wait until it’s sent or dropped.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = onRetry) { Text("Try again") }
+                TextButton(onClick = onDrop) { Text("Drop this change") }
             }
         }
     }

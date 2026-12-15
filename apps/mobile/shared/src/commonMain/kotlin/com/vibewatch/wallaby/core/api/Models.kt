@@ -139,3 +139,6 @@ fun readingTimeLabel(minutes: Int): String? = when {
     minutes % 60 == 0 -> "${minutes / 60} h read"
     else -> "${minutes / 60} h ${minutes % 60} min read"
 }
+
+@Serializable
+internal data class ServiceStatus(val version: String = "unknown")

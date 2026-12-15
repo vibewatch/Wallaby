@@ -66,6 +66,9 @@ import com.vibewatch.wallaby.data.OfflineSettings
 import com.vibewatch.wallaby.work.BackgroundWork
 import com.vibewatch.wallaby.data.ReaderSettings
 import kotlinx.coroutines.launch
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import com.vibewatch.wallaby.diagnostics.AppDiagnostics
 import java.util.TimeZone
 
 /**
@@ -250,6 +253,16 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onFeeds: () -> Unit, bot
                     save(PreferenceChanges(usageMetrics = it))
                 }
             }
+            item { Section("About") }
+            item {
+                val clipboard = LocalClipboardManager.current
+                ActionRow("Copy diagnostics", "Versions, changes waiting to be sent, the last crash and recent log lines, to paste into a bug report. No article text, no token.") {
+                    scope.launch {
+                        clipboard.setText(AnnotatedString(AppDiagnostics.report(context, graph.library)))
+                        snackbar.showSnackbar("Diagnostics copied")
+                    }
+                }
+            }
         }
     }
 
@@ -302,6 +315,19 @@ private fun ToggleRow(title: String, detail: String, checked: Boolean, enabled: 
             Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Switch(checked = checked, onCheckedChange = null, enabled = enabled)
+    }
+}
+
+@Composable
+private fun ActionRow(title: String, detail: String, onClick: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().heightIn(min = 64.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 24.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(title, style = MaterialTheme.typography.bodyLarge)
+        Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

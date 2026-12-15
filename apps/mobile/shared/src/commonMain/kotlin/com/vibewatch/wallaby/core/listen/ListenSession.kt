@@ -1,5 +1,6 @@
 package com.vibewatch.wallaby.core.listen
 
+import com.vibewatch.wallaby.core.diagnostics.Diagnostics
 import com.vibewatch.wallaby.core.api.QueueItem
 import com.vibewatch.wallaby.core.api.UsageEvent
 import com.vibewatch.wallaby.core.speech.NarrationState
@@ -165,7 +166,7 @@ class ListenSession(
     /** Reloads the shared queue, after it changed here or on another device. */
     @Throws(Exception::class)
     suspend fun refreshQueue() {
-        val items = try { backend.queue() } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { return }
+        val items = try { backend.queue() } catch (cancelled: CancellationException) { throw cancelled } catch (error: Exception) { Diagnostics.warn("listen.queue_failed", error); return }
         flow.update { it.copy(queue = items) }
     }
 
@@ -199,6 +200,7 @@ class ListenSession(
         val next = state.upNext
         if (!queued || next == null || failedInARow >= MAX_SKIPPED) return false
         failedInARow += 1
+        Diagnostics.warn("listen.skipped", detail = "in_a_row=$failedInARow")
         flow.update { it.copy(skipped = it.skipped + track.key) }
         start(next, null, notice = "Skipped “${track.title}”: ${reason?.trimEnd('.') ?: "it couldn’t be played"}.")
         return true
@@ -274,6 +276,7 @@ class ListenSession(
         }
 
         if (narration.status == NarrationStatus.Playing) failedInARow = 0
+        if (narration.status == NarrationStatus.Failed && before.status != NarrationStatus.Failed) Diagnostics.warn("listen.narration_failed", detail = narration.errorCode ?: "unknown")
         when {
             narration.status == NarrationStatus.Finished && before.status != NarrationStatus.Finished -> finished(track)
             narration.status == NarrationStatus.Failed && before.status != NarrationStatus.Failed && narration.errorCode == "unsupported_language" && state.upNext != null -> {
@@ -294,7 +297,7 @@ class ListenSession(
         flushUsage()
         val next = state.upNext
         scope.launch {
-            try { backend.finished(track) } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { }
+            try { backend.finished(track) } catch (cancelled: CancellationException) { throw cancelled } catch (error: Exception) { Diagnostics.warn("listen.finish_failed", error) }
             flow.update { current -> current.copy(queue = current.queue.filterNot { it.id == track.queueItemId || Track.of(it)?.key == track.key }) }
             refreshQueue()
         }
@@ -314,7 +317,7 @@ class ListenSession(
         lastReport = at
         reportedParagraph = paragraph
         scope.launch {
-            try { backend.reached(track, paragraph, count) } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { }
+            try { backend.reached(track, paragraph, count) } catch (cancelled: CancellationException) { throw cancelled } catch (error: Exception) { Diagnostics.warn("listen.position_failed", error) }
         }
     }
 

@@ -1,5 +1,6 @@
 package com.vibewatch.wallaby.core.api
 
+import com.vibewatch.wallaby.core.diagnostics.Diagnostics
 import com.vibewatch.wallaby.core.speech.SpeechPlanPage
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpRequestRetry
@@ -63,7 +64,14 @@ fun interface HttpTransport {
 }
 
 /** A failure with a message written for the reader. [status] is 0 when the instance could not be reached. */
-class WallabyException(message: String, val status: Int = 0, val code: String? = null, cause: Throwable? = null) : Exception(message, cause) {
+class WallabyException(
+    message: String,
+    val status: Int = 0,
+    val code: String? = null,
+    cause: Throwable? = null,
+    /** The id the request carried in `X-Request-Id`, to find it in the server's log. */
+    val requestId: String? = null,
+) : Exception(message, cause) {
     /** The phone is offline or the instance is down: worth retrying later, unlike a refusal. */
     val unreachable: Boolean get() = status == 0
 }
@@ -344,6 +352,10 @@ class WallabyApi(private val connection: Connection, private val transport: Http
         send("DELETE", "feeds/${encode(id)}", null)
     }
 
+    /** The version the instance runs, for a bug report. */
+    @Throws(Exception::class)
+    suspend fun serverVersion(): String = get<ServiceStatus>("health/live").version
+
     /** The reader's tags, by label. */
     @Throws(Exception::class)
     suspend fun tags(): List<LibraryTag> = get("tags")
@@ -373,7 +385,8 @@ class WallabyApi(private val connection: Connection, private val transport: Http
     @Throws(Exception::class)
     suspend fun download(url: String, onBytes: suspend (ByteArray, Int) -> Unit) {
         require(url.startsWith("/api/") && ".." !in url) { "Not a file on this instance: $url" }
-        val headers = mapOf("Authorization" to "Bearer ${connection.token}", "Accept" to "application/octet-stream")
+        val requestId = newRequestId()
+        val headers = mapOf("Authorization" to "Bearer ${connection.token}", "Accept" to "application/octet-stream", "X-Request-Id" to requestId)
         val response = try {
             transport.download("${connection.baseUrl}$url", headers, onBytes)
         } catch (cancelled: CancellationException) {
@@ -381,11 +394,11 @@ class WallabyApi(private val connection: Connection, private val transport: Http
         } catch (error: WallabyException) {
             throw error
         } catch (error: Exception) {
-            throw WallabyException("Could not download the voice from your Wallaby instance. Check your connection.", cause = error)
+            throw WallabyException("Could not download the voice from your Wallaby instance. Check your connection.", cause = error, requestId = requestId)
         }
         if (response.status in 200..299) return
         if (response.status == 401) onRejected?.invoke()
-        throw failure(response)
+        throw failure(response, requestId).also { Diagnostics.warn("api.failed", it, "GET download") }
     }
 
     /**
@@ -456,8 +469,10 @@ class WallabyApi(private val connection: Connection, private val transport: Http
         streaming: Boolean = false,
         onLine: suspend (String) -> Unit = {},
     ): HttpResponse {
+        val requestId = newRequestId()
         val headers = buildMap {
             put("Authorization", "Bearer ${connection.token}")
+            put("X-Request-Id", requestId)
             put("Accept", if (streaming) "application/x-ndjson" else "application/json")
             if (body != null) put("Content-Type", body.contentType)
             putAll(extraHeaders)
@@ -468,14 +483,18 @@ class WallabyApi(private val connection: Connection, private val transport: Http
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            throw WallabyException("Could not reach your Wallaby instance. Check the address and your connection.", cause = error)
+            val failed = WallabyException("Could not reach your Wallaby instance. Check the address and your connection.", cause = error, requestId = requestId)
+            Diagnostics.info("api.unreachable", "$method ${path.substringBefore('?')} ${Diagnostics.describe(failed)}")
+            throw failed
         }
         if (response.status in 200..299 || response.status in allow) return response
         if (response.status == 401) onRejected?.invoke()
-        throw failure(response)
+        val failed = failure(response, requestId)
+        Diagnostics.warn("api.failed", failed, "$method ${path.substringBefore('?')}")
+        throw failed
     }
 
-    private fun failure(response: HttpResponse): WallabyException {
+    private fun failure(response: HttpResponse, requestId: String): WallabyException {
         val error = runCatching { json.decodeFromString(ApiErrorBody.serializer(), response.body).error }.getOrNull()
         val code = error?.code
         val message = when (response.status) {
@@ -483,7 +502,7 @@ class WallabyApi(private val connection: Connection, private val transport: Http
             404 -> if (code == "not_found") error.message ?: "Not found" else "This address does not expose the Wallaby API."
             else -> error?.message?.takeIf { it.isNotBlank() } ?: "Your instance returned HTTP ${response.status}. Try again later."
         }
-        return WallabyException(message, response.status, code)
+        return WallabyException(message, response.status, code, requestId = requestId)
     }
 
     private fun targetQuery(target: AskTarget): String = when (target) {
@@ -496,6 +515,9 @@ class WallabyApi(private val connection: Connection, private val transport: Http
 
     private fun encode(value: String): String = value.encodeURLParameter()
 }
+
+/** A fresh id for `X-Request-Id`: 16 random hex digits, enough to tell requests apart in a log. */
+internal fun newRequestId(): String = Random.nextLong().toULong().toString(16).padStart(16, '0')
 
 /** Builds a `multipart/form-data` body with one file and the tags. */
 internal fun multipart(fileName: String, bytes: ByteArray, type: String, tags: List<String>, boundary: String = "wallaby-${Random.nextLong().toULong().toString(16)}"): HttpBody {

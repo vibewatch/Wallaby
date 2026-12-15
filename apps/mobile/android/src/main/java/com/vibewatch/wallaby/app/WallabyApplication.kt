@@ -5,6 +5,7 @@ import android.content.Context
 import com.vibewatch.wallaby.core.api.Connection
 import com.vibewatch.wallaby.data.ConnectionStore
 import com.vibewatch.wallaby.data.KeystoreSealer
+import com.vibewatch.wallaby.diagnostics.AppDiagnostics
 import com.vibewatch.wallaby.core.widget.ListenWidgets
 import com.vibewatch.wallaby.widget.ListenWidgetUpdates
 import com.vibewatch.wallaby.work.BackgroundWork
@@ -23,6 +24,7 @@ class WallabyApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        AppDiagnostics.install(this)
         connections.load()?.let { open(it) }
     }
 

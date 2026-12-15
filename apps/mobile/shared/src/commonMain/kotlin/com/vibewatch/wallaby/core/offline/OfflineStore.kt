@@ -99,7 +99,18 @@ internal data class SyncNotes(
     val unsynced: Map<String, List<String>> = emptyMap(),
     val serverIds: Map<String, String> = emptyMap(),
     val refusedLinks: List<RefusedLink> = emptyList(),
+    /** When the oldest change still waiting was made. */
+    val pendingSince: Long? = null,
+    /** The last time a change could not be sent, kept until one is. */
+    val failure: SyncFailure? = null,
 )
+
+/**
+ * A change the instance failed on ([status] 0: it could not be reached), [attempts] times in a row.
+ * [change] tells the same change apart from others without keeping its content.
+ */
+@Serializable
+internal data class SyncFailure(val change: String, val kind: String, val status: Int, val reason: String, val requestId: String?, val attempts: Int, val at: Long)
 
 /** A link saved offline that the instance would not save once it was sent, and the instance's reason. */
 @Serializable
@@ -293,6 +304,7 @@ class OfflineStore(
                 else -> false
             }
             if (!folded) pending += change
+            if (pending.size == 1 && !folded) putSyncNotes(syncNotes().copy(pendingSince = now()))
             putChanges(pending)
         }
     }
@@ -336,6 +348,8 @@ class OfflineStore(
     internal fun syncNotes(): SyncNotes = read(root / "sync-notes", SyncNotes.serializer()) ?: SyncNotes()
 
     internal fun putSyncNotes(notes: SyncNotes) = write(root / "sync-notes", SyncNotes.serializer(), notes, null)
+
+    internal fun time(): Long = now()
 
     // Space
 
