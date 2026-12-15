@@ -150,7 +150,9 @@ final class LiveServerTests: XCTestCase {
 
         // A tag typed in the reader's tag sheet is saved on the instance.
         app.buttons["More"].tap()
-        app.buttons["Add tags"].tap()
+        // "Tags" once the article has some (a retried run tagged it already).
+        let addTags = app.buttons["Add tags"]
+        (addTags.waitForExistence(timeout: 5) ? addTags : app.buttons["Tags"]).tap()
         let tagField = app.textFields["tag-field"]
         XCTAssertTrue(tagField.waitForExistence(timeout: 15))
         tagField.tap()

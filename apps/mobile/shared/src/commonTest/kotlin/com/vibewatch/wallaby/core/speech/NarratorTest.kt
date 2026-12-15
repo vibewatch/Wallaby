@@ -79,6 +79,23 @@ class NarratorTest {
         narrator.release()
     }
 
+    @Test fun pausesWhileTheNextParagraphIsBeingMade() = runTest {
+        val player = FakePlayer().apply { gate = CompletableDeferred() }
+        val plansReady = CompletableDeferred<Unit>()
+        val narrator = narrator(player) { voice, from -> plansReady.await(); page(voice, from) }
+        narrator.start(0)
+        advanceUntilIdle()
+        assertEquals(NarrationStatus.Preparing, narrator.state.status)
+        // The apps show Pause here; tapping it pauses, and the paragraph doesn't start once it's made.
+        narrator.toggle()
+        assertEquals(NarrationStatus.Paused, narrator.state.status)
+        plansReady.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(NarrationStatus.Paused, narrator.state.status)
+        assertTrue(player.paused)
+        narrator.release()
+    }
+
     @Test fun skipsParagraphsAndRemakesTheSpeechInAnotherVoice() = runTest {
         val requests = mutableListOf<Pair<String, Int>>()
         val player = FakePlayer().apply { gate = CompletableDeferred() }

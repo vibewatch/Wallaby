@@ -185,7 +185,8 @@ class Narrator(
             }
             NarrationStatus.Finished -> start(0)
             NarrationStatus.Idle, NarrationStatus.Failed -> start()
-            NarrationStatus.Preparing -> Unit
+            // The apps show Pause while the next paragraph is being made: it pauses there.
+            NarrationStatus.Preparing -> pause()
         }
     }
 
