@@ -1,5 +1,8 @@
 package com.vibewatch.wallaby.ui
 
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalResources
+import com.vibewatch.wallaby.R
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -49,6 +52,7 @@ import com.vibewatch.wallaby.core.api.Entry
 @OptIn(ExperimentalFoundationApi::class)
 fun ArticleCard(entry: Entry, baseUrl: String, onClick: () -> Unit, modifier: Modifier = Modifier, offline: Boolean = false, onLongClick: (() -> Unit)? = null, selected: Boolean? = null) {
     val image = previewAddress(baseUrl, entry.previewImage)
+    val savedOffline = stringResource(R.string.cards_saved_offline)
     Surface(
         shape = MaterialTheme.shapes.large,
         color = if (selected == true) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
@@ -58,12 +62,12 @@ fun ArticleCard(entry: Entry, baseUrl: String, onClick: () -> Unit, modifier: Mo
         modifier = modifier.fillMaxWidth().clip(MaterialTheme.shapes.large)
             .combinedClickable(
                 onClick = onClick,
-                onClickLabel = when (selected) { null -> null; true -> "Deselect"; false -> "Select" },
+                onClickLabel = when (selected) { null -> null; true -> stringResource(R.string.cards_deselect); false -> stringResource(R.string.cards_select) },
                 onLongClick = onLongClick,
-                onLongClickLabel = if (onLongClick != null && selected == null) "More actions" else null,
+                onLongClickLabel = if (onLongClick != null && selected == null) stringResource(R.string.cards_more_actions) else null,
             )
             .semantics {
-                if (offline) stateDescription = "Saved for offline"
+                if (offline) stateDescription = savedOffline
                 if (selected != null) selectedState = selected
             }
             .testTag("entry"),
@@ -115,8 +119,8 @@ private fun SourceLine(entry: Entry, offline: Boolean = false) {
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f, fill = false),
         )
-        if (offline) Icon(Icons.Rounded.OfflinePin, "Saved for offline", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
-        if (entry.starred) Icon(Icons.Rounded.Star, "Starred", tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(16.dp))
+        if (offline) Icon(Icons.Rounded.OfflinePin, stringResource(R.string.cards_saved_offline), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+        if (entry.starred) Icon(Icons.Rounded.Star, stringResource(R.string.state_starred), tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(16.dp))
     }
 }
 
@@ -124,7 +128,7 @@ private fun SourceLine(entry: Entry, offline: Boolean = false) {
 private fun Footer(entry: Entry) {
     val inProgress = entry.readingProgress in 0.03..0.97
     if (entry.tags.isEmpty() && !inProgress && !entry.extractionFailed) {
-        savedAgo(entry.createdAt)?.let {
+        savedAgo(LocalResources.current, entry.createdAt)?.let {
             Spacer(Modifier.height(10.dp))
             Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
         }
@@ -136,7 +140,7 @@ private fun Footer(entry: Entry) {
         if (entry.tags.size > 2) Text("+${entry.tags.size - 2}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (entry.extractionFailed) {
             Icon(Icons.Rounded.ErrorOutline, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(14.dp))
-            Text("Partial copy", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+            Text(stringResource(R.string.cards_partial_copy), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
         }
         Spacer(Modifier.weight(1f))
         if (inProgress) {
@@ -150,7 +154,7 @@ private fun Footer(entry: Entry) {
             )
             Text("${(entry.readingProgress * 100).toInt()}%", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
         } else {
-            savedAgo(entry.createdAt)?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline) }
+            savedAgo(LocalResources.current, entry.createdAt)?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline) }
         }
     }
 }

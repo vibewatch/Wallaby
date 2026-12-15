@@ -8,4 +8,565 @@
     <string name="shortcut_save_copied">Save copied link</string>
     <string name="shortcut_passage">Book passage</string>
     <string name="shortcut_passage_long">Add a passage from a book</string>
+    <!-- Shared across screens -->
+    <string name="action_cancel">Cancel</string>
+    <string name="action_save">Save</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_undo">Undo</string>
+    <string name="action_done">Done</string>
+    <string name="action_back">Back</string>
+    <string name="action_close">Close</string>
+    <string name="action_try_again">Try again</string>
+    <string name="action_dismiss">Dismiss</string>
+    <string name="action_more">More</string>
+    <string name="action_star">Star</string>
+    <string name="action_remove_star">Remove star</string>
+    <string name="action_archive">Archive</string>
+    <string name="action_mark_unread">Mark unread</string>
+    <string name="action_unfollow">Unfollow</string>
+    <string name="state_starred">Starred</string>
+    <plurals name="articles_count">
+        <item quantity="one">%d article</item>
+        <item quantity="other">%d articles</item>
+    </plurals>
+
+    <!-- Library, cards, tags, feeds -->
+    <!-- Library -->
+    <string name="library_changes_not_saved">The changes could not be saved.</string>
+    <string name="library_changes_not_undone">The changes could not be undone.</string>
+    <string name="library_change_not_saved">The change could not be saved.</string>
+    <plurals name="library_archived_many">
+        <item quantity="one">Archived %d article</item>
+        <item quantity="other">Archived %d articles</item>
+    </plurals>
+    <plurals name="library_marked_unread_many">
+        <item quantity="one">Marked %d article unread</item>
+        <item quantity="other">Marked %d articles unread</item>
+    </plurals>
+    <plurals name="library_starred_many">
+        <item quantity="one">Starred %d article</item>
+        <item quantity="other">Starred %d articles</item>
+    </plurals>
+    <plurals name="library_unstarred_many">
+        <item quantity="one">Removed the star from %d article</item>
+        <item quantity="other">Removed the star from %d articles</item>
+    </plurals>
+    <plurals name="library_queued_many">
+        <item quantity="one">Added %d article to the listen queue</item>
+        <item quantity="other">Added %d articles to the listen queue</item>
+    </plurals>
+    <string name="library_queue_not_changed">The queue could not be changed.</string>
+    <string name="library_archived_one">Archived “%1$s”</string>
+    <string name="library_marked_unread">Marked unread</string>
+    <plurals name="library_selected">
+        <item quantity="one">%d selected</item>
+        <item quantity="other">%d selected</item>
+    </plurals>
+    <string name="library_stop_selecting">Stop selecting</string>
+    <plurals name="library_select_all">
+        <item quantity="one">Select all %d listed</item>
+        <item quantity="other">Select all %d listed</item>
+    </plurals>
+    <string name="library_ask">Ask your library</string>
+    <string name="library_search">Search</string>
+    <string name="library_filter_by_tag">Filter by tag</string>
+    <string name="library_filtered_by_tag">Filtered by #%1$s</string>
+    <string name="library_listen_queue">Listen queue</string>
+    <string name="library_tag">Tag</string>
+    <string name="library_queue">Queue</string>
+    <string name="library_save_link">Save a link</string>
+    <string name="library_error_title">Couldn’t load your library</string>
+    <string name="library_nothing_found">Nothing found</string>
+    <string name="library_nothing_found_body">No saved article matches “%1$s”. Try fewer or different words.</string>
+    <string name="library_nothing_from_site">Nothing from %1$s here</string>
+    <string name="library_nothing_from_site_body">Try another view, or show every site.</string>
+    <string name="library_show_every_site">Show every site</string>
+    <string name="library_nothing_of_length">Nothing %1$s here</string>
+    <string name="library_nothing_of_length_body">Try another length, or show every one.</string>
+    <string name="library_show_every_length">Show every length</string>
+    <string name="library_nothing_tagged">Nothing tagged #%1$s here</string>
+    <string name="library_nothing_tagged_body">Try another view, or show all articles.</string>
+    <string name="library_show_all_articles">Show all articles</string>
+    <string name="library_todays_briefing">Today’s briefing</string>
+    <string name="library_answer_not_saved">Your answer couldn’t be saved.</string>
+    <plurals name="library_results_for">
+        <item quantity="one">%1$d result for “%2$s”</item>
+        <item quantity="other">%1$d results for “%2$s”</item>
+    </plurals>
+    <string name="library_plays_next">Plays next</string>
+    <string name="library_added_to_queue">Added to the listen queue</string>
+    <plurals name="library_tagged_many">
+        <item quantity="one">Tagged %1$d article %2$s</item>
+        <item quantity="other">Tagged %1$d articles %2$s</item>
+    </plurals>
+    <string name="library_tags_not_saved">The tags could not be saved.</string>
+    <plurals name="library_delete_many_title">
+        <item quantity="one">Delete %d article?</item>
+        <item quantity="other">Delete %d articles?</item>
+    </plurals>
+    <string name="library_delete_many_body">They are removed from your library with their highlights and notes. This can’t be undone.</string>
+    <plurals name="library_deleted_many">
+        <item quantity="one">Deleted %d article</item>
+        <item quantity="other">Deleted %d articles</item>
+    </plurals>
+    <string name="library_not_deleted">The articles could not be deleted.</string>
+    <string name="library_tags_removed">Tags removed</string>
+    <string name="library_tagged">Tagged %1$s</string>
+    <string name="library_saved_on_phone">Saved on this phone: it goes to your library when you’re back online.</string>
+    <string name="library_saved">Saved “%1$s”</string>
+    <string name="library_already_saved">Already in your library</string>
+    <string name="library_link_not_saved">The link could not be saved.</string>
+    <string name="library_disconnect_title">Disconnect this phone?</string>
+    <string name="library_disconnect_body">The API token is removed from this device. Your library stays on your instance; revoke the token in Settings to invalidate it there too.</string>
+    <string name="library_disconnect">Disconnect</string>
+    <string name="library_gathering">Gathering your reading…</string>
+    <string name="library_nothing_here_yet">Nothing here yet</string>
+    <string name="library_of_reading">%1$s · %2$s of reading</string>
+    <string name="library_empty_unread">All caught up</string>
+    <string name="library_empty_unread_body">Share a link to Wallaby from any app, or save one here, and it waits for you in Unread.</string>
+    <string name="library_empty_starred">Nothing starred yet</string>
+    <string name="library_empty_starred_body">Star the articles worth coming back to and they’ll gather here.</string>
+    <string name="library_empty_archive">Nothing archived</string>
+    <string name="library_empty_archive_body">Articles you finish move here. Swipe a card left to archive it.</string>
+    <string name="library_empty_all">Your library is empty</string>
+    <string name="library_empty_all_body">Everything you save, read or not, appears here.</string>
+    <string name="library_search_placeholder">Search titles, text, and tags</string>
+    <string name="library_clear">Clear</string>
+    <string name="library_close_search">Close search</string>
+    <string name="library_connected_to">Connected to %1$s</string>
+    <string name="library_add_passage">Add a book passage</string>
+    <string name="library_settings">Settings</string>
+    <string name="library_open_web">Open web library</string>
+    <string name="library_save_link_body">Wallaby fetches a clean, readable copy for you.</string>
+    <string name="library_article_address">Article address</string>
+    <string name="library_paste">Paste from clipboard</string>
+    <string name="library_tags_optional">Tags (optional)</string>
+    <string name="library_tags_placeholder">design, to revisit</string>
+    <string name="library_save_to_library">Save to library</string>
+    <string name="library_order">Order: %1$s</string>
+    <string name="library_continue_reading">Continue reading</string>
+    <plurals name="library_continue_entry">
+        <item quantity="one">Continue %1$s, %2$d percent read</item>
+        <item quantity="other">Continue %1$s, %2$d percent read</item>
+    </plurals>
+    <plurals name="library_waiting_links">
+        <item quantity="one">%d link saved on this phone, sent when you’re back online</item>
+        <item quantity="other">%d links saved on this phone, sent when you’re back online</item>
+    </plurals>
+    <plurals name="library_and_more">
+        <item quantity="one">and %d more</item>
+        <item quantity="other">and %d more</item>
+    </plurals>
+    <plurals name="library_refused_links">
+        <item quantity="one">%d link saved offline couldn’t be saved</item>
+        <item quantity="other">%d links saved offline couldn’t be saved</item>
+    </plurals>
+    <string name="library_offline">Offline. Showing the articles saved on this phone; changes are sent when you’re back online.</string>
+    <string name="library_recent_saves">Your recent saves</string>
+    <string name="library_minutes">%1$d min</string>
+    <string name="library_play_briefing">Play today’s briefing</string>
+    <string name="library_listen_now">Listen now</string>
+    <string name="library_add_to_queue">Add to listen queue</string>
+    <string name="library_play_next">Play next</string>
+    <string name="library_add_tags">Add tags</string>
+    <string name="library_tags">Tags</string>
+    <string name="library_more_from">More from %1$s</string>
+    <string name="library_select_several">Select several</string>
+
+    <!-- Article cards -->
+    <string name="cards_deselect">Deselect</string>
+    <string name="cards_select">Select</string>
+    <string name="cards_more_actions">More actions</string>
+    <string name="cards_saved_offline">Saved for offline</string>
+    <string name="cards_partial_copy">Partial copy</string>
+
+    <!-- Saved times -->
+    <string name="saved_just_now">Just now</string>
+    <string name="saved_minutes_ago">%1$d min ago</string>
+    <string name="saved_hours_ago">%1$d h ago</string>
+    <string name="saved_yesterday">Yesterday</string>
+    <string name="saved_days_ago">%1$d d ago</string>
+
+    <!-- Review -->
+    <string name="review_title">Today’s review</string>
+    <plurals name="review_highlights">
+        <item quantity="one">%d highlight from your reading</item>
+        <item quantity="other">%d highlights from your reading</item>
+    </plurals>
+    <string name="review_open">Open the highlight</string>
+    <string name="review_again_description">See again soon</string>
+    <string name="review_again">See again</string>
+    <string name="review_remembered">Remembered</string>
+
+    <!-- Copied links -->
+    <string name="copied_link_title">Save the link you copied?</string>
+    <string name="copied_link_not_now">Not now</string>
+
+    <!-- Tags -->
+    <string name="tags_remove">Remove %1$s</string>
+    <string name="tags_add_a_tag">Add a tag</string>
+    <string name="tags_add">Add</string>
+    <string name="tags_title">Tags</string>
+    <string name="tags_filter_title">Show articles tagged</string>
+    <string name="tags_none">No tags yet. Add them from an article’s menu.</string>
+    <string name="tags_find">Find a tag</string>
+    <string name="tags_all_articles">All articles</string>
+
+    <!-- Feeds -->
+    <string name="feeds_not_loaded">Your subscriptions could not load.</string>
+    <string name="feeds_title">Subscriptions</string>
+    <string name="feeds_error_title">Couldn’t load your subscriptions</string>
+    <string name="feeds_empty">No subscriptions yet</string>
+    <string name="feeds_empty_body">Share a page from a blog or news site to Wallaby and choose Follow this site. New posts then arrive in your library.</string>
+    <string name="feeds_last_check_failed">Last check failed: %1$s</string>
+    <string name="feeds_unfollow_feed">Unfollow %1$s</string>
+    <string name="feeds_unfollow_title">Unfollow %1$s?</string>
+    <string name="feeds_unfollow_body">New posts stop arriving. Articles already saved stay in your library.</string>
+    <string name="feeds_not_removed">The subscription could not be removed.</string>
+
+    <!-- Reader, listening, Studio, queue, passages -->
+    <!-- Reader -->
+    <string name="reader_error_article">The article could not load.</string>
+    <string name="reader_error_text_view">The text view could not load.</string>
+    <string name="reader_error_change">The change could not be saved.</string>
+    <string name="reader_error_translation">The translation could not be made.</string>
+    <string name="reader_error_highlight">The highlight could not be saved.</string>
+    <string name="reader_error_remove_highlight">The highlight could not be removed.</string>
+    <string name="reader_error_note">The note could not be saved.</string>
+    <string name="reader_error_delete">The article could not be deleted.</string>
+    <string name="reader_error_queue">The queue could not be changed.</string>
+    <string name="reader_error_title">This article didn’t open</string>
+    <string name="reader_back_to_library">Back to the library</string>
+    <string name="reader_archived_at_end">Archived: you read it to the end</string>
+    <string name="reader_archived">Archived. Nicely done.</string>
+    <string name="reader_marked_unread">Marked unread</string>
+    <string name="reader_star_removed">Star removed</string>
+    <string name="reader_translation_plan">Translations come with Wallaby Plus. See Plans on the web.</string>
+    <string name="reader_highlighted">Highlighted</string>
+    <string name="reader_highlighted_offline">Highlighted. It’s saved to Wallaby when you’re back online.</string>
+    <string name="reader_listen">Listen</string>
+    <string name="reader_continue_from_paragraph">Continue from paragraph %1$d</string>
+    <string name="reader_start_from_beginning">Start from the beginning</string>
+    <string name="reader_studio">Studio: summary and questions</string>
+    <string name="reader_show_page">Show the page</string>
+    <string name="reader_show_text">Show as text, to highlight</string>
+    <string name="reader_archive_and_next">Archive and next</string>
+    <string name="reader_next">Next</string>
+    <string name="reader_text_settings">Text settings</string>
+    <string name="reader_add_tags">Add tags</string>
+    <string name="reader_tags">Tags</string>
+    <string name="reader_highlights">Highlights</string>
+    <string name="reader_highlight">Highlight</string>
+    <string name="reader_translating">Translating…</string>
+    <string name="reader_hide_translation">Hide translation</string>
+    <plurals name="reader_translate">
+        <item quantity="one">Translate (from %d credit)</item>
+        <item quantity="other">Translate (from %d credits)</item>
+    </plurals>
+    <string name="reader_add_to_queue">Add to listen queue</string>
+    <string name="reader_added_to_queue">Added to the listen queue</string>
+    <string name="reader_share">Share</string>
+    <string name="reader_open_original">Open original</string>
+    <string name="reader_tags_removed">Tags removed</string>
+    <string name="reader_tagged">Tagged %1$s</string>
+    <string name="reader_note">Note</string>
+    <string name="reader_quote">“%1$s”</string>
+    <string name="reader_your_note">Your note</string>
+    <string name="reader_delete_title">Delete this article?</string>
+    <string name="reader_delete_body">Its saved copy and notes are removed. This cannot be undone.</string>
+    <plurals name="reader_unsynced_highlights">
+        <item quantity="one">A highlight made offline couldn’t be saved: the article’s text changed.</item>
+        <item quantity="other">%d highlights made offline couldn’t be saved: the article’s text changed.</item>
+    </plurals>
+    <string name="reader_copy">Copy</string>
+    <string name="reader_highlights_empty">Switch to the text view and select words to highlight them. Highlights show on the web too.</string>
+    <string name="reader_add_note">Add a note</string>
+    <string name="reader_edit_note">Edit the note</string>
+    <string name="reader_remove_highlight">Remove highlight</string>
+    <string name="reader_finished_archive">Finished · Archive</string>
+    <string name="reader_typography_title">Reading</string>
+    <string name="reader_text_size">Text size</string>
+    <plurals name="reader_text_size_value">
+        <item quantity="one">%1$d point</item>
+        <item quantity="other">%1$d points</item>
+    </plurals>
+    <string name="reader_typeface">Typeface</string>
+    <string name="reader_typeface_serif">Serif</string>
+    <string name="reader_typeface_sans">Sans</string>
+    <string name="reader_line_spacing">Line spacing</string>
+    <string name="reader_line_compact">Compact</string>
+    <string name="reader_line_comfortable">Comfortable</string>
+    <string name="reader_line_airy">Airy</string>
+    <string name="reader_letter_spacing">Letter spacing</string>
+    <string name="reader_letter_normal">Normal</string>
+    <string name="reader_letter_wide">Wide</string>
+    <string name="reader_letter_wider">Wider</string>
+    <string name="reader_spacing_widest">Widest</string>
+    <string name="reader_background_tint">Background tint</string>
+
+    <!-- Listening -->
+    <string name="listen_back_to_position">Back to the reading position</string>
+    <string name="listen_stop">Stop listening</string>
+    <string name="listen_previous_paragraph">Previous paragraph</string>
+    <string name="listen_next_paragraph">Next paragraph</string>
+    <string name="listen_skip_to">Skip to “%1$s”</string>
+    <string name="listen_speed">Speed %1$s</string>
+    <string name="listen_pause">Pause</string>
+    <string name="listen_play">Play</string>
+    <string name="listen_voice">Voice %1$s</string>
+    <string name="listen_sleep_timer">Sleep timer</string>
+    <string name="listen_sleep_timer_minutes_left">Sleep timer: %1$d min left</string>
+    <string name="listen_sleep_timer_end_of_paragraph">Sleep timer: end of paragraph</string>
+    <string name="listen_sleep_timer_end_of_article">Sleep timer: end of article</string>
+    <string name="listen_sleep_turn_off">Turn off</string>
+    <string name="listen_sleep_off">Off</string>
+    <plurals name="listen_sleep_minutes">
+        <item quantity="one">%d minute</item>
+        <item quantity="other">%d minutes</item>
+    </plurals>
+    <string name="listen_sleep_end_of_paragraph">End of paragraph</string>
+    <string name="listen_sleep_end_of_article">End of article</string>
+    <string name="listen_downloading_chinese_voice">Downloading the Chinese voice (one time)… %1$d%%</string>
+    <string name="listen_preparing_voice">Preparing the voice…</string>
+    <string name="listen_preparing_paragraph">Preparing paragraph %1$d of %2$d…</string>
+    <string name="listen_finished">Finished reading</string>
+    <string name="listen_natural_voice">Natural voice</string>
+    <string name="listen_paused">Paused</string>
+    <string name="listen_paused_paragraph">Paused · paragraph %1$d of %2$d</string>
+    <string name="listen_paragraph">Paragraph %1$d of %2$d</string>
+
+    <!-- Studio -->
+    <string name="studio_title">Studio</string>
+    <plurals name="studio_credits_left">
+        <item quantity="one">%d credit left</item>
+        <item quantity="other">%d credits left</item>
+    </plurals>
+    <string name="studio_tab_summary">Summary</string>
+    <string name="studio_tab_ask">Ask</string>
+    <string name="studio_tab_overview">Audio overview</string>
+    <string name="studio_ask_library">Ask your library</string>
+    <string name="studio_articles_tagged">Articles tagged #%1$s</string>
+    <string name="studio_everything_saved">Everything you’ve saved</string>
+    <string name="studio_clear">Clear</string>
+    <string name="studio_offline">Questions are answered by your Wallaby instance, which can’t be reached right now. Try again when you’re back online.</string>
+    <string name="studio_not_set_up">This isn’t set up on your Wallaby instance yet. Its administrator can turn it on in the web app’s settings.</string>
+    <string name="studio_plus">This comes with Wallaby Plus. Plans are chosen on the web; the app picks up the change straight away.</string>
+    <string name="studio_see_plans">See plans on the web</string>
+    <string name="studio_error_summary">The summary could not be made.</string>
+    <string name="studio_summarizing">Summarizing… (%1$s)</string>
+    <string name="studio_key_points">Key points</string>
+    <string name="studio_ask_next">Ask next</string>
+    <plurals name="studio_cost_once">
+        <item quantity="one">%d credit, once</item>
+        <item quantity="other">%d credits, once</item>
+    </plurals>
+    <plurals name="studio_cost">
+        <item quantity="one">%d credit</item>
+        <item quantity="other">%d credits</item>
+    </plurals>
+    <string name="studio_ask_library_hint">Ask about everything you’ve saved. Answers cite the articles they come from.</string>
+    <string name="studio_ask_article_hint">Ask about this article. Answers cite the paragraphs they come from.</string>
+    <string name="studio_ask_placeholder">Ask a question (%1$s)</string>
+    <string name="studio_source">[%1$d] %2$s</string>
+    <string name="studio_source_paragraph">[%1$d] %2$s · paragraph %3$d</string>
+    <string name="studio_overview_intro">Two voices talk through the article: something to listen to on the way. Played on this phone with the natural voice.</string>
+    <string name="studio_make_overview">Make an audio overview (%1$s)</string>
+    <string name="studio_writing_script">Writing the script…</string>
+    <string name="studio_failed">Failed</string>
+    <string name="studio_overview_of">Audio overview: %1$s</string>
+    <string name="studio_add_to_queue">Add to the listen queue</string>
+
+    <!-- Listen queue -->
+    <string name="queue_title">Listen queue</string>
+    <string name="queue_add_unread">Add unread articles</string>
+    <string name="queue_clear">Clear the queue</string>
+    <string name="queue_empty_title">Nothing queued</string>
+    <string name="queue_empty_body">Long-press an article and choose Add to listen queue, or add your unread articles, and they play one after another.</string>
+    <string name="queue_play">Play the queue</string>
+    <string name="queue_clear_title">Clear the listen queue?</string>
+    <string name="queue_clear_body">The articles stay in your library; only the queue is emptied, here and on the web.</string>
+    <string name="queue_clear_confirm">Clear</string>
+    <string name="queue_from_paragraph">from paragraph %1$d</string>
+    <string name="queue_playing">playing</string>
+    <string name="queue_move_up">Move up</string>
+    <string name="queue_move_down">Move down</string>
+    <string name="queue_remove">Remove from the queue</string>
+
+    <!-- Book passage -->
+    <string name="passage_title">Book passage</string>
+    <string name="passage_no_text">No text was found in the photo.</string>
+    <string name="passage_error_photo">The photo could not be read.</string>
+    <string name="passage_added_to">Added to %1$s</string>
+    <string name="passage_error_add">The passage could not be added.</string>
+    <string name="passage_photograph">Photograph the page</string>
+    <string name="passage_choose_photo">Choose a photo</string>
+    <string name="passage_reading_photo">Reading the photo…</string>
+    <string name="passage_passage">Passage</string>
+    <string name="passage_hint">Keep just the lines you want: the photo\'s whole page is read.</string>
+    <string name="passage_book">Book</string>
+    <string name="passage_author">Author</string>
+    <string name="passage_page">Page</string>
+    <string name="passage_adding">Adding…</string>
+    <string name="passage_add">Add passage</string>
+
+    <!-- Settings, connecting, intro, lock, sharing -->
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_save_failed">The setting could not be saved.</string>
+    <string name="settings_section_listening">Listening</string>
+    <string name="settings_archive_listened">Archive articles when finished</string>
+    <string name="settings_archive_listened_detail">After the voice reads an article to the end.</string>
+    <string name="settings_section_briefing">Daily briefing</string>
+    <string name="settings_briefing_enabled">Make a briefing each morning</string>
+    <string name="settings_briefing_enabled_detail">A two-voice audio overview of your recent saves, first in your listen queue. Uses Studio credits.</string>
+    <string name="settings_briefing_notify">Notify me</string>
+    <string name="settings_briefing_notify_detail">When it’s ready, or why there isn’t one today.</string>
+    <string name="settings_briefing_time">Time</string>
+    <string name="settings_briefing_length">Length</string>
+    <string name="settings_minutes">%1$d min</string>
+    <string name="settings_briefing_from">From</string>
+    <string name="settings_briefing_recent">Yesterday’s saves</string>
+    <string name="settings_briefing_unread">Newest unread</string>
+    <string name="settings_section_review">Highlight review</string>
+    <string name="settings_review_enabled">Today’s review</string>
+    <string name="settings_review_enabled_detail">A few of your highlights come back each day at the top of the library, a week after you make them.</string>
+    <string name="settings_review_per_day">Each day</string>
+    <plurals name="settings_review_highlights">
+        <item quantity="one">%d highlight</item>
+        <item quantity="other">%d highlights</item>
+    </plurals>
+    <string name="settings_review_in_briefing">In the briefing</string>
+    <string name="settings_review_in_briefing_detail">Close the daily briefing with one or two of them, at no extra cost.</string>
+    <string name="settings_section_lock">App lock</string>
+    <string name="settings_lock">Lock Wallaby</string>
+    <string name="settings_lock_detail">Ask for your fingerprint, face or screen lock to open Wallaby. The recent apps screen shows no picture of it.</string>
+    <string name="settings_lock_unavailable">Set a screen lock on this phone first.</string>
+    <string name="settings_lock_after">Lock</string>
+    <string name="settings_section_saving">Saving</string>
+    <string name="settings_copied_links">Offer to save copied links</string>
+    <string name="settings_copied_links_detail">When you come back with a new link copied, ask once whether to save it. Wallaby reads the clipboard only when it changed, and on Android 12 and later only when it holds a link.</string>
+    <string name="settings_section_reading">Reading</string>
+    <string name="settings_archive_read">Archive articles read to the end</string>
+    <string name="settings_archive_read_detail">Reach the end of an article and it moves to the archive. Either way, Archive and next at the end goes on to the next article in the list.</string>
+    <string name="settings_section_subscriptions">Subscriptions</string>
+    <string name="settings_feeds">Sites you follow</string>
+    <string name="settings_feeds_detail">RSS and Atom feeds whose new posts arrive in your library. Follow a site from the share menu.</string>
+    <string name="settings_section_offline">Offline</string>
+    <string name="settings_offline">Keep articles for offline</string>
+    <string name="settings_offline_detail">On Wi-Fi: your listen queue, then the newest unread and starred articles, with their voice.</string>
+    <string name="settings_storage_limit">Storage limit</string>
+    <string name="settings_megabytes">%1$d MB</string>
+    <string name="settings_storage_used">Using %1$.1f MB</string>
+    <string name="settings_save_now">Save now</string>
+    <string name="settings_clear">Clear</string>
+    <string name="settings_section_studio">Studio</string>
+    <string name="settings_translate_into">Translate into</string>
+    <string name="settings_section_privacy">Privacy</string>
+    <string name="settings_usage">Share usage counts with my instance</string>
+    <string name="settings_usage_detail">Minutes listened and features used, never article text. Only your instance’s administrator sees totals.</string>
+    <string name="settings_clear_title">Clear offline data?</string>
+    <string name="settings_clear_text">Articles and voice saved on this phone are removed. Your library on the instance is not changed.</string>
+    <string name="settings_language_zh_cn">Chinese (Simplified)</string>
+    <string name="settings_language_zh_tw">Chinese (Traditional)</string>
+    <string name="settings_language_ja">Japanese</string>
+    <string name="settings_language_ko">Korean</string>
+    <string name="settings_language_es">Spanish</string>
+    <string name="settings_language_fr">French</string>
+    <string name="settings_language_de">German</string>
+    <string name="settings_language_pt">Portuguese</string>
+    <string name="settings_language_en">English</string>
+
+    <!-- Connecting -->
+    <string name="connect_sign_in_failed">Could not sign in.</string>
+    <string name="connect_failed">Could not connect.</string>
+    <string name="connect_paste_token">Paste the API token you created in Wallaby\'s Settings.</string>
+    <string name="connect_brand">wallaby</string>
+    <string name="connect_headline">Your reading,\nin your pocket.</string>
+    <string name="connect_intro">Connect to your own Wallaby to read saved articles anywhere, and save new ones from any app.</string>
+    <string name="connect_with_account">Your account</string>
+    <string name="connect_with_token">API token</string>
+    <string name="connect_step_create">Open Settings → API access in Wallaby and create a token for this phone.</string>
+    <string name="connect_step_scan">Scan the QR code it shows with your camera to connect in one step.</string>
+    <string name="connect_step_paste">Or enter the address and paste the token below.</string>
+    <string name="connect_address">Instance address</string>
+    <string name="connect_address_placeholder">read.example.com</string>
+    <string name="connect_username">Username or email</string>
+    <string name="connect_password">Password</string>
+    <string name="connect_code_emailed">Enter the code we emailed to %1$s.</string>
+    <string name="connect_code_emailed_you">you</string>
+    <string name="connect_code_authenticator">Enter the code from your authenticator app, or one of your recovery codes.</string>
+    <string name="connect_code">Code</string>
+    <string name="connect_start_again">Start again</string>
+    <string name="connect_hide_token">Hide token</string>
+    <string name="connect_show_token">Show token</string>
+    <string name="connect_checking">Checking your instance…</string>
+    <string name="connect_connect">Connect</string>
+    <string name="connect_verify">Verify</string>
+    <string name="connect_sign_in">Sign in</string>
+    <string name="connect_token_note">Your token is encrypted with a key kept in this phone\'s secure hardware.</string>
+    <string name="connect_account_note">Signing in makes a token for this phone, listed under Settings → API access, where you can revoke it. Your password isn\'t kept.</string>
+
+    <!-- Introduction -->
+    <string name="intro_skip">Skip</string>
+    <string name="intro_save_title">Save from any app</string>
+    <string name="intro_save_body">Share a link to Wallaby to save it. You can add tags, or follow the site’s feed, right from the share card.</string>
+    <string name="intro_read_title">Read anywhere</string>
+    <string name="intro_read_body">Recent articles are kept on the phone. Read, highlight, tag and archive offline; your changes are sent when you’re back online.</string>
+    <string name="intro_listen_title">Listen</string>
+    <string name="intro_listen_body">Any article can be read aloud on the phone, from the lock screen or your headphones, even without a connection.</string>
+    <string name="intro_ask_title">Ask and get a briefing</string>
+    <string name="intro_ask_body">Ask your library a question, with answers that point to the paragraph, and get a daily briefing of your recent saves.</string>
+    <string name="intro_page">Page %1$d of %2$d</string>
+    <string name="intro_start">Start reading</string>
+    <string name="intro_next">Next</string>
+
+    <!-- App lock -->
+    <string name="lock_title">Wallaby is locked</string>
+    <string name="lock_detail">Unlock with your fingerprint, face, or screen lock.</string>
+    <string name="lock_unlock">Unlock</string>
+    <string name="lock_prompt_title">Unlock Wallaby</string>
+
+    <!-- Main activity -->
+    <string name="main_briefing_title">Today’s briefing</string>
+    <string name="main_nothing_matches">Nothing saved matches “%1$s”.</string>
+    <string name="main_connect_title">Connect to %1$s?</string>
+    <string name="main_connect_text">This link connects Wallaby to %1$s with a new API token.%2$s Continue only if you created it in your own Wallaby\'s settings.</string>
+    <string name="main_connect_replaces_token">\u0020It replaces this phone\'s current token for it.</string>
+    <string name="main_connect_replaces_host">\u0020It replaces your connection to %1$s.</string>
+    <string name="main_saved_offline">Saved on this phone: it goes to your library when you’re back online.</string>
+    <string name="main_saved">Saved “%1$s”</string>
+    <string name="main_save_failed">The link could not be saved.</string>
+    <string name="main_token_rejected">Your API token was rejected or revoked. Connect again with a new token from Settings.</string>
+
+    <!-- Share sheet -->
+    <string name="share_following">Following %1$s. New posts arrive in your library.</string>
+    <string name="share_already_following">You already follow %1$s.</string>
+    <string name="share_feed_not_found">This site has no RSS or Atom feed to follow.</string>
+    <string name="share_feed_unavailable">The site’s feed couldn’t be reached. Try again later.</string>
+    <string name="share_follow_failed">The site could not be followed.</string>
+    <string name="share_tags_failed_title">Couldn’t save the tags</string>
+    <string name="share_tags_failed">The article is saved; add tags from the app.</string>
+    <string name="share_not_connected_title">Not connected yet</string>
+    <string name="share_not_connected">Connect Wallaby to your instance first, then share again.</string>
+    <string name="share_failed_title">Couldn’t save</string>
+    <string name="share_pdf_failed">The PDF could not be saved.</string>
+    <string name="share_no_link_title">No link to save</string>
+    <string name="share_no_link_clipboard">There is no web address on the clipboard.</string>
+    <string name="share_no_link_shared">There is no web address in what was shared.</string>
+    <string name="share_link_failed">The link could not be saved.</string>
+    <string name="share_brand">Wallaby</string>
+    <string name="share_saving">Saving to your library…</string>
+    <string name="share_pdf_document">PDF document</string>
+    <string name="share_kept_title">Saved on this phone</string>
+    <string name="share_kept">It goes to your library when you’re back online.</string>
+    <string name="share_follow_site">Follow this site</string>
+    <string name="share_save_tags">Save tags</string>
+    <string name="share_read_now">Read now</string>
+    <string name="share_open_app">Open Wallaby</string>
+    <string name="share_pdf_too_large">PDFs up to 50 MB can be saved.</string>
+    <string name="share_pdf_unreadable">The PDF could not be read.</string>
+    <string name="share_existing">Already in your library</string>
+    <string name="share_saved">Saved to your library</string>
+    <string name="share_partly_read">Only part of the page could be read.</string>
+    <string name="share_ready">Ready whenever you are.</string>
 </resources>

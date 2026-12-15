@@ -43,6 +43,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
+import com.vibewatch.wallaby.R
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.testTag
@@ -86,6 +89,7 @@ fun ConnectScreen(notice: String? = null, initialAddress: String = "", onConnect
     var error by remember(notice) { mutableStateOf(notice) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val resources = LocalResources.current
 
     /** Signs in with the account, then with the two-step code when one is asked for. */
     fun signIn() {
@@ -101,7 +105,7 @@ fun ConnectScreen(notice: String? = null, initialAddress: String = "", onConnect
                     is SignInStep.NeedsCode -> { pending = step; code = "" }
                 }
             } catch (problem: Exception) {
-                error = problem.message ?: "Could not sign in."
+                error = problem.message ?: resources.getString(R.string.connect_sign_in_failed)
             } finally {
                 busy = false
             }
@@ -117,14 +121,14 @@ fun ConnectScreen(notice: String? = null, initialAddress: String = "", onConnect
             error = problem.message
             return
         }
-        if (connection.token.isEmpty()) { error = "Paste the API token you created in Wallaby's Settings."; return }
+        if (connection.token.isEmpty()) { error = resources.getString(R.string.connect_paste_token); return }
         busy = true
         scope.launch {
             try {
                 WallabyApi(connection).verify()
                 onConnected(connection)
             } catch (problem: Exception) {
-                error = problem.message ?: "Could not connect."
+                error = problem.message ?: resources.getString(R.string.connect_failed)
             } finally {
                 busy = false
             }
@@ -143,26 +147,26 @@ fun ConnectScreen(notice: String? = null, initialAddress: String = "", onConnect
             Spacer(Modifier.height(24.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 BrandMark(44.dp)
-                Text("wallaby", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.connect_brand), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.height(8.dp))
-            Text("Your reading,\nin your pocket.", style = MaterialTheme.typography.displaySmall)
+            Text(stringResource(R.string.connect_headline), style = MaterialTheme.typography.displaySmall)
             Text(
-                "Connect to your own Wallaby to read saved articles anywhere, and save new ones from any app.",
+                stringResource(R.string.connect_intro),
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                SegmentedButton(selected = !withToken, onClick = { withToken = false; error = null }, shape = SegmentedButtonDefaults.itemShape(0, 2)) { Text("Your account") }
-                SegmentedButton(selected = withToken, onClick = { withToken = true; error = null; pending = null }, shape = SegmentedButtonDefaults.itemShape(1, 2)) { Text("API token") }
+                SegmentedButton(selected = !withToken, onClick = { withToken = false; error = null }, shape = SegmentedButtonDefaults.itemShape(0, 2)) { Text(stringResource(R.string.connect_with_account)) }
+                SegmentedButton(selected = withToken, onClick = { withToken = true; error = null; pending = null }, shape = SegmentedButtonDefaults.itemShape(1, 2)) { Text(stringResource(R.string.connect_with_token)) }
             }
             if (withToken) {
                 Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow, shadowElevation = 2.dp) {
                     Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Step(1, "Open Settings → API access in Wallaby and create a token for this phone.")
-                        Step(2, "Scan the QR code it shows with your camera to connect in one step.")
-                        Step(3, "Or enter the address and paste the token below.")
+                        Step(1, stringResource(R.string.connect_step_create))
+                        Step(2, stringResource(R.string.connect_step_scan))
+                        Step(3, stringResource(R.string.connect_step_paste))
                     }
                 }
             }
@@ -170,8 +174,8 @@ fun ConnectScreen(notice: String? = null, initialAddress: String = "", onConnect
             OutlinedTextField(
                 value = address,
                 onValueChange = { address = it },
-                label = { Text("Instance address") },
-                placeholder = { Text("read.example.com") },
+                label = { Text(stringResource(R.string.connect_address)) },
+                placeholder = { Text(stringResource(R.string.connect_address_placeholder)) },
                 leadingIcon = { Icon(Icons.Rounded.Language, null) },
                 singleLine = true,
                 shape = MaterialTheme.shapes.medium,
@@ -183,7 +187,7 @@ fun ConnectScreen(notice: String? = null, initialAddress: String = "", onConnect
                 OutlinedTextField(
                     value = username,
                     onValueChange = { username = it },
-                    label = { Text("Username or email") },
+                    label = { Text(stringResource(R.string.connect_username)) },
                     leadingIcon = { Icon(Icons.Rounded.Person, null) },
                     singleLine = true,
                     shape = MaterialTheme.shapes.medium,
@@ -193,7 +197,7 @@ fun ConnectScreen(notice: String? = null, initialAddress: String = "", onConnect
                 OutlinedTextField(
                     value = password,
                     onValueChange = { password = it },
-                    label = { Text("Password") },
+                    label = { Text(stringResource(R.string.connect_password)) },
                     leadingIcon = { Icon(Icons.Rounded.Key, null) },
                     singleLine = true,
                     shape = MaterialTheme.shapes.medium,
@@ -205,13 +209,13 @@ fun ConnectScreen(notice: String? = null, initialAddress: String = "", onConnect
             }
             if (!withToken && waiting != null) {
                 Text(
-                    if (waiting.byEmail) "Enter the code we emailed to ${waiting.destination ?: "you"}." else "Enter the code from your authenticator app, or one of your recovery codes.",
+                    if (waiting.byEmail) stringResource(R.string.connect_code_emailed, waiting.destination ?: stringResource(R.string.connect_code_emailed_you)) else stringResource(R.string.connect_code_authenticator),
                     style = MaterialTheme.typography.bodyLarge,
                 )
                 OutlinedTextField(
                     value = code,
                     onValueChange = { code = it },
-                    label = { Text("Code") },
+                    label = { Text(stringResource(R.string.connect_code)) },
                     leadingIcon = { Icon(Icons.Rounded.Pin, null) },
                     singleLine = true,
                     shape = MaterialTheme.shapes.medium,
@@ -219,16 +223,16 @@ fun ConnectScreen(notice: String? = null, initialAddress: String = "", onConnect
                     keyboardActions = KeyboardActions(onDone = { if (!busy) connect() }),
                     modifier = Modifier.fillMaxWidth().testTag("code"),
                 )
-                TextButton(onClick = { pending = null; code = ""; error = null }) { Text("Start again") }
+                TextButton(onClick = { pending = null; code = ""; error = null }) { Text(stringResource(R.string.connect_start_again)) }
             }
             if (withToken) OutlinedTextField(
                 value = token,
                 onValueChange = { token = it },
-                label = { Text("API token") },
+                label = { Text(stringResource(R.string.connect_with_token)) },
                 leadingIcon = { Icon(Icons.Rounded.Key, null) },
                 trailingIcon = {
                     IconButton(onClick = { showToken = !showToken }) {
-                        Icon(if (showToken) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (showToken) "Hide token" else "Show token")
+                        Icon(if (showToken) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, stringResource(if (showToken) R.string.connect_hide_token else R.string.connect_show_token))
                     }
                 },
                 singleLine = true,
@@ -250,16 +254,15 @@ fun ConnectScreen(notice: String? = null, initialAddress: String = "", onConnect
                 if (busy) {
                     CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp, color = MaterialTheme.colorScheme.onPrimary)
                     Spacer(Modifier.width(12.dp))
-                    Text("Checking your instance…")
+                    Text(stringResource(R.string.connect_checking))
                 } else {
-                    Text(if (withToken) "Connect" else if (pending != null) "Verify" else "Sign in", fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(if (withToken) R.string.connect_connect else if (pending != null) R.string.connect_verify else R.string.connect_sign_in), fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.width(8.dp))
                     Icon(Icons.AutoMirrored.Rounded.ArrowForward, null)
                 }
             }
             Text(
-                if (withToken) "Your token is encrypted with a key kept in this phone's secure hardware."
-                else "Signing in makes a token for this phone, listed under Settings → API access, where you can revoke it. Your password isn't kept.",
+                stringResource(if (withToken) R.string.connect_token_note else R.string.connect_account_note),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 4.dp),

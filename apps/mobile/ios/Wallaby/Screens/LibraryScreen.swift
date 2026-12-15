@@ -37,7 +37,7 @@ struct LibraryScreen: View {
             }
             if let waiting = state?.waiting, !waiting.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
-                    Label(waiting.count == 1 ? "1 link saved on this phone, sent when you're back online" : "\(waiting.count) links saved on this phone, sent when you're back online", systemImage: "icloud.and.arrow.up")
+                    Label("\(waiting.count) links saved on this phone, sent when you're back online", systemImage: "icloud.and.arrow.up")
                         .font(.callout.weight(.medium))
                     ForEach(waiting.prefix(3), id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                     if waiting.count > 3 { Text("and \(waiting.count - 3) more").font(.caption).foregroundStyle(.secondary) }
@@ -48,7 +48,7 @@ struct LibraryScreen: View {
             if let refused = state?.refused, !refused.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
-                        Label(refused.count == 1 ? "1 link saved offline couldn't be saved" : "\(refused.count) links saved offline couldn't be saved", systemImage: "exclamationmark.triangle")
+                        Label("\(refused.count) links saved offline couldn't be saved", systemImage: "exclamationmark.triangle")
                             .font(.callout.weight(.medium))
                             .foregroundStyle(.red)
                         Spacer()
@@ -93,13 +93,15 @@ struct LibraryScreen: View {
                     .contextMenu { actions(for: entry) }
                     .swipeActions(edge: .trailing) {
                         Button { change(entry, archived: !entry.archived) } label: {
-                            Label(entry.archived ? "Unread" : "Archive", systemImage: entry.archived ? "tray.and.arrow.up" : "archivebox")
+                            Label(entry.archived ? "Mark unread" : "Archive", systemImage: entry.archived ? "tray.and.arrow.up" : "archivebox")
                         }
                         .tint(.green)
                     }
                     .swipeActions(edge: .leading) {
-                        Button { enqueue(entry, next: false) } label: { Label("Queue", systemImage: "text.badge.plus") }
-                            .tint(.indigo)
+                        Button { change(entry, starred: !entry.starred) } label: {
+                            Label(entry.starred ? "Remove star" : "Star", systemImage: entry.starred ? "star.slash" : "star")
+                        }
+                        .tint(.yellow)
                     }
                     .onAppear { if entry.id == state.items.last?.id { model?.loadMore() } }
                 }
@@ -115,8 +117,10 @@ struct LibraryScreen: View {
                     EmptyStateView(icon: "globe", title: "Nothing from \(site) here", message: "Try another view, or show every site.", action: "Show every site") { model?.filterSite(site: nil) }
                 } else if !state.loading && state.items.isEmpty, let tag = state.tag {
                     EmptyStateView(icon: "tag", title: "Nothing tagged #\(tag.label) here", message: "Try another view, or show all articles.", action: "Show all articles") { model?.filter(tag: nil) }
+                } else if !state.loading && state.items.isEmpty && !state.query.isEmpty {
+                    EmptyStateView(icon: "magnifyingglass", title: "Nothing found", message: "No saved article matches “\(state.query)”. Try fewer or different words.")
                 } else if !state.loading && state.items.isEmpty {
-                    EmptyStateView(icon: "tray", title: query.isEmpty ? "Nothing here yet" : "No matches", message: query.isEmpty ? "Share a link to Wallaby from any app, or save one here." : "Try other words.")
+                    emptyView(state.view)
                 }
             }
         }
@@ -207,7 +211,7 @@ struct LibraryScreen: View {
                     Button("Done") { stopSelecting() }
                 }
                 ToolbarItem(placement: .principal) {
-                    Text(selection.count == 1 ? "1 selected" : "\(selection.count) selected").font(.headline)
+                    Text("\(selection.count) selected").font(.headline)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Select All") { selection = Set(state?.items.map(\.id) ?? []) }
@@ -215,7 +219,7 @@ struct LibraryScreen: View {
                 ToolbarItemGroup(placement: .bottomBar) {
                     let inArchive = state?.view == .archive
                     let allStarred = !picked.isEmpty && picked.allSatisfy(\.starred)
-                    Button { changeSelected(archive: true) } label: { Label(inArchive ? "Move to Unread" : "Archive", systemImage: inArchive ? "tray.and.arrow.up" : "archivebox") }
+                    Button { changeSelected(archive: true) } label: { Label(inArchive ? "Mark unread" : "Archive", systemImage: inArchive ? "tray.and.arrow.up" : "archivebox") }
                         .accessibilityIdentifier("select-archive")
                         .disabled(selection.isEmpty)
                     Spacer()
@@ -268,10 +272,10 @@ struct LibraryScreen: View {
         }
         .sheet(isPresented: Binding(get: { taggingMany != nil }, set: { if !$0 { taggingMany = nil } })) {
             if let entries = taggingMany {
-                TagEditorSheet(graph: graph, title: articles(entries.count).capitalized, current: []) { tags in tagSelected(entries, tags) }
+                TagEditorSheet(graph: graph, title: String(localized: "\(entries.count) articles").capitalized, current: []) { tags in tagSelected(entries, tags) }
             }
         }
-        .confirmationDialog(deletingMany.map { "Delete \(articles($0.count))?" } ?? "", isPresented: Binding(get: { deletingMany != nil }, set: { if !$0 { deletingMany = nil } }), titleVisibility: .visible) {
+        .confirmationDialog(deletingMany.map { String(localized: "Delete \($0.count) articles?") } ?? "", isPresented: Binding(get: { deletingMany != nil }, set: { if !$0 { deletingMany = nil } }), titleVisibility: .visible) {
             Button("Delete", role: .destructive) { if let entries = deletingMany { deleteSelected(entries) } }
         } message: {
             Text("They are removed from your library with their highlights and notes. This can’t be undone.")
@@ -312,7 +316,7 @@ struct LibraryScreen: View {
         Button { enqueue(entry, next: false) } label: { Label("Add to listen queue", systemImage: "text.badge.plus") }
         Button { enqueue(entry, next: true) } label: { Label("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") }
         Button { change(entry, starred: !entry.starred) } label: { Label(entry.starred ? "Remove star" : "Star", systemImage: entry.starred ? "star.slash" : "star") }
-        Button { change(entry, archived: !entry.archived) } label: { Label(entry.archived ? "Move to Unread" : "Archive", systemImage: "archivebox") }
+        Button { change(entry, archived: !entry.archived) } label: { Label(entry.archived ? "Mark unread" : "Archive", systemImage: "archivebox") }
         Button { tagging = entry } label: { Label(entry.tags.isEmpty ? "Add tags" : "Tags", systemImage: "tag") }
         Button { selection = [entry.id]; withAnimation { editMode = .active } } label: { Label("Select several", systemImage: "checkmark.circle") }
         if let domain = entry.domain {
@@ -333,14 +337,14 @@ struct LibraryScreen: View {
         }
     }
 
-    /// Archives, stars or moves back to Unread, with an undo since the row may leave the view.
+    /// Archives, stars or marks unread, with an undo since the row may leave the view.
     private func change(_ entry: Entry, archived: Bool? = nil, starred: Bool? = nil, undoable: Bool = true) {
         Task {
             do {
                 let updated = try await graph.library.update(entry: entry, archived: archived.map { KotlinBoolean(bool: $0) }, starred: starred.map { KotlinBoolean(bool: $0) }, tags: nil)
                 model?.replace(entry: updated)
                 guard undoable else { model?.refresh(); return }
-                let said = archived == true ? "Archived" : archived == false ? "Moved to Unread" : (starred == true ? "Starred" : "Star removed")
+                let said = archived == true ? "Archived" : archived == false ? "Marked unread" : (starred == true ? "Starred" : "Star removed")
                 undo = Undo(notice: said) {
                     change(updated, archived: archived.map { _ in entry.archived }, starred: starred.map { _ in entry.starred }, undoable: false)
                 }
@@ -353,6 +357,20 @@ struct LibraryScreen: View {
 
     private var selecting: Bool { editMode.isEditing }
 
+    /// What each view says when it has nothing to show, as on Android.
+    @ViewBuilder
+    private func emptyView(_ view: LibraryView) -> some View {
+        if view == .starred {
+            EmptyStateView(icon: "star", title: "Nothing starred yet", message: "Star the articles worth coming back to and they’ll gather here.")
+        } else if view == .archive {
+            EmptyStateView(icon: "archivebox", title: "Nothing archived", message: "Articles you finish move here. Swipe a row left to archive it.")
+        } else if view == .all {
+            EmptyStateView(icon: "books.vertical", title: "Your library is empty", message: "Everything you save, read or not, appears here.", action: "Save a link") { adding = true }
+        } else {
+            EmptyStateView(icon: "tray", title: "All caught up", message: "Share a link to Wallaby from any app, or save one here, and it waits for you in Unread.", action: "Save a link") { adding = true }
+        }
+    }
+
     /// The selected articles, in the order listed.
     private var picked: [Entry] { state?.items.filter { selection.contains($0.id) } ?? [] }
 
@@ -360,8 +378,6 @@ struct LibraryScreen: View {
         withAnimation { editMode = .inactive }
         selection = []
     }
-
-    private func articles(_ count: Int) -> String { count == 1 ? "1 article" : "\(count) articles" }
 
     /// Archives (or stars) the selected articles together, with one undo for all of them.
     private func changeSelected(archive: Bool) {
@@ -374,8 +390,10 @@ struct LibraryScreen: View {
             do {
                 let updated = try await update(changing, archive: archive, to: on)
                 updated.forEach { model?.replace(entry: $0) }
-                let count = articles(updated.count)
-                let said = archive ? (on ? "Archived \(count)" : "Moved \(count) to Unread") : (on ? "Starred \(count)" : "Removed the star from \(count)")
+                let count = updated.count
+                let said = archive
+                    ? (on ? String(localized: "Archived \(count) articles") : String(localized: "Marked \(count) articles unread"))
+                    : (on ? String(localized: "Starred \(count) articles") : String(localized: "Removed the star from \(count) articles"))
                 undo = Undo(notice: said) {
                     Task {
                         do {
@@ -407,7 +425,7 @@ struct LibraryScreen: View {
             do {
                 let updated = try await graph.library.tagAll(entries: entries, tags: tags)
                 updated.forEach { model?.replace(entry: $0) }
-                notice = "Tagged \(articles(updated.count)) " + tags.map { "#\($0)" }.joined(separator: " ")
+                notice = String(localized: "Tagged \(updated.count) articles") + " " + tags.map { "#\($0)" }.joined(separator: " ")
             } catch {
                 notice = error.message
             }
@@ -420,7 +438,7 @@ struct LibraryScreen: View {
         Task {
             do {
                 graph.listen.setQueue(items: try await graph.library.enqueueAll(entries: entries))
-                notice = "Added \(articles(entries.count)) to the listen queue"
+                notice = String(localized: "Added \(entries.count) articles to the listen queue")
             } catch {
                 notice = error.message
             }
@@ -434,7 +452,7 @@ struct LibraryScreen: View {
             do {
                 try await graph.library.deleteAll(ids: entries.map(\.id))
                 entries.forEach { model?.remove(id: $0.id) }
-                notice = "Deleted \(articles(entries.count))"
+                notice = String(localized: "Deleted \(entries.count) articles")
             } catch {
                 notice = error.message
             }
@@ -508,14 +526,15 @@ struct ArticleRow: View {
 struct BriefingCard: View {
     let briefing: Briefing
     let onPlay: () -> Void
+    @ScaledMetric(relativeTo: .largeTitle) private var iconSize: CGFloat = 44
 
     var body: some View {
         Button(action: onPlay) {
             HStack(spacing: 16) {
-                Image(systemName: "play.circle.fill").font(.system(size: 44)).foregroundStyle(Color.accentColor)
+                Image(systemName: "play.circle.fill").font(.system(size: iconSize)).foregroundStyle(Color.accentColor)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("TODAY’S BRIEFING").font(.caption.bold()).foregroundStyle(.secondary)
-                    Text("\(briefing.minutes) min on \(briefing.entries.count) recent saves").font(.headline)
+                    Text("\(Int(briefing.minutes)) min on \(briefing.entries.count) recent saves").font(.headline)
                 }
                 Spacer()
             }
@@ -523,7 +542,7 @@ struct BriefingCard: View {
             .background(RoundedRectangle(cornerRadius: 20).fill(Color.accentColor.opacity(0.12)))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Play today’s briefing, \(briefing.minutes) minutes")
+        .accessibilityLabel("Play today’s briefing, \(Int(briefing.minutes)) minutes")
     }
 }
 

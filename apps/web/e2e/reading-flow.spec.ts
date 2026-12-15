@@ -1267,16 +1267,16 @@ test("unsubscribing from a feed and clearing the listen queue ask on the page fi
   const entryId = (await entry.json() as { id: string }).id;
   try {
     await page.goto("/entries/settings#subscriptions");
-    const unsubscribe = page.getByRole("button", { name: `Unsubscribe from Confirm feed ${unique}` });
-    await unsubscribe.click();
+    const unfollow = page.getByRole("button", { name: `Unfollow Confirm feed ${unique}` });
+    await unfollow.click();
     const feedConfirmation = page.locator(".feed-list .inline-confirmation");
     await expect(feedConfirmation).toContainText(`Confirm feed ${unique}`);
     await feedConfirmation.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(feedConfirmation).toHaveCount(0);
     expect(await prisma.feedSubscription.count({ where: { id: feed.id } })).toBe(1);
-    await unsubscribe.click();
-    await feedConfirmation.getByRole("button", { name: "Confirm unsubscribe", exact: true }).click();
-    await expect(unsubscribe).toHaveCount(0);
+    await unfollow.click();
+    await feedConfirmation.getByRole("button", { name: "Confirm unfollow", exact: true }).click();
+    await expect(unfollow).toHaveCount(0);
     expect(await prisma.feedSubscription.count({ where: { id: feed.id } })).toBe(0);
 
     await page.request.delete("/api/listen-queue");

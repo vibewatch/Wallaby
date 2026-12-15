@@ -49,13 +49,13 @@ revoking the token on the web also disconnects the app.
   chips show only articles that take **Under 5 min**, **5–15 min**, or
   **Longer** to read; tap the chip again to show every length. Both work
   offline, on the articles kept on the phone.
-- Swipe an article to act on it: on Android, right to star and left to
-  archive; on iOS, left to archive and right to queue. Archiving, starring or
-  moving back to Unread offers **Undo** for a few seconds. A long press shows
-  every action.
+- Swipe an article to act on it, the same on both phones: right to **Star**
+  (or **Remove star**) and left to **Archive** (or **Mark unread**, in
+  Archive). Archiving, starring or marking unread offers **Undo** for a few
+  seconds. A long press shows every action.
 - **Several at once**: long-press an article and choose **Select several**
   (on iOS also **More → Select articles**), then tap others, or select every
-  listed one. Archive (or move back to Unread), star, tag, add to the listen
+  listed one. Archive (or mark unread), star, tag, add to the listen
   queue, or delete them together; archiving and starring offer one **Undo**
   for all of them, and deleting asks first. It works offline too: the
   changes are sent once the instance is back.

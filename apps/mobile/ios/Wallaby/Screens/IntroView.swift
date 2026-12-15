@@ -4,6 +4,7 @@ import SwiftUI
 struct IntroView: View {
     let onDone: () -> Void
     @State private var page = 0
+    @ScaledMetric(relativeTo: .largeTitle) private var iconSize: CGFloat = 44
 
     private let pages: [(icon: String, title: String, body: String)] = [
         ("square.and.arrow.up", "Save from any app", "Share a link to Wallaby to save it. You can add tags, or follow the site’s feed, right from the share sheet."),
@@ -23,7 +24,7 @@ struct IntroView: View {
                 ForEach(pages.indices, id: \.self) { index in
                     VStack(spacing: 24) {
                         Image(systemName: pages[index].icon)
-                            .font(.system(size: 44))
+                            .font(.system(size: iconSize))
                             .foregroundStyle(Color.accentColor)
                             .frame(width: 96, height: 96)
                             .background(Circle().fill(Color.accentColor.opacity(0.15)))

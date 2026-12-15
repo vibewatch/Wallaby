@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -48,6 +49,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -128,12 +130,12 @@ class ShareActivity : ComponentActivity() {
                     lifecycleScope.launch {
                         following = try {
                             val subscribed = graph.api.subscribe(url)
-                            if (subscribed.created) "Following ${subscribed.feed.displayTitle}. New posts arrive in your library." else "You already follow ${subscribed.feed.displayTitle}."
+                            if (subscribed.created) getString(R.string.share_following, subscribed.feed.displayTitle) else getString(R.string.share_already_following, subscribed.feed.displayTitle)
                         } catch (problem: WallabyException) {
                             when (problem.code) {
-                                "feed_not_found" -> "This site has no RSS or Atom feed to follow."
-                                "feed_unavailable" -> "The site’s feed couldn’t be reached. Try again later."
-                                else -> problem.message ?: "The site could not be followed."
+                                "feed_not_found" -> getString(R.string.share_feed_not_found)
+                                "feed_unavailable" -> getString(R.string.share_feed_unavailable)
+                                else -> problem.message ?: getString(R.string.share_follow_failed)
                             }
                         }
                         followBusy = false
@@ -147,22 +149,22 @@ class ShareActivity : ComponentActivity() {
                     lifecycleScope.launch {
                         runCatching { graph.library.setTags(entry, entry.tags + chosen) }
                             .onSuccess { finish() }
-                            .onFailure { outcome = Outcome.Problem("Couldn’t save the tags", it.message ?: "The article is saved; add tags from the app."); savingTags = false }
+                            .onFailure { outcome = Outcome.Problem(getString(R.string.share_tags_failed_title), it.message ?: getString(R.string.share_tags_failed)); savingTags = false }
                     }
                 }
                 LaunchedEffect(Unit) {
                     if (copied) link = copiedLink.await()
                     val link = link
                     outcome = when {
-                        graph == null -> Outcome.Problem("Not connected yet", "Connect Wallaby to your instance first, then share again.", connect = true)
+                        graph == null -> Outcome.Problem(getString(R.string.share_not_connected_title), getString(R.string.share_not_connected), connect = true)
                         pdf != null -> runCatching { uploadPdf(graph.api, pdf) }.fold(
                             onSuccess = { Outcome.Saved(it.entry, existing = !it.created) },
-                            onFailure = { Outcome.Problem("Couldn’t save", it.message ?: "The PDF could not be saved.") },
+                            onFailure = { Outcome.Problem(getString(R.string.share_failed_title), it.message ?: getString(R.string.share_pdf_failed)) },
                         )
-                        link == null -> Outcome.Problem("No link to save", if (copied) "There is no web address on the clipboard." else "There is no web address in what was shared.")
+                        link == null -> Outcome.Problem(getString(R.string.share_no_link_title), getString(if (copied) R.string.share_no_link_clipboard else R.string.share_no_link_shared))
                         else -> runCatching { graph.library.save(link) }.fold(
                             onSuccess = { saved -> if (saved == null) Outcome.Kept(link).also { SyncWork.whenOnline(this@ShareActivity) } else Outcome.Saved(saved.entry, existing = !saved.created) },
-                            onFailure = { Outcome.Problem("Couldn’t save", it.message ?: "The link could not be saved.") },
+                            onFailure = { Outcome.Problem(getString(R.string.share_failed_title), it.message ?: getString(R.string.share_link_failed)) },
                         )
                     }
                     // Dismiss on its own after a moment, unless the reader has touched the card. Timed
@@ -183,13 +185,13 @@ class ShareActivity : ComponentActivity() {
                         Column(Modifier.padding(24.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 BrandMark(28.dp)
-                                Text("Wallaby", style = MaterialTheme.typography.titleMedium)
+                                Text(stringResource(R.string.share_brand), style = MaterialTheme.typography.titleMedium)
                             }
                             AnimatedContent(outcome, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "outcome") { current ->
                                 when (current) {
-                                    Outcome.Saving -> Status(null, "Saving to your library…", if (pdf != null) "PDF document" else link?.let { runCatching { java.net.URI(it).host }.getOrNull() })
+                                    Outcome.Saving -> Status(null, stringResource(R.string.share_saving), if (pdf != null) stringResource(R.string.share_pdf_document) else link?.let { runCatching { java.net.URI(it).host }.getOrNull() })
                                     is Outcome.Saved -> Saved(current.entry, current.existing, connection?.baseUrl.orEmpty())
-                                    is Outcome.Kept -> Status(Icons.Rounded.CloudOff, "Saved on this phone", "It goes to your library when you’re back online.")
+                                    is Outcome.Kept -> Status(Icons.Rounded.CloudOff, stringResource(R.string.share_kept_title), stringResource(R.string.share_kept))
                                     is Outcome.Problem -> Status(if (current.connect) Icons.Rounded.LinkOff else Icons.Rounded.ErrorOutline, current.title, current.message, error = true)
                                 }
                             }
@@ -210,7 +212,8 @@ class ShareActivity : ComponentActivity() {
                                     following?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                                         ?: androidx.compose.material3.TextButton(onClick = { follow(shown) }, enabled = !followBusy) {
                                             Icon(Icons.Rounded.RssFeed, null, Modifier.size(18.dp))
-                                            Text("  Follow this site")
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(stringResource(R.string.share_follow_site))
                                         }
                                 }
                             }
@@ -218,17 +221,17 @@ class ShareActivity : ComponentActivity() {
                                 when (val current = outcome) {
                                     Outcome.Saving -> {}
                                     is Outcome.Saved -> {
-                                        OutlinedButton(onClick = { finishWithTags(current.entry) }, enabled = !savingTags, modifier = Modifier.weight(1f)) { Text(if (chosen.isEmpty()) "Done" else "Save tags") }
-                                        Button(onClick = { open(current.entry.id) }, modifier = Modifier.weight(1f)) { Text("Read now") }
+                                        OutlinedButton(onClick = { finishWithTags(current.entry) }, enabled = !savingTags, modifier = Modifier.weight(1f)) { Text(stringResource(if (chosen.isEmpty()) R.string.action_done else R.string.share_save_tags)) }
+                                        Button(onClick = { open(current.entry.id) }, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.share_read_now)) }
                                     }
                                     is Outcome.Kept -> OutlinedButton(
                                         // The tags go with the link when it is sent.
                                         onClick = { if (chosen.isEmpty() || graph == null) finish() else lifecycleScope.launch { runCatching { graph.library.save(current.url, chosen) }; finish() } },
                                         modifier = Modifier.weight(1f),
-                                    ) { Text(if (chosen.isEmpty()) "Done" else "Save tags") }
+                                    ) { Text(stringResource(if (chosen.isEmpty()) R.string.action_done else R.string.share_save_tags)) }
                                     is Outcome.Problem -> {
-                                        OutlinedButton(onClick = { finish() }, modifier = Modifier.weight(1f)) { Text("Close") }
-                                        if (current.connect) Button(onClick = { open(null) }, modifier = Modifier.weight(1f)) { Text("Open Wallaby") }
+                                        OutlinedButton(onClick = { finish() }, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.action_close)) }
+                                        if (current.connect) Button(onClick = { open(null) }, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.share_open_app)) }
                                     }
                                 }
                             }
@@ -247,9 +250,9 @@ class ShareActivity : ComponentActivity() {
             val size = contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
                 if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else null
             }
-            if (size != null && size > MAX_PDF_BYTES) throw IllegalArgumentException("PDFs up to 50 MB can be saved.")
-            val bytes = contentResolver.openInputStream(uri)?.use { readAtMost(it, MAX_PDF_BYTES + 1) } ?: throw IllegalArgumentException("The PDF could not be read.")
-            if (bytes.size > MAX_PDF_BYTES) throw IllegalArgumentException("PDFs up to 50 MB can be saved.")
+            if (size != null && size > MAX_PDF_BYTES) throw IllegalArgumentException(getString(R.string.share_pdf_too_large))
+            val bytes = contentResolver.openInputStream(uri)?.use { readAtMost(it, MAX_PDF_BYTES + 1) } ?: throw IllegalArgumentException(getString(R.string.share_pdf_unreadable))
+            if (bytes.size > MAX_PDF_BYTES) throw IllegalArgumentException(getString(R.string.share_pdf_too_large))
             name to bytes
         }
         return api.upload(name, bytes)
@@ -292,9 +295,9 @@ private fun Saved(entry: Entry, existing: Boolean, baseUrl: String) {
                 }
             }
             Column(Modifier.weight(1f)) {
-                Text(if (existing) "Already in your library" else "Saved to your library", style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(if (existing) R.string.share_existing else R.string.share_saved), style = MaterialTheme.typography.titleMedium)
                 Text(
-                    if (entry.extractionFailed) "Only part of the page could be read." else "Ready whenever you are.",
+                    stringResource(if (entry.extractionFailed) R.string.share_partly_read else R.string.share_ready),
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (entry.extractionFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 )

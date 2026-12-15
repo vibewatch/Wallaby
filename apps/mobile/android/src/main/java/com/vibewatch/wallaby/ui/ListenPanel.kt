@@ -45,6 +45,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -55,6 +57,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.vibewatch.wallaby.R
 import com.vibewatch.wallaby.core.listen.ListenSession
 import com.vibewatch.wallaby.core.listen.ListenState
 import com.vibewatch.wallaby.core.listen.SleepTimer
@@ -95,9 +98,9 @@ fun ListenPanel(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f).testTag("listen-status").semantics { liveRegion = LiveRegionMode.Polite },
                 )
-                if (onFollow != null) IconButton(onClick = onFollow) { Icon(Icons.Rounded.Subject, "Back to the reading position") }
+                if (onFollow != null) IconButton(onClick = onFollow) { Icon(Icons.Rounded.Subject, stringResource(R.string.listen_back_to_position)) }
                 SleepButton(state, session)
-                IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, "Stop listening") }
+                IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, stringResource(R.string.listen_stop)) }
             }
             state.notice?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             SpokenText(narration)
@@ -105,14 +108,15 @@ fun ListenPanel(
                 VoicePicker(narration.currentVoice, NarrationVoice.forLanguage(narration.language), onVoice)
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = session::previousParagraph, enabled = narration.paragraph > 0) { Icon(Icons.Rounded.SkipPrevious, "Previous paragraph") }
+                        IconButton(onClick = session::previousParagraph, enabled = narration.paragraph > 0) { Icon(Icons.Rounded.SkipPrevious, stringResource(R.string.listen_previous_paragraph)) }
                         PlayButton(narration.status, session::toggle)
-                        IconButton(onClick = session::nextParagraph, enabled = narration.paragraph + 1 < narration.paragraphCount) { Icon(Icons.Rounded.SkipNext, "Next paragraph") }
-                        state.upNext?.let { next -> IconButton(onClick = session::skipTrack) { Icon(Icons.Rounded.Upcoming, "Skip to “${next.title}”") } }
+                        IconButton(onClick = session::nextParagraph, enabled = narration.paragraph + 1 < narration.paragraphCount) { Icon(Icons.Rounded.SkipNext, stringResource(R.string.listen_next_paragraph)) }
+                        state.upNext?.let { next -> IconButton(onClick = session::skipTrack) { Icon(Icons.Rounded.Upcoming, stringResource(R.string.listen_skip_to, next.title)) } }
                     }
                 }
                 val next = narrationSpeeds[(narrationSpeeds.indexOf(narration.speed) + 1) % narrationSpeeds.size]
-                TextButton(onClick = { onSpeed(next) }, modifier = Modifier.semantics { contentDescription = "Speed ${speedLabel(narration.speed)}" }) {
+                val speedDescription = stringResource(R.string.listen_speed, speedLabel(narration.speed))
+                TextButton(onClick = { onSpeed(next) }, modifier = Modifier.semantics { contentDescription = speedDescription }) {
                     Text(speedLabel(narration.speed), style = MaterialTheme.typography.titleSmall)
                 }
             }
@@ -141,8 +145,8 @@ fun MiniPlayer(state: ListenState, session: ListenSession, onOpen: () -> Unit, m
                     Text(statusLine(narration), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 }
                 PlayButton(narration.status, session::toggle, small = true)
-                state.upNext?.let { IconButton(onClick = session::skipTrack) { Icon(Icons.Rounded.Upcoming, "Skip to “${it.title}”") } }
-                IconButton(onClick = session::stop) { Icon(Icons.Rounded.Close, "Stop listening") }
+                state.upNext?.let { IconButton(onClick = session::skipTrack) { Icon(Icons.Rounded.Upcoming, stringResource(R.string.listen_skip_to, it.title)) } }
+                IconButton(onClick = session::stop) { Icon(Icons.Rounded.Close, stringResource(R.string.listen_stop)) }
             }
         }
     }
@@ -153,8 +157,8 @@ private fun PlayButton(status: NarrationStatus, onToggle: () -> Unit, small: Boo
     FilledIconButton(onClick = onToggle, modifier = Modifier.size(if (small) 44.dp else 52.dp)) {
         when (status) {
             NarrationStatus.Preparing -> CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp, color = MaterialTheme.colorScheme.onPrimary)
-            NarrationStatus.Playing -> Icon(Icons.Rounded.Pause, "Pause")
-            else -> Icon(Icons.Rounded.PlayArrow, "Play")
+            NarrationStatus.Playing -> Icon(Icons.Rounded.Pause, stringResource(R.string.listen_pause))
+            else -> Icon(Icons.Rounded.PlayArrow, stringResource(R.string.listen_play))
         }
     }
 }
@@ -169,10 +173,10 @@ private fun SleepButton(state: ListenState, session: ListenSession) {
     Box {
         val on = state.sleep != SleepTimer.Off
         val label = when (val sleep = state.sleep) {
-            SleepTimer.Off -> "Sleep timer"
-            is SleepTimer.Minutes -> "Sleep timer: ${remaining / 60_000 + 1} min left"
-            SleepTimer.EndOfParagraph -> "Sleep timer: end of paragraph"
-            SleepTimer.EndOfArticle -> "Sleep timer: end of article"
+            SleepTimer.Off -> stringResource(R.string.listen_sleep_timer)
+            is SleepTimer.Minutes -> stringResource(R.string.listen_sleep_timer_minutes_left, remaining / 60_000 + 1)
+            SleepTimer.EndOfParagraph -> stringResource(R.string.listen_sleep_timer_end_of_paragraph)
+            SleepTimer.EndOfArticle -> stringResource(R.string.listen_sleep_timer_end_of_article)
         }
         if (on && state.sleep is SleepTimer.Minutes) {
             TextButton(onClick = { open = true }, modifier = Modifier.semantics { contentDescription = label }) {
@@ -186,16 +190,17 @@ private fun SleepButton(state: ListenState, session: ListenSession) {
             SleepTimer.choices.forEach { choice ->
                 DropdownMenuItem(text = { Text(sleepLabel(choice)) }, onClick = { open = false; session.setSleepTimer(choice) })
             }
-            if (on) DropdownMenuItem(text = { Text("Turn off") }, onClick = { open = false; session.setSleepTimer(SleepTimer.Off) })
+            if (on) DropdownMenuItem(text = { Text(stringResource(R.string.listen_sleep_turn_off)) }, onClick = { open = false; session.setSleepTimer(SleepTimer.Off) })
         }
     }
 }
 
+@Composable
 private fun sleepLabel(timer: SleepTimer) = when (timer) {
-    SleepTimer.Off -> "Off"
-    is SleepTimer.Minutes -> "${timer.minutes} minutes"
-    SleepTimer.EndOfParagraph -> "End of paragraph"
-    SleepTimer.EndOfArticle -> "End of article"
+    SleepTimer.Off -> stringResource(R.string.listen_sleep_off)
+    is SleepTimer.Minutes -> pluralStringResource(R.plurals.listen_sleep_minutes, timer.minutes, timer.minutes)
+    SleepTimer.EndOfParagraph -> stringResource(R.string.listen_sleep_end_of_paragraph)
+    SleepTimer.EndOfArticle -> stringResource(R.string.listen_sleep_end_of_article)
 }
 
 @Composable
@@ -227,7 +232,8 @@ private fun SpokenText(state: NarrationState) {
 private fun VoicePicker(voice: NarrationVoice, options: List<NarrationVoice>, onVoice: (NarrationVoice) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        TextButton(onClick = { open = true }, modifier = Modifier.semantics { contentDescription = "Voice ${voice.label}" }) {
+        val voiceDescription = stringResource(R.string.listen_voice, voice.label)
+        TextButton(onClick = { open = true }, modifier = Modifier.semantics { contentDescription = voiceDescription }) {
             Icon(Icons.Rounded.RecordVoiceOver, null, Modifier.size(18.dp))
             Text(" ${voice.label}", style = MaterialTheme.typography.titleSmall)
         }
@@ -248,12 +254,13 @@ private fun VoicePicker(voice: NarrationVoice, options: List<NarrationVoice>, on
     }
 }
 
+@Composable
 fun statusLine(state: NarrationState): String = when (state.status) {
-    NarrationStatus.Preparing -> if (state.download != null) "Downloading the Chinese voice (one time)… ${(state.download!! * 100).toInt()}%" else if (state.paragraphCount == 0) "Preparing the voice…" else "Preparing paragraph ${state.paragraph + 1} of ${state.paragraphCount}…"
-    NarrationStatus.Finished -> "Finished reading"
-    NarrationStatus.Failed -> "Natural voice"
-    NarrationStatus.Paused -> if (state.paragraphCount > 0) "Paused · paragraph ${state.paragraph + 1} of ${state.paragraphCount}" else "Paused"
-    else -> if (state.paragraphCount > 0) "Paragraph ${state.paragraph + 1} of ${state.paragraphCount}" else "Natural voice"
+    NarrationStatus.Preparing -> if (state.download != null) stringResource(R.string.listen_downloading_chinese_voice, (state.download!! * 100).toInt()) else if (state.paragraphCount == 0) stringResource(R.string.listen_preparing_voice) else stringResource(R.string.listen_preparing_paragraph, state.paragraph + 1, state.paragraphCount)
+    NarrationStatus.Finished -> stringResource(R.string.listen_finished)
+    NarrationStatus.Failed -> stringResource(R.string.listen_natural_voice)
+    NarrationStatus.Paused -> if (state.paragraphCount > 0) stringResource(R.string.listen_paused_paragraph, state.paragraph + 1, state.paragraphCount) else stringResource(R.string.listen_paused)
+    else -> if (state.paragraphCount > 0) stringResource(R.string.listen_paragraph, state.paragraph + 1, state.paragraphCount) else stringResource(R.string.listen_natural_voice)
 }
 
 private fun speedLabel(speed: Float): String = if (speed % 1f == 0f) "${speed.toInt()}×" else "$speed×"

@@ -88,7 +88,7 @@ struct QueueScreen: View {
         change {
             let result = try await graph.api.enqueueUnread(tag: nil, limit: 20)
             let added = result.first?.intValue ?? 0
-            notice = added == 0 ? "No unread articles to add" : "Added \(added) articles"
+            notice = added == 0 ? "No unread articles to add" : String(localized: "Added \(Int(added)) articles")
             return result.second as? [QueueItem] ?? []
         }
     }

@@ -53,10 +53,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.vibewatch.wallaby.R
 import com.vibewatch.wallaby.app.AppGraph
 import com.vibewatch.wallaby.core.api.BriefingSettings
 import com.vibewatch.wallaby.core.api.BriefingSource
@@ -78,6 +84,7 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onFeeds: () -> Unit, bot
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
+    val resources = LocalResources.current
     val preferences by graph.preferences.collectAsState()
     val offline = graph.offlineSettings
     var offlineEnabled by remember { mutableStateOf(offline.enabled) }
@@ -103,15 +110,15 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onFeeds: () -> Unit, bot
         scope.launch {
             runCatching { graph.api.updatePreferences(changes) }
                 .onSuccess(graph::preferencesChanged)
-                .onFailure { snackbar.showSnackbar(it.message ?: "The setting could not be saved.") }
+                .onFailure { snackbar.showSnackbar(it.message ?: resources.getString(R.string.settings_save_failed)) }
         }
     }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Settings") },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") } },
+                title = { Text(stringResource(R.string.settings_title)) },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.action_back)) } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )
         },
@@ -119,57 +126,57 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onFeeds: () -> Unit, bot
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
         LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp + bottomInset)) {
-            item { Section("Listening") }
+            item { Section(stringResource(R.string.settings_section_listening)) }
             item {
-                ToggleRow("Archive articles when finished", "After the voice reads an article to the end.", preferences?.autoArchiveListened == true, enabled = preferences != null) {
+                ToggleRow(stringResource(R.string.settings_archive_listened), stringResource(R.string.settings_archive_listened_detail), preferences?.autoArchiveListened == true, enabled = preferences != null) {
                     save(PreferenceChanges(autoArchiveListened = it))
                 }
             }
-            item { Section("Daily briefing") }
+            item { Section(stringResource(R.string.settings_section_briefing)) }
             item {
                 val briefing = preferences?.briefing ?: BriefingSettings()
                 Column {
-                    ToggleRow("Make a briefing each morning", "A two-voice audio overview of your recent saves, first in your listen queue. Uses Studio credits.", briefing.enabled, enabled = preferences != null) {
+                    ToggleRow(stringResource(R.string.settings_briefing_enabled), stringResource(R.string.settings_briefing_enabled_detail), briefing.enabled, enabled = preferences != null) {
                         save(PreferenceChanges(briefing = briefing.copy(enabled = it, timezone = TimeZone.getDefault().id)))
                         if (it && notifyBriefing) askForNotifications()
                     }
                     if (briefing.enabled) {
-                        ToggleRow("Notify me", "When it’s ready, or why there isn’t one today.", notifyBriefing) {
+                        ToggleRow(stringResource(R.string.settings_briefing_notify), stringResource(R.string.settings_briefing_notify_detail), notifyBriefing) {
                             notifyBriefing = it
                             BackgroundWork.setNotifyBriefing(context, it)
                             if (it) askForNotifications()
                         }
-                        ChoiceRow("Time", briefing.time, listOf("05:30", "06:00", "06:30", "07:00", "07:30", "08:00", "09:00")) { save(PreferenceChanges(briefing = briefing.copy(time = it, timezone = TimeZone.getDefault().id))) }
-                        ChoiceRow("Length", "${briefing.length} min", listOf("5 min", "10 min", "15 min")) { save(PreferenceChanges(briefing = briefing.copy(length = it.removeSuffix(" min").toInt()))) }
-                        ChoiceRow("From", sourceLabel(briefing.source), listOf("Yesterday’s saves", "Newest unread")) {
-                            save(PreferenceChanges(briefing = briefing.copy(source = if (it == "Newest unread") BriefingSource("unread", limit = 10) else BriefingSource("recent"))))
+                        ChoiceRow(stringResource(R.string.settings_briefing_time), briefing.time, listOf("05:30", "06:00", "06:30", "07:00", "07:30", "08:00", "09:00"), { it }) { save(PreferenceChanges(briefing = briefing.copy(time = it, timezone = TimeZone.getDefault().id))) }
+                        ChoiceRow(stringResource(R.string.settings_briefing_length), briefing.length, listOf(5, 10, 15), { stringResource(R.string.settings_minutes, it) }) { save(PreferenceChanges(briefing = briefing.copy(length = it))) }
+                        ChoiceRow(stringResource(R.string.settings_briefing_from), briefing.source.kind == "unread", listOf(false, true), { stringResource(if (it) R.string.settings_briefing_unread else R.string.settings_briefing_recent) }) {
+                            save(PreferenceChanges(briefing = briefing.copy(source = if (it) BriefingSource("unread", limit = 10) else BriefingSource("recent"))))
                         }
                     }
                 }
             }
-            item { Section("Highlight review") }
+            item { Section(stringResource(R.string.settings_section_review)) }
             item {
                 val review = preferences?.review ?: ReviewSettings()
                 Column {
-                    ToggleRow("Today’s review", "A few of your highlights come back each day at the top of the library, a week after you make them.", review.enabled, enabled = preferences != null) {
+                    ToggleRow(stringResource(R.string.settings_review_enabled), stringResource(R.string.settings_review_enabled_detail), review.enabled, enabled = preferences != null) {
                         save(PreferenceChanges(review = review.copy(enabled = it)))
                     }
                     if (review.enabled) {
-                        ChoiceRow("Each day", "${review.perDay} highlights", listOf("3 highlights", "5 highlights", "10 highlights")) { save(PreferenceChanges(review = review.copy(perDay = it.substringBefore(" ").toInt()))) }
-                        ToggleRow("In the briefing", "Close the daily briefing with one or two of them, at no extra cost.", review.inBriefing, enabled = preferences != null) {
+                        ChoiceRow(stringResource(R.string.settings_review_per_day), review.perDay, listOf(3, 5, 10), { pluralStringResource(R.plurals.settings_review_highlights, it, it) }) { save(PreferenceChanges(review = review.copy(perDay = it))) }
+                        ToggleRow(stringResource(R.string.settings_review_in_briefing), stringResource(R.string.settings_review_in_briefing_detail), review.inBriefing, enabled = preferences != null) {
                             save(PreferenceChanges(review = review.copy(inBriefing = it)))
                         }
                     }
                 }
             }
-            item { Section("App lock") }
+            item { Section(stringResource(R.string.settings_section_lock)) }
             item {
                 val lock = context.wallaby.appLock
                 val canLock = AppLocks.available(context)
                 Column {
                     ToggleRow(
-                        "Lock Wallaby",
-                        if (canLock) "Ask for your fingerprint, face or screen lock to open Wallaby. The recent apps screen shows no picture of it." else "Set a screen lock on this phone first.",
+                        stringResource(R.string.settings_lock),
+                        stringResource(if (canLock) R.string.settings_lock_detail else R.string.settings_lock_unavailable),
                         lockOn,
                         enabled = canLock || lockOn,
                     ) {
@@ -179,51 +186,51 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onFeeds: () -> Unit, bot
                         (context as? com.vibewatch.wallaby.MainActivity)?.hideFromRecents(it)
                     }
                     if (lockOn) {
-                        ChoiceRow("Lock", AppLock.label(lockAfter), AppLock.choices.map(AppLock::label)) { label ->
-                            lockAfter = AppLock.choices.first { AppLock.label(it) == label }
+                        ChoiceRow(stringResource(R.string.settings_lock_after), lockAfter, AppLock.choices, { AppLock.label(it) }) { choice ->
+                            lockAfter = choice
                             lock.set(true, lockAfter)
                             AppLocks.save(context, lock)
                         }
                     }
                 }
             }
-            item { Section("Saving") }
+            item { Section(stringResource(R.string.settings_section_saving)) }
             item {
-                ToggleRow("Offer to save copied links", "When you come back with a new link copied, ask once whether to save it. Wallaby reads the clipboard only when it changed, and on Android 12 and later only when it holds a link.", offerCopied) {
+                ToggleRow(stringResource(R.string.settings_copied_links), stringResource(R.string.settings_copied_links_detail), offerCopied) {
                     offerCopied = it
                     CopiedLinks.setEnabled(context, it)
                 }
             }
-            item { Section("Reading") }
+            item { Section(stringResource(R.string.settings_section_reading)) }
             item {
-                ToggleRow("Archive articles read to the end", "Reach the end of an article and it moves to the archive. Either way, Archive and next at the end goes on to the next article in the list.", archiveRead) {
+                ToggleRow(stringResource(R.string.settings_archive_read), stringResource(R.string.settings_archive_read_detail), archiveRead) {
                     archiveRead = it
                     ReaderSettings(context).archiveRead = it
                 }
             }
-            item { Section("Subscriptions") }
+            item { Section(stringResource(R.string.settings_section_subscriptions)) }
             item {
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable(onClick = onFeeds).padding(horizontal = 24.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("Sites you follow", style = MaterialTheme.typography.bodyLarge)
-                        Text("RSS and Atom feeds whose new posts arrive in your library. Follow a site from the share menu.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.settings_feeds), style = MaterialTheme.typography.bodyLarge)
+                        Text(stringResource(R.string.settings_feeds_detail), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
-            item { Section("Offline") }
+            item { Section(stringResource(R.string.settings_section_offline)) }
             item {
-                ToggleRow("Keep articles for offline", "On Wi-Fi: your listen queue, then the newest unread and starred articles, with their voice.", offlineEnabled) {
+                ToggleRow(stringResource(R.string.settings_offline), stringResource(R.string.settings_offline_detail), offlineEnabled) {
                     offlineEnabled = it
                     offline.enabled = it
                     if (it) BackgroundWork.prefetchNow(context)
                 }
             }
             item {
-                ChoiceRow("Storage limit", "$limit MB", OfflineSettings.limits.map { "$it MB" }) {
-                    limit = it.removeSuffix(" MB").toInt()
+                ChoiceRow(stringResource(R.string.settings_storage_limit), limit, OfflineSettings.limits, { stringResource(R.string.settings_megabytes, it) }) {
+                    limit = it
                     offline.limitMb = limit
                     graph.store.limitBytes = limit * 1024L * 1024L
                     graph.store.evict()
@@ -232,21 +239,21 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onFeeds: () -> Unit, bot
             }
             item {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Using ${"%.1f".format(used / 1024.0 / 1024.0)} MB", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { BackgroundWork.prefetchNow(context) }) { Text("Save now") }
-                    OutlinedButton(onClick = { confirmClear = true }) { Text("Clear") }
+                    Text(stringResource(R.string.settings_storage_used, used / 1024.0 / 1024.0), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { BackgroundWork.prefetchNow(context) }) { Text(stringResource(R.string.settings_save_now)) }
+                    OutlinedButton(onClick = { confirmClear = true }) { Text(stringResource(R.string.settings_clear)) }
                 }
             }
-            item { Section("Studio") }
+            item { Section(stringResource(R.string.settings_section_studio)) }
             item {
                 val language = preferences?.translationLanguage ?: "zh-CN"
-                ChoiceRow("Translate into", languages[language] ?: language, languages.values.toList()) { label ->
-                    languages.entries.firstOrNull { it.value == label }?.let { save(PreferenceChanges(translationLanguage = it.key)) }
+                ChoiceRow(stringResource(R.string.settings_translate_into), language, languages.keys.toList(), { languages[it]?.let { name -> stringResource(name) } ?: it }) {
+                    save(PreferenceChanges(translationLanguage = it))
                 }
             }
-            item { Section("Privacy") }
+            item { Section(stringResource(R.string.settings_section_privacy)) }
             item {
-                ToggleRow("Share usage counts with my instance", "Minutes listened and features used, never article text. Only your instance’s administrator sees totals.", preferences?.usageMetrics != false, enabled = preferences != null) {
+                ToggleRow(stringResource(R.string.settings_usage), stringResource(R.string.settings_usage_detail), preferences?.usageMetrics != false, enabled = preferences != null) {
                     save(PreferenceChanges(usageMetrics = it))
                 }
             }
@@ -256,8 +263,8 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onFeeds: () -> Unit, bot
     if (confirmClear) {
         AlertDialog(
             onDismissRequest = { confirmClear = false },
-            title = { Text("Clear offline data?") },
-            text = { Text("Articles and voice saved on this phone are removed. Your library on the instance is not changed.") },
+            title = { Text(stringResource(R.string.settings_clear_title)) },
+            text = { Text(stringResource(R.string.settings_clear_text)) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmClear = false
@@ -266,25 +273,23 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onFeeds: () -> Unit, bot
                     graph.store.clear()
                     graph.store.putChanges(pending)
                     used = graph.store.usedBytes()
-                }) { Text("Clear") }
+                }) { Text(stringResource(R.string.settings_clear)) }
             },
-            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text(stringResource(R.string.action_cancel)) } },
         )
     }
 }
 
 private val languages = linkedMapOf(
-    "zh-CN" to "Chinese (Simplified)", "zh-TW" to "Chinese (Traditional)", "ja" to "Japanese", "ko" to "Korean",
-    "es" to "Spanish", "fr" to "French", "de" to "German", "pt" to "Portuguese", "en" to "English",
+    "zh-CN" to R.string.settings_language_zh_cn, "zh-TW" to R.string.settings_language_zh_tw, "ja" to R.string.settings_language_ja, "ko" to R.string.settings_language_ko,
+    "es" to R.string.settings_language_es, "fr" to R.string.settings_language_fr, "de" to R.string.settings_language_de, "pt" to R.string.settings_language_pt, "en" to R.string.settings_language_en,
 )
-
-private fun sourceLabel(source: BriefingSource) = if (source.kind == "unread") "Newest unread" else "Yesterday’s saves"
 
 @Composable
 private fun Section(title: String) {
     Column {
         HorizontalDivider(Modifier.padding(top = 8.dp))
-        Text(title.uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 24.dp, top = 16.dp, bottom = 4.dp))
+        Text(title.uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 24.dp, top = 16.dp, bottom = 4.dp).semantics { heading() })
     }
 }
 
@@ -306,14 +311,14 @@ private fun ToggleRow(title: String, detail: String, checked: Boolean, enabled: 
 }
 
 @Composable
-private fun ChoiceRow(title: String, value: String, options: List<String>, onChoose: (String) -> Unit) {
+private fun <T> ChoiceRow(title: String, value: T, options: List<T>, label: @Composable (T) -> String, onChoose: (T) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
         androidx.compose.foundation.layout.Box {
-            TextButton(onClick = { open = true }) { Text(value) }
+            TextButton(onClick = { open = true }) { Text(label(value)) }
             DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                options.forEach { option -> DropdownMenuItem(text = { Text(option) }, onClick = { open = false; onChoose(option) }) }
+                options.forEach { option -> DropdownMenuItem(text = { Text(label(option)) }, onClick = { open = false; onChoose(option) }) }
             }
         }
     }

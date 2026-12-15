@@ -46,11 +46,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.vibewatch.wallaby.R
 import com.vibewatch.wallaby.app.AppGraph
 import com.vibewatch.wallaby.core.api.QueueItem
 import com.vibewatch.wallaby.core.listen.Track
@@ -62,6 +65,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun QueueScreen(graph: AppGraph, onBack: () -> Unit, bottomInset: Dp = 0.dp) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val listen by graph.listen.states.collectAsState()
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -71,7 +75,7 @@ fun QueueScreen(graph: AppGraph, onBack: () -> Unit, bottomInset: Dp = 0.dp) {
 
     fun change(action: suspend () -> List<QueueItem>) {
         scope.launch {
-            runCatching { action() }.onSuccess(graph.listen::setQueue).onFailure { snackbar.showSnackbar(it.message ?: "The queue could not be changed.") }
+            runCatching { action() }.onSuccess(graph.listen::setQueue).onFailure { snackbar.showSnackbar(it.message ?: resources.getString(R.string.reader_error_queue)) }
         }
     }
 
@@ -84,11 +88,11 @@ fun QueueScreen(graph: AppGraph, onBack: () -> Unit, bottomInset: Dp = 0.dp) {
         modifier = Modifier.testTag("queue-screen"),
         topBar = {
             TopAppBar(
-                title = { Text("Listen queue") },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") } },
+                title = { Text(stringResource(R.string.queue_title)) },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.action_back)) } },
                 actions = {
-                    IconButton(onClick = { change { graph.library.api.enqueueUnread().second } }) { Icon(Icons.Rounded.PlaylistAdd, "Add unread articles") }
-                    if (listen.queue.isNotEmpty()) IconButton(onClick = { confirmClear = true }) { Icon(Icons.Rounded.DeleteSweep, "Clear the queue") }
+                    IconButton(onClick = { change { graph.library.api.enqueueUnread().second } }) { Icon(Icons.Rounded.PlaylistAdd, stringResource(R.string.queue_add_unread)) }
+                    if (listen.queue.isNotEmpty()) IconButton(onClick = { confirmClear = true }) { Icon(Icons.Rounded.DeleteSweep, stringResource(R.string.queue_clear)) }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )
@@ -98,7 +102,7 @@ fun QueueScreen(graph: AppGraph, onBack: () -> Unit, bottomInset: Dp = 0.dp) {
     ) { padding ->
         if (listen.queue.isEmpty()) {
             Box(Modifier.padding(padding).fillMaxSize()) {
-                EmptyState(Icons.Rounded.Podcasts, "Nothing queued", "Long-press an article and choose Add to listen queue, or add your unread articles, and they play one after another.", "Add unread articles", onAction = {
+                EmptyState(Icons.Rounded.Podcasts, stringResource(R.string.queue_empty_title), stringResource(R.string.queue_empty_body), stringResource(R.string.queue_add_unread), onAction = {
                     change { graph.library.api.enqueueUnread().second }
                 })
             }
@@ -111,7 +115,7 @@ fun QueueScreen(graph: AppGraph, onBack: () -> Unit, bottomInset: Dp = 0.dp) {
                 item(key = "play") {
                     Button(onClick = { listen.queue.firstOrNull()?.let(::play) }, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Rounded.PlayArrow, null)
-                        Text("  Play the queue")
+                        Text("  ${stringResource(R.string.queue_play)}")
                     }
                 }
                 itemsIndexed(listen.queue, key = { _, item -> item.id }) { index, item ->
@@ -134,10 +138,10 @@ fun QueueScreen(graph: AppGraph, onBack: () -> Unit, bottomInset: Dp = 0.dp) {
     if (confirmClear) {
         AlertDialog(
             onDismissRequest = { confirmClear = false },
-            title = { Text("Clear the listen queue?") },
-            text = { Text("The articles stay in your library; only the queue is emptied, here and on the web.") },
-            confirmButton = { TextButton(onClick = { confirmClear = false; change { graph.library.api.clearQueue(); emptyList() } }) { Text("Clear") } },
-            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
+            title = { Text(stringResource(R.string.queue_clear_title)) },
+            text = { Text(stringResource(R.string.queue_clear_body)) },
+            confirmButton = { TextButton(onClick = { confirmClear = false; change { graph.library.api.clearQueue(); emptyList() } }) { Text(stringResource(R.string.queue_clear_confirm)) } },
+            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text(stringResource(R.string.action_cancel)) } },
         )
     }
 }
@@ -156,14 +160,14 @@ private fun QueueRow(track: Track, playing: Boolean, onPlay: () -> Unit, onUp: (
                 Text(track.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 val detail = listOfNotNull(
                     track.subtitle.removePrefix("www.").takeIf { it.isNotBlank() },
-                    (track as? Track.Article)?.resumeParagraph?.takeIf { it > 0 }?.let { "from paragraph ${it + 1}" },
-                    if (playing) "playing" else null,
+                    (track as? Track.Article)?.resumeParagraph?.takeIf { it > 0 }?.let { stringResource(R.string.queue_from_paragraph, it + 1) },
+                    if (playing) stringResource(R.string.queue_playing) else null,
                 ).joinToString(" · ")
                 if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            IconButton(onClick = { onUp?.invoke() }, enabled = onUp != null) { Icon(Icons.Rounded.KeyboardArrowUp, "Move up") }
-            IconButton(onClick = { onDown?.invoke() }, enabled = onDown != null) { Icon(Icons.Rounded.KeyboardArrowDown, "Move down") }
-            IconButton(onClick = onRemove) { Icon(Icons.Rounded.RemoveCircleOutline, "Remove from the queue") }
+            IconButton(onClick = { onUp?.invoke() }, enabled = onUp != null) { Icon(Icons.Rounded.KeyboardArrowUp, stringResource(R.string.queue_move_up)) }
+            IconButton(onClick = { onDown?.invoke() }, enabled = onDown != null) { Icon(Icons.Rounded.KeyboardArrowDown, stringResource(R.string.queue_move_down)) }
+            IconButton(onClick = onRemove) { Icon(Icons.Rounded.RemoveCircleOutline, stringResource(R.string.queue_remove)) }
         }
     }
 }

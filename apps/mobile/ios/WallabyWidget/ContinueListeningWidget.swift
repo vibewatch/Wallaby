@@ -48,6 +48,7 @@ struct ContinueListeningWidget: Widget {
 struct ContinueListeningView: View {
     let widget: ListenWidgetSnapshot
     @Environment(\.widgetFamily) private var family
+    @ScaledMetric(relativeTo: .title) private var playSize: CGFloat = 36
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -70,7 +71,7 @@ struct ContinueListeningView: View {
                 if widget.canPlay {
                     Button(intent: ToggleListeningIntent()) {
                         Image(systemName: widget.playing ? "pause.circle.fill" : "play.circle.fill")
-                            .font(.system(size: 36))
+                            .font(.system(size: playSize))
                             .accessibilityLabel(widget.playing ? "Pause" : "Play")
                     }
                     .buttonStyle(.plain)

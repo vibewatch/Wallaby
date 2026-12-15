@@ -14,6 +14,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.vibewatch.wallaby.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 
@@ -26,8 +28,8 @@ fun LockedScreen(onUnlock: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(Icons.Rounded.Lock, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.primary)
-        Text("Wallaby is locked", style = MaterialTheme.typography.titleLarge)
-        Text("Unlock with your fingerprint, face, or screen lock.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Button(onClick = onUnlock) { Text("Unlock") }
+        Text(stringResource(R.string.lock_title), style = MaterialTheme.typography.titleLarge)
+        Text(stringResource(R.string.lock_detail), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Button(onClick = onUnlock) { Text(stringResource(R.string.lock_unlock)) }
     }
 }

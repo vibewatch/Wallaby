@@ -42,11 +42,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import com.vibewatch.wallaby.R
 import com.vibewatch.wallaby.app.AppGraph
 import com.vibewatch.wallaby.core.api.Book
 import com.vibewatch.wallaby.scan.TextScan
@@ -62,6 +65,7 @@ import java.io.File
 @Composable
 fun PassageScreen(graph: AppGraph, onBack: () -> Unit, onAdded: (bookId: String) -> Unit, bottomInset: Dp = 0.dp) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     var title by rememberSaveable { mutableStateOf("") }
     var author by rememberSaveable { mutableStateOf("") }
@@ -81,8 +85,8 @@ fun PassageScreen(graph: AppGraph, onBack: () -> Unit, onAdded: (bookId: String)
         error = null
         scope.launch {
             runCatching { TextScan.read(context, uri) }
-                .onSuccess { text -> if (text.isBlank()) error = "No text was found in the photo." else passage = if (passage.isBlank()) text else "$passage\n\n$text" }
-                .onFailure { error = it.message ?: "The photo could not be read." }
+                .onSuccess { text -> if (text.isBlank()) error = resources.getString(R.string.passage_no_text) else passage = if (passage.isBlank()) text else "$passage\n\n$text" }
+                .onFailure { error = it.message ?: resources.getString(R.string.passage_error_photo) }
             if (delete) uri.path?.let { File(context.cacheDir, "scans/${File(it).name}").delete() }
             reading = false
         }
@@ -104,11 +108,11 @@ fun PassageScreen(graph: AppGraph, onBack: () -> Unit, onAdded: (bookId: String)
         scope.launch {
             runCatching { graph.api.addPassage(title, author, passage, note, page.trim().toIntOrNull()) }
                 .onSuccess {
-                    val added = "Added to ${it.book.title}"
+                    val added = resources.getString(R.string.passage_added_to, it.book.title)
                     androidx.core.content.ContextCompat.getMainExecutor(context).execute { Toast.makeText(context, added, Toast.LENGTH_SHORT).show() }
                     onAdded(it.book.id)
                 }
-                .onFailure { error = it.message ?: "The passage could not be added." }
+                .onFailure { error = it.message ?: resources.getString(R.string.passage_error_add) }
             adding = false
         }
     }
@@ -117,8 +121,8 @@ fun PassageScreen(graph: AppGraph, onBack: () -> Unit, onAdded: (bookId: String)
         modifier = Modifier.testTag("passage-screen"),
         topBar = {
             TopAppBar(
-                title = { Text("Book passage") },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") } },
+                title = { Text(stringResource(R.string.passage_title)) },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.action_back)) } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )
         },
@@ -130,21 +134,21 @@ fun PassageScreen(graph: AppGraph, onBack: () -> Unit, onAdded: (bookId: String)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = ::takePhoto, enabled = !reading) {
                     Icon(Icons.Rounded.PhotoCamera, null)
-                    Text("Photograph the page", Modifier.padding(start = 8.dp))
+                    Text(stringResource(R.string.passage_photograph), Modifier.padding(start = 8.dp))
                 }
                 OutlinedButton(onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = !reading) {
-                    Icon(Icons.Rounded.PhotoLibrary, "Choose a photo")
+                    Icon(Icons.Rounded.PhotoLibrary, stringResource(R.string.passage_choose_photo))
                 }
             }
             OutlinedTextField(
                 value = passage,
                 onValueChange = { passage = it },
-                label = { Text(if (reading) "Reading the photo…" else "Passage") },
-                supportingText = { Text("Keep just the lines you want: the photo's whole page is read.") },
+                label = { Text(stringResource(if (reading) R.string.passage_reading_photo else R.string.passage_passage)) },
+                supportingText = { Text(stringResource(R.string.passage_hint)) },
                 minLines = 4,
                 modifier = Modifier.fillMaxWidth().testTag("passage"),
             )
-            OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Book") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("book-title"))
+            OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text(stringResource(R.string.passage_book)) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("book-title"))
             // The books passages went to lately, to add to the same one again.
             val suggestions = books.filter { title.isBlank() || (it.title.contains(title.trim(), ignoreCase = true) && it.title != title) }.take(3)
             if (suggestions.isNotEmpty()) {
@@ -152,22 +156,22 @@ fun PassageScreen(graph: AppGraph, onBack: () -> Unit, onAdded: (bookId: String)
                     suggestions.forEach { book -> AssistChip(onClick = { title = book.title; author = book.author }, label = { Text(book.title, maxLines = 1) }) }
                 }
             }
-            OutlinedTextField(value = author, onValueChange = { author = it }, label = { Text("Author") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = author, onValueChange = { author = it }, label = { Text(stringResource(R.string.passage_author)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(
                 value = page,
                 onValueChange = { value -> page = value.filter(Char::isDigit).take(6) },
-                label = { Text("Page") },
+                label = { Text(stringResource(R.string.passage_page)) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.fillMaxWidth(),
             )
-            OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text("Note") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text(stringResource(R.string.reader_note)) }, minLines = 2, modifier = Modifier.fillMaxWidth())
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
             Button(
                 onClick = ::add,
                 enabled = !adding && !reading && title.isNotBlank() && passage.isNotBlank(),
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text(if (adding) "Adding…" else "Add passage") }
+            ) { Text(stringResource(if (adding) R.string.passage_adding else R.string.passage_add)) }
         }
     }
 }

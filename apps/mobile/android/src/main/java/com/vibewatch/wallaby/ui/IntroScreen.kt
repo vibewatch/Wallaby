@@ -29,6 +29,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.annotation.StringRes
+import com.vibewatch.wallaby.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -37,13 +40,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
-private class IntroPage(val icon: ImageVector, val title: String, val body: String)
+private class IntroPage(val icon: ImageVector, @StringRes val title: Int, @StringRes val body: Int)
 
 private val pages = listOf(
-    IntroPage(Icons.Rounded.IosShare, "Save from any app", "Share a link to Wallaby to save it. You can add tags, or follow the site’s feed, right from the share card."),
-    IntroPage(Icons.Rounded.OfflinePin, "Read anywhere", "Recent articles are kept on the phone. Read, highlight, tag and archive offline; your changes are sent when you’re back online."),
-    IntroPage(Icons.Rounded.Headphones, "Listen", "Any article can be read aloud on the phone, from the lock screen or your headphones, even without a connection."),
-    IntroPage(Icons.Rounded.AutoAwesome, "Ask and get a briefing", "Ask your library a question, with answers that point to the paragraph, and get a daily briefing of your recent saves."),
+    IntroPage(Icons.Rounded.IosShare, R.string.intro_save_title, R.string.intro_save_body),
+    IntroPage(Icons.Rounded.OfflinePin, R.string.intro_read_title, R.string.intro_read_body),
+    IntroPage(Icons.Rounded.Headphones, R.string.intro_listen_title, R.string.intro_listen_body),
+    IntroPage(Icons.Rounded.AutoAwesome, R.string.intro_ask_title, R.string.intro_ask_body),
 )
 
 /** A short introduction shown once after connecting for the first time. */
@@ -52,9 +55,10 @@ fun IntroScreen(onDone: () -> Unit) {
     val pager = rememberPagerState { pages.size }
     val scope = rememberCoroutineScope()
     val last = pager.currentPage == pages.lastIndex
+    val position = stringResource(R.string.intro_page, pager.currentPage + 1, pages.size)
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            TextButton(onClick = onDone, modifier = Modifier.testTag("intro-skip")) { Text("Skip") }
+            TextButton(onClick = onDone, modifier = Modifier.testTag("intro-skip")) { Text(stringResource(R.string.intro_skip)) }
         }
         HorizontalPager(pager, Modifier.weight(1f)) { index ->
             val page = pages[index]
@@ -63,13 +67,13 @@ fun IntroScreen(onDone: () -> Unit) {
                     Icon(page.icon, null, Modifier.size(44.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
                 }
                 Spacer(Modifier.height(32.dp))
-                Text(page.title, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
+                Text(stringResource(page.title), style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(12.dp))
-                Text(page.body, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(page.body), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         Row(
-            Modifier.fillMaxWidth().padding(vertical = 16.dp).semantics { contentDescription = "Page ${pager.currentPage + 1} of ${pages.size}" },
+            Modifier.fillMaxWidth().padding(vertical = 16.dp).semantics { contentDescription = position },
             horizontalArrangement = Arrangement.Center,
         ) {
             pages.indices.forEach { index ->
@@ -84,6 +88,6 @@ fun IntroScreen(onDone: () -> Unit) {
         Button(
             onClick = { if (last) onDone() else scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } },
             modifier = Modifier.fillMaxWidth().height(52.dp).testTag("intro-next"),
-        ) { Text(if (last) "Start reading" else "Next") }
+        ) { Text(stringResource(if (last) R.string.intro_start else R.string.intro_next)) }
     }
 }

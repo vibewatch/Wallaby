@@ -11,7 +11,7 @@ struct ReviewCard: View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("TODAY’S REVIEW").font(.caption.bold()).foregroundStyle(.secondary)
-                Text("\(items.count) \(items.count == 1 ? "highlight" : "highlights") from your reading").font(.headline)
+                Text("\(items.count) highlights from your reading").font(.headline)
             }
             .accessibilityElement(children: .combine)
             ForEach(items, id: \.annotation.id) { item in

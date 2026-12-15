@@ -1,5 +1,8 @@
 package com.vibewatch.wallaby.ui
 
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
+import com.vibewatch.wallaby.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -36,16 +39,18 @@ import com.vibewatch.wallaby.core.api.ReviewResult
 /** "Today's review": a few old highlights to mark remembered, or to see again soon. */
 @Composable
 fun ReviewCard(items: List<ReviewItem>, onOpen: (ReviewItem) -> Unit, onAnswer: (ReviewItem, ReviewResult) -> Unit) {
+    val againDescription = stringResource(R.string.review_again_description)
+    val rememberedDescription = stringResource(R.string.review_remembered)
     Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth().testTag("review")) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Column {
-                Text("Today’s review", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Text("${items.size} ${if (items.size == 1) "highlight" else "highlights"} from your reading", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.review_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(pluralStringResource(R.plurals.review_highlights, items.size, items.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             items.forEachIndexed { index, item ->
                 if (index > 0) HorizontalDivider()
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(Modifier.clickable(onClickLabel = "Open the highlight") { onOpen(item) }) {
+                    Row(Modifier.clickable(onClickLabel = stringResource(R.string.review_open)) { onOpen(item) }) {
                         Box(Modifier.width(3.dp).height(48.dp).background(Color(0xFFF4D35E)))
                         Column(Modifier.padding(start = 10.dp)) {
                             Text(item.annotation.quote, style = MaterialTheme.typography.bodyLarge, fontFamily = FontFamily.Serif, maxLines = 6, overflow = TextOverflow.Ellipsis)
@@ -54,13 +59,13 @@ fun ReviewCard(items: List<ReviewItem>, onOpen: (ReviewItem) -> Unit, onAnswer: 
                         }
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                        OutlinedButton(onClick = { onAnswer(item, ReviewResult.Again) }, modifier = Modifier.semantics { contentDescription = "See again soon" }) {
+                        OutlinedButton(onClick = { onAnswer(item, ReviewResult.Again) }, modifier = Modifier.semantics { contentDescription = againDescription }) {
                             Icon(Icons.Rounded.Replay, null, Modifier.padding(end = 6.dp))
-                            Text("See again")
+                            Text(stringResource(R.string.review_again))
                         }
-                        OutlinedButton(onClick = { onAnswer(item, ReviewResult.Remembered) }, modifier = Modifier.semantics { contentDescription = "Remembered" }) {
+                        OutlinedButton(onClick = { onAnswer(item, ReviewResult.Remembered) }, modifier = Modifier.semantics { contentDescription = rememberedDescription }) {
                             Icon(Icons.Rounded.Check, null, Modifier.padding(end = 6.dp))
-                            Text("Remembered")
+                            Text(stringResource(R.string.review_remembered))
                         }
                     }
                 }

@@ -1,5 +1,8 @@
 package com.vibewatch.wallaby.ui
 
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalResources
+import com.vibewatch.wallaby.R
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -50,15 +53,16 @@ fun FeedsScreen(graph: AppGraph, onBack: () -> Unit, bottomInset: Dp = 0.dp) {
     var confirm by remember { mutableStateOf<Feed?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val resources = LocalResources.current
     BackHandler(onBack = onBack)
     LaunchedEffect(graph) {
-        runCatching { graph.api.feeds() }.onSuccess { feeds = it }.onFailure { error = it.message ?: "Your subscriptions could not load." }
+        runCatching { graph.api.feeds() }.onSuccess { feeds = it }.onFailure { error = it.message ?: resources.getString(R.string.feeds_not_loaded) }
     }
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Subscriptions") },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") } },
+                title = { Text(stringResource(R.string.feeds_title)) },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.action_back)) } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )
         },
@@ -67,9 +71,9 @@ fun FeedsScreen(graph: AppGraph, onBack: () -> Unit, bottomInset: Dp = 0.dp) {
     ) { padding ->
         val list = feeds
         when {
-            error != null -> EmptyState(Icons.Rounded.CloudOff, "Can’t load your subscriptions", error!!, modifier = Modifier.padding(padding))
+            error != null -> EmptyState(Icons.Rounded.CloudOff, stringResource(R.string.feeds_error_title), error!!, modifier = Modifier.padding(padding))
             list == null -> {}
-            list.isEmpty() -> EmptyState(Icons.Rounded.RssFeed, "No subscriptions yet", "Share a page from a blog or news site to Wallaby and choose Follow this site. New posts then arrive in your library.", modifier = Modifier.padding(padding))
+            list.isEmpty() -> EmptyState(Icons.Rounded.RssFeed, stringResource(R.string.feeds_empty), stringResource(R.string.feeds_empty_body), modifier = Modifier.padding(padding))
             else -> LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp + bottomInset)) {
                 items(list, key = { it.id }) { feed ->
                     ListItem(
@@ -77,12 +81,12 @@ fun FeedsScreen(graph: AppGraph, onBack: () -> Unit, bottomInset: Dp = 0.dp) {
                         headlineContent = { Text(feed.displayTitle, maxLines = 1) },
                         supportingContent = {
                             Text(
-                                feed.error?.let { "Last check failed: $it" } ?: (feed.siteUrl ?: feed.url).removePrefix("https://").removePrefix("http://").removeSuffix("/"),
+                                feed.error?.let { stringResource(R.string.feeds_last_check_failed, it) } ?: (feed.siteUrl ?: feed.url).removePrefix("https://").removePrefix("http://").removeSuffix("/"),
                                 color = if (feed.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 2,
                             )
                         },
-                        trailingContent = { IconButton(onClick = { confirm = feed }) { Icon(Icons.Rounded.DeleteOutline, "Unfollow ${feed.displayTitle}") } },
+                        trailingContent = { IconButton(onClick = { confirm = feed }) { Icon(Icons.Rounded.DeleteOutline, stringResource(R.string.feeds_unfollow_feed, feed.displayTitle)) } },
                     )
                 }
             }
@@ -91,19 +95,19 @@ fun FeedsScreen(graph: AppGraph, onBack: () -> Unit, bottomInset: Dp = 0.dp) {
     confirm?.let { feed ->
         AlertDialog(
             onDismissRequest = { confirm = null },
-            title = { Text("Unfollow ${feed.displayTitle}?") },
-            text = { Text("New posts stop arriving. Articles already saved stay in your library.") },
+            title = { Text(stringResource(R.string.feeds_unfollow_title, feed.displayTitle)) },
+            text = { Text(stringResource(R.string.feeds_unfollow_body)) },
             confirmButton = {
                 TextButton(onClick = {
                     confirm = null
                     scope.launch {
                         runCatching { graph.api.unsubscribe(feed.id) }
                             .onSuccess { feeds = feeds.orEmpty() - feed }
-                            .onFailure { snackbar.showSnackbar(it.message ?: "The subscription could not be removed.") }
+                            .onFailure { snackbar.showSnackbar(it.message ?: resources.getString(R.string.feeds_not_removed)) }
                     }
-                }) { Text("Unfollow", color = MaterialTheme.colorScheme.error) }
+                }) { Text(stringResource(R.string.action_unfollow), color = MaterialTheme.colorScheme.error) }
             },
-            dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirm = null }) { Text(stringResource(R.string.action_cancel)) } },
         )
     }
 }

@@ -36,6 +36,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -45,6 +51,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
+import com.vibewatch.wallaby.R
 import com.vibewatch.wallaby.app.AppGraph
 import com.vibewatch.wallaby.core.api.Annotation
 import com.vibewatch.wallaby.core.api.CitedSource
@@ -88,6 +95,7 @@ fun ReaderScreen(
     onProgress: (Double) -> Unit = {},
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val dark = isSystemInDarkTheme()
     val api = graph.api
     val library = graph.library
@@ -131,12 +139,12 @@ fun ReaderScreen(
                 else if (!scrolled && fresh.readingProgress > progress + 0.02 && fresh.readingProgress < 0.98) { progress = fresh.readingProgress; jumpTo = fresh.readingProgress }
                 entry = fresh
             }
-            .onFailure { if (entry == null) error = it.message ?: "The article could not load." }
+            .onFailure { if (entry == null) error = it.message ?: resources.getString(R.string.reader_error_article) }
         if (entry != null) graph.backend.usage(UsageEvent("opened", entryId))
     }
     LaunchedEffect(entryId, textMode) {
         if (!textMode || paragraphs != null) return@LaunchedEffect
-        runCatching { library.paragraphs(entryId) }.onSuccess { paragraphs = it }.onFailure { snackbar.showSnackbar(it.message ?: "The text view could not load.") }
+        runCatching { library.paragraphs(entryId) }.onSuccess { paragraphs = it }.onFailure { snackbar.showSnackbar(it.message ?: resources.getString(R.string.reader_error_text_view)) }
         annotations = runCatching { library.annotations(entryId) }.getOrDefault(emptyList())
         startParagraph?.let { textList.scrollToItem(it.coerceAtLeast(0)) }
         reportUnsynced(context, library, entryId, snackbar)
@@ -159,7 +167,7 @@ fun ReaderScreen(
         scope.launch {
             runCatching { kept { update() } }
                 .onSuccess { updated -> entry = updated.copy(content = entry?.content); onChanged(updated); snackbar.showSnackbar(message) }
-                .onFailure { snackbar.showSnackbar(it.message ?: "The change could not be saved.") }
+                .onFailure { snackbar.showSnackbar(it.message ?: resources.getString(R.string.reader_error_change)) }
         }
     }
 
@@ -168,7 +176,7 @@ fun ReaderScreen(
         scope.launch {
             runCatching { kept { library.update(current, archived = true) } }
                 .onSuccess { onChanged(it); onNext(next.id) }
-                .onFailure { snackbar.showSnackbar(it.message ?: "The change could not be saved.") }
+                .onFailure { snackbar.showSnackbar(it.message ?: resources.getString(R.string.reader_error_change)) }
         }
     }
 
@@ -178,7 +186,7 @@ fun ReaderScreen(
         val current = entry ?: return@LaunchedEffect
         if (progress > 0.97 && !archivedAtEnd && !current.archived && settings.archiveRead) {
             archivedAtEnd = true
-            change({ library.update(current, archived = true) }, "Archived: you read it to the end")
+            change({ library.update(current, archived = true) }, resources.getString(R.string.reader_archived_at_end))
         }
     }
 
@@ -201,10 +209,10 @@ fun ReaderScreen(
                 val language = graph.preferences.value?.translationLanguage ?: graph.loadPreferences()?.translationLanguage
                 var artifact = api.requestArtifact("translation", entryId = entryId, language = language)
                 while (artifact.pending) { delay(2_000); artifact = api.artifact(artifact.id) }
-                translation = Translation.of(artifact) ?: throw WallabyException(artifact.error ?: "The translation could not be made.")
+                translation = Translation.of(artifact) ?: throw WallabyException(artifact.error ?: resources.getString(R.string.reader_error_translation))
                 textMode = true
             } catch (problem: WallabyException) {
-                snackbar.showSnackbar(if (problem.code == "plan_required") "Translations come with Wallaby Plus. See Plans on the web." else problem.message ?: "The translation could not be made.")
+                snackbar.showSnackbar(if (problem.code == "plan_required") resources.getString(R.string.reader_translation_plan) else problem.message ?: resources.getString(R.string.reader_error_translation))
             } finally {
                 translating = false
             }
@@ -216,8 +224,8 @@ fun ReaderScreen(
         val selection = ArticleText.selection(texts, paragraph, range) ?: return
         scope.launch {
             runCatching { kept { library.highlight(entryId, selection) } }
-                .onSuccess { annotations = annotations + it; snackbar.showSnackbar(if (it.id.startsWith("local-")) "Highlighted. It’s saved to Wallaby when you’re back online." else "Highlighted") }
-                .onFailure { snackbar.showSnackbar(it.message ?: "The highlight could not be saved.") }
+                .onSuccess { annotations = annotations + it; snackbar.showSnackbar(resources.getString(if (it.id.startsWith("local-")) R.string.reader_highlighted_offline else R.string.reader_highlighted)) }
+                .onFailure { snackbar.showSnackbar(it.message ?: resources.getString(R.string.reader_error_highlight)) }
         }
     }
 
@@ -230,44 +238,44 @@ fun ReaderScreen(
                     title = {
                         Text(entry?.domain?.removePrefix("www.").orEmpty(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     },
-                    navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") } },
+                    navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.action_back)) } },
                     actions = {
                         val current = entry ?: return@TopAppBar
                         if (!listeningHere) Box {
-                            IconButton(onClick = { if ((current.listenParagraph ?: 0) > 0) listenMenu = true else listen(0) }) { Icon(Icons.Rounded.Headphones, "Listen") }
+                            IconButton(onClick = { if ((current.listenParagraph ?: 0) > 0) listenMenu = true else listen(0) }) { Icon(Icons.Rounded.Headphones, stringResource(R.string.reader_listen)) }
                             DropdownMenu(expanded = listenMenu, onDismissRequest = { listenMenu = false }) {
-                                DropdownMenuItem(text = { Text("Continue from paragraph ${(current.listenParagraph ?: 0) + 1}") }, onClick = { listenMenu = false; listen(current.listenParagraph) })
-                                DropdownMenuItem(text = { Text("Start from the beginning") }, onClick = { listenMenu = false; listen(0) })
+                                DropdownMenuItem(text = { Text(stringResource(R.string.reader_continue_from_paragraph, (current.listenParagraph ?: 0) + 1)) }, onClick = { listenMenu = false; listen(current.listenParagraph) })
+                                DropdownMenuItem(text = { Text(stringResource(R.string.reader_start_from_beginning)) }, onClick = { listenMenu = false; listen(0) })
                             }
                         }
-                        IconButton(onClick = { studio = true }) { Icon(Icons.Rounded.AutoAwesome, "Studio: summary and questions") }
-                        IconButton(onClick = { textMode = !textMode }) { Icon(if (textMode) Icons.Rounded.Article else Icons.Rounded.Notes, if (textMode) "Show the page" else "Show as text, to highlight") }
+                        IconButton(onClick = { studio = true }) { Icon(Icons.Rounded.AutoAwesome, stringResource(R.string.reader_studio)) }
+                        IconButton(onClick = { textMode = !textMode }) { Icon(if (textMode) Icons.Rounded.Article else Icons.Rounded.Notes, stringResource(if (textMode) R.string.reader_show_page else R.string.reader_show_text)) }
                         Box {
-                            IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
+                            IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.action_more)) }
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                 next?.let { following ->
-                                    DropdownMenuItem(text = { Text("Archive and next") }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.ArrowForward, null) }, onClick = { menu = false; archiveAndNext(current, following) })
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.reader_archive_and_next)) }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.ArrowForward, null) }, onClick = { menu = false; archiveAndNext(current, following) })
                                 }
-                                DropdownMenuItem(text = { Text("Text settings") }, leadingIcon = { Icon(Icons.Rounded.TextFields, null) }, onClick = { menu = false; typography = true })
-                                DropdownMenuItem(text = { Text(if (current.tags.isEmpty()) "Add tags" else "Tags") }, leadingIcon = { Icon(Icons.Rounded.Sell, null) }, onClick = { menu = false; tagging = true })
-                                DropdownMenuItem(text = { Text("Highlights") }, leadingIcon = { Icon(Icons.Rounded.BorderColor, null) }, onClick = {
+                                DropdownMenuItem(text = { Text(stringResource(R.string.reader_text_settings)) }, leadingIcon = { Icon(Icons.Rounded.TextFields, null) }, onClick = { menu = false; typography = true })
+                                DropdownMenuItem(text = { Text(stringResource(if (current.tags.isEmpty()) R.string.reader_add_tags else R.string.reader_tags)) }, leadingIcon = { Icon(Icons.Rounded.Sell, null) }, onClick = { menu = false; tagging = true })
+                                DropdownMenuItem(text = { Text(stringResource(R.string.reader_highlights)) }, leadingIcon = { Icon(Icons.Rounded.BorderColor, null) }, onClick = {
                                     menu = false
                                     highlightsOpen = true
                                     scope.launch { annotations = runCatching { library.annotations(entryId) }.getOrDefault(annotations) }
                                 })
                                 DropdownMenuItem(
-                                    text = { Text(if (translating) "Translating…" else if (translation != null) "Hide translation" else "Translate (from ${StudioCredits.translation(current.readingTime * 1_200)} credits)") },
+                                    text = { Text(if (translating) stringResource(R.string.reader_translating) else if (translation != null) stringResource(R.string.reader_hide_translation) else StudioCredits.translation(current.readingTime * 1_200).let { pluralStringResource(R.plurals.reader_translate, it, it) }) },
                                     leadingIcon = { Icon(Icons.Rounded.Translate, null) },
                                     onClick = { menu = false; if (translation != null) translation = null else translate() },
                                 )
-                                DropdownMenuItem(text = { Text("Add to listen queue") }, leadingIcon = { Icon(Icons.Rounded.QueueMusic, null) }, onClick = {
+                                DropdownMenuItem(text = { Text(stringResource(R.string.reader_add_to_queue)) }, leadingIcon = { Icon(Icons.Rounded.QueueMusic, null) }, onClick = {
                                     menu = false
-                                    scope.launch { runCatching { kept { library.enqueue(current) } }.onSuccess { graph.listen.setQueue(it); snackbar.showSnackbar("Added to the listen queue") }.onFailure { snackbar.showSnackbar(it.message ?: "The queue could not be changed.") } }
+                                    scope.launch { runCatching { kept { library.enqueue(current) } }.onSuccess { graph.listen.setQueue(it); snackbar.showSnackbar(resources.getString(R.string.reader_added_to_queue)) }.onFailure { snackbar.showSnackbar(it.message ?: resources.getString(R.string.reader_error_queue)) } }
                                 })
-                                DropdownMenuItem(text = { Text("Share") }, leadingIcon = { Icon(Icons.Rounded.Share, null) }, onClick = { menu = false; share(context, current) })
-                                DropdownMenuItem(text = { Text("Open original") }, leadingIcon = { Icon(Icons.Rounded.OpenInBrowser, null) }, onClick = { menu = false; openInBrowser(context, current.url) })
+                                DropdownMenuItem(text = { Text(stringResource(R.string.reader_share)) }, leadingIcon = { Icon(Icons.Rounded.Share, null) }, onClick = { menu = false; share(context, current) })
+                                DropdownMenuItem(text = { Text(stringResource(R.string.reader_open_original)) }, leadingIcon = { Icon(Icons.Rounded.OpenInBrowser, null) }, onClick = { menu = false; openInBrowser(context, current.url) })
                                 DropdownMenuItem(
-                                    text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
+                                    text = { Text(stringResource(R.string.action_delete), color = MaterialTheme.colorScheme.error) },
                                     leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = MaterialTheme.colorScheme.error) },
                                     onClick = { menu = false; confirmDelete = true },
                                 )
@@ -328,13 +336,13 @@ fun ReaderScreen(
                         finished = progress > 0.92,
                         next = next,
                         onArchiveAndNext = { next?.let { archiveAndNext(current, it) } },
-                        onStar = { change({ library.update(current, starred = !current.starred) }, if (current.starred) "Removed from favorites" else "Added to favorites") },
-                        onArchive = { change({ library.update(current, archived = !current.archived) }, if (current.archived) "Moved back to Unread" else "Archived. Nicely done.") },
+                        onStar = { change({ library.update(current, starred = !current.starred) }, resources.getString(if (current.starred) R.string.reader_star_removed else R.string.state_starred)) },
+                        onArchive = { change({ library.update(current, archived = !current.archived) }, resources.getString(if (current.archived) R.string.reader_marked_unread else R.string.reader_archived)) },
                         onOriginal = { openInBrowser(context, current.url) },
                         modifier = Modifier.align(Alignment.BottomCenter),
                     )
                 }
-                error != null -> EmptyState(Icons.Rounded.ErrorOutline, "This article didn’t open", error!!, "Back to the library", onBack)
+                error != null -> EmptyState(Icons.Rounded.ErrorOutline, stringResource(R.string.reader_error_title), error!!, stringResource(R.string.reader_back_to_library), onBack)
                 else -> CircularProgressIndicator(strokeWidth = 3.dp)
             }
         }
@@ -368,7 +376,7 @@ fun ReaderScreen(
             onEdit = { annotation -> editing = annotation },
             onDelete = { annotation ->
                 scope.launch {
-                    runCatching { kept { library.deleteAnnotation(annotation) } }.onSuccess { annotations = annotations - annotation }.onFailure { snackbar.showSnackbar(it.message ?: "The highlight could not be removed.") }
+                    runCatching { kept { library.deleteAnnotation(annotation) } }.onSuccess { annotations = annotations - annotation }.onFailure { snackbar.showSnackbar(it.message ?: resources.getString(R.string.reader_error_remove_highlight)) }
                 }
             },
         )
@@ -378,7 +386,7 @@ fun ReaderScreen(
     if (tagging && tagged != null) {
         TagEditorSheet(tagged.displayTitle, tagged.tags, library, onDismiss = { tagging = false }) { tags ->
             tagging = false
-            change({ library.setTags(tagged, tags) }, if (tags.isEmpty()) "Tags removed" else "Tagged ${tags.joinToString(" ") { "#$it" }}")
+            change({ library.setTags(tagged, tags) }, if (tags.isEmpty()) resources.getString(R.string.reader_tags_removed) else resources.getString(R.string.reader_tagged, tags.joinToString(" ") { "#$it" }))
         }
     }
 
@@ -386,11 +394,11 @@ fun ReaderScreen(
         var note by remember(annotation.id) { mutableStateOf(annotation.note.orEmpty()) }
         AlertDialog(
             onDismissRequest = { editing = null },
-            title = { Text("Note") },
+            title = { Text(stringResource(R.string.reader_note)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("“${annotation.quote}”", maxLines = 3, overflow = TextOverflow.Ellipsis, fontFamily = FontFamily.Serif, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    OutlinedTextField(note, { note = it }, label = { Text("Your note") }, modifier = Modifier.fillMaxWidth().testTag("note-field"), minLines = 2)
+                    Text(stringResource(R.string.reader_quote, annotation.quote), maxLines = 3, overflow = TextOverflow.Ellipsis, fontFamily = FontFamily.Serif, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedTextField(note, { note = it }, label = { Text(stringResource(R.string.reader_your_note)) }, modifier = Modifier.fillMaxWidth().testTag("note-field"), minLines = 2)
                 }
             },
             confirmButton = {
@@ -399,11 +407,11 @@ fun ReaderScreen(
                     scope.launch {
                         runCatching { kept { library.editNote(annotation, note) } }
                             .onSuccess { edited -> annotations = annotations.map { if (it.id == annotation.id) edited else it } }
-                            .onFailure { snackbar.showSnackbar(it.message ?: "The note could not be saved.") }
+                            .onFailure { snackbar.showSnackbar(it.message ?: resources.getString(R.string.reader_error_note)) }
                     }
-                }) { Text("Save") }
+                }) { Text(stringResource(R.string.action_save)) }
             },
-            dismissButton = { TextButton(onClick = { editing = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { editing = null }) { Text(stringResource(R.string.action_cancel)) } },
         )
     }
 
@@ -411,19 +419,19 @@ fun ReaderScreen(
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             icon = { Icon(Icons.Rounded.DeleteOutline, null) },
-            title = { Text("Delete this article?") },
-            text = { Text("Its saved copy and notes are removed. This cannot be undone.") },
+            title = { Text(stringResource(R.string.reader_delete_title)) },
+            text = { Text(stringResource(R.string.reader_delete_body)) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmDelete = false
                     scope.launch {
                         runCatching { kept { library.delete(entryId) } }
                             .onSuccess { entry = null; onDeleted(entryId) }
-                            .onFailure { snackbar.showSnackbar(it.message ?: "The article could not be deleted.") }
+                            .onFailure { snackbar.showSnackbar(it.message ?: resources.getString(R.string.reader_error_delete)) }
                     }
-                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                }) { Text(stringResource(R.string.action_delete), color = MaterialTheme.colorScheme.error) }
             },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.action_cancel)) } },
         )
     }
 }
@@ -436,10 +444,10 @@ private suspend fun reportUnsynced(context: Context, library: com.vibewatch.wall
     val quotes = library.unsyncedHighlights(entryId)
     if (quotes.isEmpty()) return
     library.dismissUnsyncedHighlights(entryId)
-    val message = if (quotes.size == 1) "A highlight made offline couldn’t be saved: the article’s text changed." else "${quotes.size} highlights made offline couldn’t be saved: the article’s text changed."
-    if (snackbar.showSnackbar(message, actionLabel = "Copy", duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) {
+    val message = context.resources.getQuantityString(R.plurals.reader_unsynced_highlights, quotes.size, quotes.size)
+    if (snackbar.showSnackbar(message, actionLabel = context.getString(R.string.reader_copy), duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) {
         val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
-        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Highlights", quotes.joinToString("\n\n") { "“$it”" }))
+        clipboard.setPrimaryClip(android.content.ClipData.newPlainText(context.getString(R.string.reader_highlights), quotes.joinToString("\n\n") { context.getString(R.string.reader_quote, it) }))
     }
 }
 
@@ -453,19 +461,19 @@ private fun persist(graph: AppGraph, entryId: String, progress: Double) {
 private fun HighlightsSheet(annotations: List<Annotation>, onDismiss: () -> Unit, onOpen: (Annotation) -> Unit, onEdit: (Annotation) -> Unit, onDelete: (Annotation) -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.padding(bottom = 24.dp).navigationBarsPadding()) {
-            Text("Highlights", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+            Text(stringResource(R.string.reader_highlights), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
             if (annotations.isEmpty()) {
-                Text("Switch to the text view and select words to highlight them. Highlights show on the web too.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp))
+                Text(stringResource(R.string.reader_highlights_empty), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp))
             }
             LazyColumn {
                 items(annotations, key = { it.id }) { annotation ->
                     ListItem(
-                        headlineContent = { Text("“${annotation.quote}”", maxLines = 3, overflow = TextOverflow.Ellipsis, fontFamily = FontFamily.Serif) },
+                        headlineContent = { Text(stringResource(R.string.reader_quote, annotation.quote), maxLines = 3, overflow = TextOverflow.Ellipsis, fontFamily = FontFamily.Serif) },
                         supportingContent = annotation.note?.let { note -> { Text(note) } },
                         trailingContent = {
                             Row {
-                                IconButton(onClick = { onEdit(annotation) }) { Icon(Icons.Rounded.EditNote, if (annotation.note == null) "Add a note" else "Edit the note") }
-                                IconButton(onClick = { onDelete(annotation) }) { Icon(Icons.Rounded.DeleteOutline, "Remove highlight") }
+                                IconButton(onClick = { onEdit(annotation) }) { Icon(Icons.Rounded.EditNote, stringResource(if (annotation.note == null) R.string.reader_add_note else R.string.reader_edit_note)) }
+                                IconButton(onClick = { onDelete(annotation) }) { Icon(Icons.Rounded.DeleteOutline, stringResource(R.string.reader_remove_highlight)) }
                             }
                         },
                         modifier = Modifier.clickable { onOpen(annotation) },
@@ -491,7 +499,7 @@ private fun ActionPill(entry: Entry, finished: Boolean, next: Entry?, onArchiveA
             ) {
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Column(Modifier.weight(1f, fill = false)) {
-                        Text(if (entry.archived) "Next" else "Archive and next", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(if (entry.archived) R.string.reader_next else R.string.reader_archive_and_next), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                         Text(
                             next.displayTitle + (next.lengthLabel?.let { " · $it" } ?: ""),
                             style = MaterialTheme.typography.bodyMedium,
@@ -512,7 +520,7 @@ private fun ActionPill(entry: Entry, finished: Boolean, next: Entry?, onArchiveA
         ) {
             Row(Modifier.padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onStar) {
-                    Icon(if (entry.starred) Icons.Rounded.Star else Icons.Rounded.StarBorder, if (entry.starred) "Remove star" else "Star", tint = if (entry.starred) Ochre else MaterialTheme.colorScheme.inverseOnSurface)
+                    Icon(if (entry.starred) Icons.Rounded.Star else Icons.Rounded.StarBorder, stringResource(if (entry.starred) R.string.action_remove_star else R.string.action_star), tint = if (entry.starred) Ochre else MaterialTheme.colorScheme.inverseOnSurface)
                 }
                 val highlight = finished && !entry.archived
                 val container by animateColorAsState(if (highlight) MaterialTheme.colorScheme.inversePrimary else MaterialTheme.colorScheme.inverseSurface, label = "archive")
@@ -520,10 +528,10 @@ private fun ActionPill(entry: Entry, finished: Boolean, next: Entry?, onArchiveA
                     Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(if (entry.archived) Icons.Rounded.Unarchive else Icons.Rounded.Archive, null, Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(if (entry.archived) "Mark unread" else if (highlight) "Finished · Archive" else "Archive", fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(if (entry.archived) R.string.action_mark_unread else if (highlight) R.string.reader_finished_archive else R.string.action_archive), fontWeight = FontWeight.SemiBold)
                     }
                 }
-                IconButton(onClick = onOriginal) { Icon(Icons.Rounded.OpenInBrowser, "Open original") }
+                IconButton(onClick = onOriginal) { Icon(Icons.Rounded.OpenInBrowser, stringResource(R.string.reader_open_original)) }
             }
         }
     }
@@ -534,8 +542,10 @@ private fun ActionPill(entry: Entry, finished: Boolean, next: Entry?, onArchiveA
 private fun TypographySheet(style: ReaderStyle, onDismiss: () -> Unit, onChange: (ReaderStyle) -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 32.dp).navigationBarsPadding().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            Text("Reading", style = MaterialTheme.typography.headlineSmall)
-            SettingLabel("Text size", "${style.fontSize}")
+            Text(stringResource(R.string.reader_typography_title), style = MaterialTheme.typography.headlineSmall)
+            val sizeLabel = stringResource(R.string.reader_text_size)
+            val sizeValue = pluralStringResource(R.plurals.reader_text_size_value, style.fontSize, style.fontSize)
+            SettingLabel(sizeLabel, "${style.fontSize}")
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("A", fontSize = 14.sp, fontFamily = FontFamily.Serif)
                 Slider(
@@ -543,21 +553,21 @@ private fun TypographySheet(style: ReaderStyle, onDismiss: () -> Unit, onChange:
                     onValueChange = { onChange(style.copy(fontSize = it.toInt())) },
                     valueRange = ReaderStyle.sizes.first.toFloat()..ReaderStyle.sizes.last.toFloat(),
                     steps = ReaderStyle.sizes.last - ReaderStyle.sizes.first - 1,
-                    modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
+                    modifier = Modifier.weight(1f).padding(horizontal = 12.dp).semantics { contentDescription = sizeLabel; stateDescription = sizeValue },
                 )
                 Text("A", fontSize = 24.sp, fontFamily = FontFamily.Serif)
             }
-            SettingLabel("Typeface", null)
-            Choice(listOf("Serif" to FontFamily.Serif, "Sans" to FontFamily.SansSerif), selected = if (style.serif) 0 else 1) { onChange(style.copy(serif = it == 0)) }
-            SettingLabel("Line spacing", null)
-            Choice(listOf("Compact" to null, "Comfortable" to null, "Airy" to null, "Widest" to null), selected = ReaderStyle.lineHeights.indexOf(style.lineHeight).coerceAtLeast(0)) {
+            SettingLabel(stringResource(R.string.reader_typeface), null)
+            Choice(listOf(stringResource(R.string.reader_typeface_serif) to FontFamily.Serif, stringResource(R.string.reader_typeface_sans) to FontFamily.SansSerif), selected = if (style.serif) 0 else 1) { onChange(style.copy(serif = it == 0)) }
+            SettingLabel(stringResource(R.string.reader_line_spacing), null)
+            Choice(listOf(stringResource(R.string.reader_line_compact) to null, stringResource(R.string.reader_line_comfortable) to null, stringResource(R.string.reader_line_airy) to null, stringResource(R.string.reader_spacing_widest) to null), selected = ReaderStyle.lineHeights.indexOf(style.lineHeight).coerceAtLeast(0)) {
                 onChange(style.copy(lineHeight = ReaderStyle.lineHeights[it]))
             }
-            SettingLabel("Letter spacing", null)
-            Choice(listOf("Normal" to null, "Wide" to null, "Wider" to null, "Widest" to null), selected = ReaderStyle.letterSpacings.indexOf(style.letterSpacing).coerceAtLeast(0)) {
+            SettingLabel(stringResource(R.string.reader_letter_spacing), null)
+            Choice(listOf(stringResource(R.string.reader_letter_normal) to null, stringResource(R.string.reader_letter_wide) to null, stringResource(R.string.reader_letter_wider) to null, stringResource(R.string.reader_spacing_widest) to null), selected = ReaderStyle.letterSpacings.indexOf(style.letterSpacing).coerceAtLeast(0)) {
                 onChange(style.copy(letterSpacing = ReaderStyle.letterSpacings[it]))
             }
-            SettingLabel("Background tint", null)
+            SettingLabel(stringResource(R.string.reader_background_tint), null)
             Choice(ReaderTint.entries.map { it.label to null }, selected = style.tint.ordinal) { onChange(style.copy(tint = ReaderTint.entries[it])) }
         }
     }
