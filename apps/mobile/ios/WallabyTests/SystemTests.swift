@@ -2,6 +2,7 @@ import CarPlay
 import CoreSpotlight
 import MediaPlayer
 import UIKit
+import UserNotifications
 import XCTest
 import WallabyCore
 @testable import Wallaby
@@ -111,6 +112,82 @@ final class SystemTests: XCTestCase {
         let read = try await TextScan.read(page)
         XCTAssertTrue(read.contains("sea has always") && read.contains("imaginations of men"), read)
         XCTAssertLessThan(try XCTUnwrap(read.range(of: "sea has always")).lowerBound, try XCTUnwrap(read.range(of: "imaginations")).lowerBound, "top to bottom")
+    }
+
+    /// The background check finds today's briefing, seeded as skipped since the instance has no Studio,
+    /// and says why: once for that briefing, and not at all with the notification turned off.
+    func testBackgroundRefreshAnnouncesWhyThereIsNoBriefingToday() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard let address = environment["WALLABY_E2E_URL"], let token = environment["WALLABY_E2E_TOKEN"] else {
+            throw XCTSkip("No test instance: set TEST_RUNNER_WALLABY_E2E_URL and TEST_RUNNER_WALLABY_E2E_TOKEN")
+        }
+        let app = AppModel.shared
+        app.connect(Connection(baseUrl: address, token: token))
+        defer { app.disconnect() }
+        let graph = try XCTUnwrap(app.graph)
+        let briefing = try await graph.api.latestBriefing()
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        guard briefing?.date == formatter.string(from: Date()) else { throw XCTSkip("The seeded briefing is for another day here") }
+        let settings = app.settings
+        settings.notifiedBriefing = nil
+        defer { settings.briefingNotifications = true; settings.notifiedBriefing = nil }
+
+        settings.briefingNotifications = false
+        let off = await BackgroundRefresh.announceBriefing(graph: graph, settings: settings)
+        XCTAssertNil(off, "Nothing is posted with the notification turned off")
+
+        settings.briefingNotifications = true
+        let announced = await BackgroundRefresh.announceBriefing(graph: graph, settings: settings)
+        let request = try XCTUnwrap(announced, "The briefing is announced")
+        XCTAssertEqual(request.content.title, "No briefing today")
+        XCTAssertEqual(request.content.body, "Studio isn’t set up on your Wallaby instance.")
+        XCTAssertEqual(request.content.userInfo["briefing"] as? Bool, false, "Tapping it opens the app without playing")
+        XCTAssertNil(request.trigger, "It shows at once")
+        let again = await BackgroundRefresh.announceBriefing(graph: graph, settings: settings)
+        XCTAssertNil(again, "Each briefing is announced once")
+    }
+
+    /// The widget's play button, run as the system runs it, in the app: it starts what is up next in
+    /// the queue through the app's listening session, and pauses it when tapped again.
+    func testTheWidgetsPlayButtonStartsAndPausesWhatIsUpNext() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard let address = environment["WALLABY_E2E_URL"], let token = environment["WALLABY_E2E_TOKEN"] else {
+            throw XCTSkip("No test instance: set TEST_RUNNER_WALLABY_E2E_URL and TEST_RUNNER_WALLABY_E2E_TOKEN")
+        }
+        let app = AppModel.shared
+        app.connect(Connection(baseUrl: address, token: token))
+        defer { app.disconnect() }
+        let graph = try XCTUnwrap(app.graph)
+        let listed = try await graph.api.entries(view: .unread, query: "", page: 1, perPage: 30, tag: nil, site: nil, order: .newest, length: nil).items
+        let bread = try XCTUnwrap(listed.first { $0.title == "A short history of bread" })
+        let queue = try await graph.library.enqueue(entry: bread, next: true)
+        graph.listen.setQueue(items: queue)
+        defer {
+            graph.listen.stop()
+            if let added = queue.first(where: { $0.entry?.id == bread.id }) {
+                Task { @MainActor in _ = try? await graph.library.dequeue(item: added) }
+            }
+        }
+
+        // Up next is the last article heard if unfinished (an earlier test may have left one), otherwise bread.
+        let expected = try XCTUnwrap(ListenWidgets.shared.upNext(last: graph.store.lastListen(), queue: queue)?.track.key)
+        _ = try await ToggleListeningIntent().perform()
+        try await waitUntil("what is up next starts") {
+            let state = graph.listen.state
+            return state.track?.key == expected && [.preparing, .playing].contains(state.narration.status)
+        }
+        _ = try await ToggleListeningIntent().perform()
+        try await waitUntil("it pauses") { graph.listen.state.narration.status == .paused }
+    }
+
+    private func waitUntil(_ what: String, timeout: TimeInterval = 60, _ condition: () -> Bool) async throws {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !condition() {
+            if Date() > deadline { XCTFail("Timed out waiting until \(what)"); return }
+            try await Task.sleep(for: .milliseconds(200))
+        }
     }
 
     func testBackgroundRefreshKeepsTheLibraryForOffline() async throws {

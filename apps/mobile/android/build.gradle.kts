@@ -159,5 +159,6 @@ dependencies {
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     androidTestImplementation("androidx.glance:glance-appwidget-testing:1.2.0")
     androidTestImplementation("androidx.test.uiautomator:uiautomator:2.4.1")
+    androidTestImplementation("androidx.work:work-testing:2.12.0")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

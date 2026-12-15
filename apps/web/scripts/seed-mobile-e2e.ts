@@ -1,7 +1,7 @@
 /**
  * Seeds a throwaway database for the mobile apps' end-to-end tests: one reader on Plus (so the
- * natural voice is included), an API token, and a few short English articles with stored content,
- * so nothing is fetched from the network.
+ * natural voice is included), an API token, a few short English articles with stored content, so
+ * nothing is fetched from the network, and today's briefing, skipped since Studio isn't set up.
  *
  *   DATABASE_URL=file:/tmp/mobile-e2e.db WALLABY_SEED_TOKEN=wb_… npx tsx scripts/seed-mobile-e2e.ts
  *
@@ -105,6 +105,9 @@ try {
   await db.annotation.create({
     data: { userId: user.id, entryId: archived.id, quote, text: "", ranges: [], anchors: [{ paragraph: 1, start: 0, end: quote.length }], createdAt: new Date(Date.now() - 30 * 86_400_000) },
   });
+  // Today's briefing (by UTC, as the test devices run), skipped as on an instance without Studio: the
+  // phones' background check announces it.
+  await db.briefing.create({ data: { userId: user.id, date: new Date().toISOString().slice(0, 10), status: "skipped", reason: "unavailable", minutes: 5, entries: [] } });
   console.info(`Seeded ${articles.length} articles for ${user.username}`);
 } finally {
   await db.$disconnect();

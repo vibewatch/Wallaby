@@ -65,24 +65,27 @@ enum BackgroundRefresh {
         }
     }
 
-    /// Says once that today's briefing is ready, or why there is none (see `BriefingNotices`).
-    @MainActor
-    private static func announceBriefing(graph: WallabyGraph, settings: AppSettings) async {
+    /// Says once that today's briefing is ready, or why there is none (see `BriefingNotices`); returns
+    /// the notification it posted.
+    @MainActor @discardableResult
+    static func announceBriefing(graph: WallabyGraph, settings: AppSettings) async -> UNNotificationRequest? {
         // Kept offline for the Continue listening widget, which says how today's briefing is doing.
         let latest = try? await graph.library.latestBriefing()
         graph.widgetFeed.refresh()
-        guard settings.briefingNotifications, let briefing = latest else { return }
+        guard settings.briefingNotifications, let briefing = latest else { return nil }
         let formatter = DateFormatter()
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd"
-        guard let notice = BriefingNotices.shared.of(briefing: briefing, today: formatter.string(from: Date()), notified: settings.notifiedBriefing) else { return }
+        guard let notice = BriefingNotices.shared.of(briefing: briefing, today: formatter.string(from: Date()), notified: settings.notifiedBriefing) else { return nil }
         settings.notifiedBriefing = briefing.id
         let content = UNMutableNotificationContent()
         content.title = notice.title
         content.body = notice.body
         // A ready briefing starts playing when tapped; a note about a missing one just opens the app.
         content.userInfo = ["briefing": notice.playable]
-        try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "briefing-\(briefing.id)", content: content, trigger: nil))
+        let request = UNNotificationRequest(identifier: "briefing-\(briefing.id)", content: content, trigger: nil)
+        try? await UNUserNotificationCenter.current().add(request)
+        return request
     }
 }

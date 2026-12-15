@@ -1,5 +1,15 @@
 package com.vibewatch.wallaby.e2e
 
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationManager
+import android.os.Build
+import androidx.work.testing.TestListenableWorkerBuilder
+import com.vibewatch.wallaby.work.BackgroundWork
+import com.vibewatch.wallaby.work.BriefingWorker
+import java.time.LocalDate
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotNull
 import androidx.lifecycle.Lifecycle
 import com.vibewatch.wallaby.app.AppLocks
 import org.junit.Assert.assertFalse
@@ -332,6 +342,42 @@ class LiveServerTest {
         } finally {
             // The other tests read it from the unread list.
             runBlocking { graph.api.update(bees.id, archived = false) }
+        }
+    }
+
+    /**
+     * The hourly background check finds today's briefing, skipped on this instance without Studio, and
+     * says why in a notification: once for that briefing, and not at all with Notify me off.
+     */
+    @Test fun notifiesWhyThereIsNoBriefingToday() {
+        connectWithToken()
+        waitFor(hasText("How tides work"))
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val graph = context.wallaby.graph!!
+        val briefing = runBlocking { graph.api.latestBriefing() }
+        assumeTrue("The seeded briefing is for the device's today", briefing?.date == LocalDate.now().toString())
+        if (Build.VERSION.SDK_INT >= 33) instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        val seen = context.getSharedPreferences("briefing", Context.MODE_PRIVATE)
+        val manager = context.getSystemService(NotificationManager::class.java)
+        fun check(): Notification? {
+            manager.cancelAll()
+            runBlocking { TestListenableWorkerBuilder<BriefingWorker>(context).build().doWork() }
+            return manager.activeNotifications.firstOrNull { it.notification.channelId == BackgroundWork.CHANNEL }?.notification
+        }
+        try {
+            seen.edit().clear().commit()
+            BackgroundWork.setNotifyBriefing(context, false)
+            assertNull("Notify me is off", check())
+            BackgroundWork.setNotifyBriefing(context, true)
+            val posted = check()
+            assertNotNull("The briefing is announced", posted)
+            assertEquals("No briefing today", posted!!.extras.getString(Notification.EXTRA_TITLE))
+            assertEquals("Studio isn’t set up on your Wallaby instance.", posted.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
+            assertNull("Each briefing is announced once", check())
+        } finally {
+            manager.cancelAll()
+            seen.edit().clear().commit()
         }
     }
 
