@@ -8,6 +8,8 @@ struct ArticleWebView: UIViewRepresentable {
     let html: String
     let baseURL: URL?
     let initialProgress: Double
+    /// A place that came later (read further on another device); moved to unless the reader has scrolled.
+    let jumpTo: Double?
     let follow: String?
     let onProgress: (Double) -> Void
     let onManualScroll: () -> Void
@@ -33,6 +35,10 @@ struct ArticleWebView: UIViewRepresentable {
         let coordinator = context.coordinator
         coordinator.parent = self
         if coordinator.html != html { coordinator.load(html, in: web, at: coordinator.progress) }
+        if let jumpTo, coordinator.jumped != jumpTo {
+            coordinator.jumped = jumpTo
+            coordinator.move(web, to: jumpTo)
+        }
         if coordinator.followed != follow {
             coordinator.followed = follow
             if let follow {
@@ -56,12 +62,21 @@ struct ArticleWebView: UIViewRepresentable {
         var progress = 0.0
         var offset: NSKeyValueObservation?
         private var restore: Double?
+        var jumped: Double?
+        private var loaded = false
+        /// Whether the reader has scrolled the article; until then, its place is set again as images load.
+        private var scrolled = false
+        /// After a jump to a footnote, the place before it, which counts as read until the reader is back near it.
+        private var jumpedFrom: Double?
+        private var last = 0.0
+        private var restoring = false
 
         init(_ parent: ArticleWebView) { self.parent = parent }
 
         func load(_ html: String, in web: WKWebView, at progress: Double) {
             self.html = html
             restore = progress > 0 && progress < 0.98 ? progress : nil
+            loaded = false
             web.loadHTMLString(html, baseURL: parent.baseURL)
         }
 
@@ -73,6 +88,15 @@ struct ArticleWebView: UIViewRepresentable {
                 let fraction = min(1, max(0, (scroll.contentOffset.y + scroll.adjustedContentInset.top) / height))
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated {
+                        // One step of more than a fifth of the article that the reader didn't scroll
+                        // themselves is a jump (a footnote link): the place before it counts until they're back.
+                        let previous = self.last
+                        self.last = fraction
+                        if !self.restoring, self.jumpedFrom == nil, abs(fraction - previous) > 0.2 { self.jumpedFrom = self.progress; self.scrolled = true }
+                        if let from = self.jumpedFrom {
+                            guard abs(fraction - from) <= 0.1 else { return }
+                            self.jumpedFrom = nil
+                        }
                         self.progress = fraction
                         self.parent.onProgress(fraction)
                     }
@@ -82,7 +106,7 @@ struct ArticleWebView: UIViewRepresentable {
         }
 
         @objc private func dragged(_ gesture: UIPanGestureRecognizer) {
-            if gesture.state == .began { parent.onManualScroll() }
+            if gesture.state == .began { scrolled = true; parent.onManualScroll() }
         }
 
         /// The system can end the web content process (to free memory); show the article again where
@@ -93,6 +117,11 @@ struct ArticleWebView: UIViewRepresentable {
 
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
             if action.navigationType == .linkActivated, let url = action.request.url {
+                // A footnote or a heading in the article: move there inside the reader.
+                if url.fragment != nil, var page = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+                    page.fragment = nil
+                    if page.url == parent.baseURL { return .allow }
+                }
                 if url.scheme == "http" || url.scheme == "https" { await UIApplication.shared.open(url) }
                 return .cancel
             }
@@ -100,13 +129,29 @@ struct ArticleWebView: UIViewRepresentable {
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-            guard let restore else { return }
-            self.restore = nil
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                let scroll = webView.scrollView
-                let height = scroll.contentSize.height - scroll.bounds.height
-                if height > 0 { scroll.setContentOffset(CGPoint(x: 0, y: height * restore - scroll.adjustedContentInset.top), animated: false) }
+            loaded = true
+            guard restore != nil else { return }
+            // Images that load late make the article taller: the place is set again until the reader scrolls.
+            for delay in [0.25, 0.8, 2.0] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in MainActor.assumeIsolated { self?.place(webView) } }
             }
+        }
+
+        func move(_ webView: WKWebView, to fraction: Double) {
+            guard !scrolled, fraction > 0, fraction < 0.98 else { return }
+            restore = fraction
+            if loaded { place(webView) }
+        }
+
+        private func place(_ webView: WKWebView) {
+            guard !scrolled, let fraction = restore else { return }
+            let scroll = webView.scrollView
+            let height = scroll.contentSize.height - scroll.bounds.height
+            guard height > 0 else { return }
+            restoring = true
+            last = fraction
+            scroll.setContentOffset(CGPoint(x: 0, y: height * fraction - scroll.adjustedContentInset.top), animated: false)
+            DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.restoring = false } }
         }
     }
 }

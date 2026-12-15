@@ -77,7 +77,7 @@ class PlaybackService : MediaLibraryService() {
         session?.run { player.release(); release() }
         session = null
         if (graph == null) { abandonFocus(); stopSelf(); return }
-        val player = SessionPlayer(mainLooper, graph.listen) { item -> trackFor(item) }
+        val player = SessionPlayer(mainLooper, graph.listen) { item -> trackFor(graph, item) }
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
         session = MediaLibrarySession.Builder(this, player, LibraryCallback(graph))
             .setSessionActivity(open)
@@ -152,8 +152,10 @@ class PlaybackService : MediaLibraryService() {
         noisyRegistered = false
     }
 
-    private fun trackFor(item: MediaItem): Track? {
+    private fun trackFor(graph: AppGraph, item: MediaItem): Track? {
         val id = item.mediaId
+        // A queued article starts where it was left, on any device, as it does in the app.
+        graph.listen.states.value.queue.mapNotNull(Track::of).firstOrNull { it.key == id }?.let { return it }
         val title = item.mediaMetadata.title?.toString().orEmpty()
         return when {
             id.startsWith("entry:") -> Track.Article(id.removePrefix("entry:"), title, item.mediaMetadata.artist?.toString())

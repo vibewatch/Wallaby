@@ -23,6 +23,8 @@ struct ReaderScreen: View {
     @State private var translation: Translation?
     @State private var translating = false
     @State private var following = true
+    /// Read further on another device than the copy kept here: the place to move to, unless the reader has scrolled.
+    @State private var jumpTo: Double?
     @State private var scrollTarget: Int?
     @State private var typography = false
     @State private var studio = false
@@ -123,6 +125,7 @@ struct ReaderScreen: View {
                     html: ReaderDocumentKt.readerDocument(entry: entry, dark: colorScheme == .dark, style: style),
                     baseURL: URL(string: graph.connection.baseUrl + "/"),
                     initialProgress: entry.readingProgress,
+                    jumpTo: jumpTo,
                     follow: listeningHere && following ? listen.flatMap { ArticleText.shared.findableSentence(text: $0.narration.text, sentence: $0.narration.sentence) } : nil,
                     onProgress: { progress = $0 },
                     onManualScroll: { if listeningHere { following = false } }
@@ -315,7 +318,12 @@ struct ReaderScreen: View {
         }
         do {
             let loaded = try await graph.library.entry(id: entryId)
-            if entry == nil { progress = loaded.readingProgress }
+            if entry == nil {
+                progress = loaded.readingProgress
+            } else if loaded.readingProgress > progress + 0.02, loaded.readingProgress < 0.98 {
+                progress = loaded.readingProgress
+                jumpTo = loaded.readingProgress
+            }
             entry = loaded
         } catch {
             if entry == nil { self.error = error.message }

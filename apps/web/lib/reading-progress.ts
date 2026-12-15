@@ -54,3 +54,13 @@ export function progressLabel(progress: number): string | null {
 export function shouldResume(progress: unknown): boolean {
   return isStarted(clampProgress(progress));
 }
+
+/**
+ * After a jump inside an article (to a footnote, say) from [jumpedFrom], whether the reader is still
+ * away at [now]: the place they jumped from, while it counts instead of where they are; null once they
+ * are back within a tenth of the article of it.
+ */
+export function stillAway(jumpedFrom: number | null, now: number): number | null {
+  if (jumpedFrom === null || Math.abs(now - jumpedFrom) <= 0.1) return null;
+  return jumpedFrom;
+}

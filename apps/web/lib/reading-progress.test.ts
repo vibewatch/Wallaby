@@ -8,6 +8,7 @@ import {
   progressLabel,
   progressPercent,
   shouldResume,
+  stillAway,
 } from "./reading-progress";
 
 describe("clampProgress", () => {
@@ -106,5 +107,14 @@ describe("shouldResume", () => {
   it("treats unusable stored values as unread", () => {
     expect(shouldResume(null)).toBe(false);
     expect(shouldResume(NaN)).toBe(false);
+  });
+});
+
+describe("stillAway", () => {
+  it("keeps the place jumped from until the reader is back near it", () => {
+    expect(stillAway(null, 0.99)).toBeNull();
+    expect(stillAway(0.3, 0.99)).toBe(0.3);
+    expect(stillAway(0.3, 0.75)).toBe(0.3);
+    expect(stillAway(0.3, 0.35)).toBeNull();
   });
 });

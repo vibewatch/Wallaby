@@ -4,7 +4,7 @@ import { ArrowUp, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useToast } from "@/components/toast";
-import { clampProgress, progressPercent, shouldResume } from "@/lib/reading-progress";
+import { clampProgress, progressPercent, shouldResume, stillAway } from "@/lib/reading-progress";
 
 /** How often an actively scrolling reader writes progress back to the server. */
 const SAVE_INTERVAL_MS = 4_000;
@@ -60,10 +60,20 @@ export function ReadingProgress({ entryId, initialProgress, archiveOnFinish }: P
       return clampProgress((window.scrollY - top + window.innerHeight * 0.65) / span);
     };
 
+    // After a jump to a footnote or a heading in the article, the place before the jump is what counts
+    // as read, until the reader is back near it: a footnote at the end doesn't finish the article.
+    let jumpedFrom: number | null = null;
+    const onJump = (event: MouseEvent) => {
+      const link = (event.target as Element | null)?.closest?.("a[href^='#']");
+      if (link && target.contains(link)) jumpedFrom ??= latest.current;
+    };
+
     const onScroll = () => {
       const value = measure();
-      latest.current = value;
       setProgress(value);
+      jumpedFrom = stillAway(jumpedFrom, value);
+      if (jumpedFrom !== null) return;
+      latest.current = value;
       if (timer.current) return;
       timer.current = setTimeout(() => {
         timer.current = null;
@@ -78,6 +88,7 @@ export function ReadingProgress({ entryId, initialProgress, archiveOnFinish }: P
     const onVisibility = () => { if (document.visibilityState === "hidden") onLeave(); };
     const onOnline = () => persist(latest.current, false);
 
+    target.addEventListener("click", onJump);
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", onScroll, { passive: true });
     window.addEventListener("pagehide", onLeave);
@@ -97,6 +108,7 @@ export function ReadingProgress({ entryId, initialProgress, archiveOnFinish }: P
 
     return () => {
       window.removeEventListener("scroll", onScroll);
+      target.removeEventListener("click", onJump);
       window.removeEventListener("resize", onScroll);
       window.removeEventListener("pagehide", onLeave);
       window.removeEventListener("online", onOnline);

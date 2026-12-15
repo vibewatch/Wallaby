@@ -447,6 +447,42 @@ class LiveServerTest {
         }
     }
 
+    /** A footnote link moves within the reader, not to the browser, and reading it doesn't finish the article. */
+    @Test fun followsAFootnoteInsideTheReaderWithoutFinishingTheArticle() {
+        val filler = (1..40).joinToString("") { "<p>Paragraph $it about how a swarm chooses a new home, one scout at a time.</p>" }
+        // The whole first paragraph is the link, so a tap below the title lands on it.
+        val link = (1..8).joinToString(" ") { "Scouts dance for the sites they found; read the note." }
+        val id = saveArticle("Footnoted swarm", "<p><a href=\"#fn1\">$link</a></p>$filler<ol><li id=\"fn1\">Seeley, Honeybee Democracy.</li></ol>")
+        connectWithToken()
+        waitFor(hasText("Footnoted swarm"))
+        compose.onNodeWithText("Footnoted swarm").performClick()
+        waitFor(hasContentDescription("Show as text, to highlight"))
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val device = UiDevice.getInstance(instrumentation)
+        val web = device.wait(Until.findObject(By.clazz("android.webkit.WebView")), 30_000)
+        assertNotNull("the article", web)
+        Thread.sleep(3_000)
+        val density = instrumentation.targetContext.resources.displayMetrics.density
+        val bounds = web.visibleBounds
+        device.click(bounds.centerX(), bounds.top + (260 * density).toInt())
+        // Moved down to the note, in the app.
+        var scrolled = 0
+        compose.waitUntil(10_000) { scenario!!.onActivity { scrolled = webViewIn(it.window.decorView)?.scrollY ?: 0 }; scrolled > 0 }
+        Thread.sleep(6_000)
+        assertEquals(instrumentation.targetContext.packageName, device.currentPackageName)
+        // Leaving saves the place; the note's place is not it.
+        device.pressBack()
+        waitFor(hasText("Why bees dance"))
+        val progress = runBlocking { WallabyApi(Connection(address!!, arguments.getString("wallabyToken")!!)).entry(id).readingProgress }
+        assertTrue("not finished by the footnote: $progress", progress < 0.5)
+    }
+
+    private fun webViewIn(view: android.view.View): android.webkit.WebView? = when (view) {
+        is android.webkit.WebView -> view
+        is android.view.ViewGroup -> (0 until view.childCount).firstNotNullOfOrNull { webViewIn(view.getChildAt(it)) }
+        else -> null
+    }
+
     /** A link shared with no connection waits on the phone, then reaches the library once back online. */
     @Test fun keepsALinkSharedOfflineAndSendsItLater() {
         connectWithToken()
@@ -564,6 +600,19 @@ class LiveServerTest {
                 !entry.archived && !entry.url.startsWith("https://book.wallaby.invalid/") -> api.delete(entry.id)
             }
         }
+    }
+
+    /** Saves an article with the given HTML as its content, as a browser companion would; returns its id. */
+    private fun saveArticle(title: String, html: String): String {
+        val connection = java.net.URL("$address/api/entries").openConnection() as java.net.HttpURLConnection
+        connection.requestMethod = "POST"
+        connection.doOutput = true
+        connection.setRequestProperty("Authorization", "Bearer ${arguments.getString("wallabyToken")}")
+        connection.setRequestProperty("Content-Type", "application/json")
+        val body = org.json.JSONObject().put("url", "https://footnotes.example/${java.util.UUID.randomUUID()}").put("title", title).put("content", html)
+        connection.outputStream.use { it.write(body.toString().toByteArray()) }
+        assertTrue("saved (${connection.responseCode})", connection.responseCode in 200..201)
+        return org.json.JSONObject(connection.inputStream.bufferedReader().readText()).getString("id")
     }
 
     /** A slow CI emulator can show "… isn't responding" for the launcher; it is not the app's: wait it out. */

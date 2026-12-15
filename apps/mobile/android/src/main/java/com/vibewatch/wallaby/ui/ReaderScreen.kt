@@ -110,6 +110,9 @@ fun ReaderScreen(
     var translation by remember { mutableStateOf<Translation?>(null) }
     var translating by remember { mutableStateOf(false) }
     var following by remember { mutableStateOf(true) }
+    // Whether the reader has scrolled the article themselves, and a place to move to that came later.
+    var scrolled by remember { mutableStateOf(false) }
+    var jumpTo by remember { mutableStateOf<Double?>(null) }
     val textList = rememberLazyListState()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -122,7 +125,12 @@ fun ReaderScreen(
     LaunchedEffect(entryId) {
         library.keptEntry(entryId)?.let { entry = it; progress = it.readingProgress }
         runCatching { library.entry(entryId) }
-            .onSuccess { fresh -> if (entry == null) progress = fresh.readingProgress; entry = fresh }
+            .onSuccess { fresh ->
+                // Read further on another device: go there, unless the reader has scrolled meanwhile.
+                if (entry == null) progress = fresh.readingProgress
+                else if (!scrolled && fresh.readingProgress > progress + 0.02 && fresh.readingProgress < 0.98) { progress = fresh.readingProgress; jumpTo = fresh.readingProgress }
+                entry = fresh
+            }
             .onFailure { if (entry == null) error = it.message ?: "The article could not load." }
         if (entry != null) graph.backend.usage(UsageEvent("opened", entryId))
     }
@@ -302,7 +310,7 @@ fun ReaderScreen(
                         key(style, current.content) {
                             val resumeAt = remember { progress }
                             val sentence = if (listeningHere && following) ArticleText.findableSentence(listen.narration.text, listen.narration.sentence) else null
-                            ArticleView(current, api.baseUrl, dark, style, initialProgress = resumeAt, follow = sentence, onManualScroll = { if (listeningHere) following = false }) { progress = it }
+                            ArticleView(current, api.baseUrl, dark, style, initialProgress = resumeAt, jumpTo = jumpTo, follow = sentence, onManualScroll = { scrolled = true; if (listeningHere) following = false }) { progress = it }
                         }
                     }
                     if (listeningHere) {
@@ -585,6 +593,7 @@ private fun ArticleView(
     dark: Boolean,
     style: ReaderStyle,
     initialProgress: Double,
+    jumpTo: Double?,
     follow: String?,
     onManualScroll: () -> Unit,
     onProgress: (Double) -> Unit,
@@ -600,6 +609,14 @@ private fun ArticleView(
     // The system can stop the WebView's renderer (to free memory, or after an update); the article is
     // then shown again in a new WebView instead of a blank page or the app closing.
     var renderers by remember { mutableIntStateOf(0) }
+    // Where the article should be until the reader scrolls: images that load late make it taller, so
+    // the place is set again a few times after the page loads.
+    val place = remember { Place(initialProgress) }
+    LaunchedEffect(jumpTo) {
+        if (jumpTo == null || place.scrolled) return@LaunchedEffect
+        place.target = jumpTo
+        view?.let { place.restore(it) }
+    }
     key(renderers) {
     AndroidView(
         modifier = Modifier.fillMaxSize().testTag("article"),
@@ -617,12 +634,18 @@ private fun ArticleView(
                     // Links leave the reading view for the browser instead of navigating inside it.
                     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                         val url = request.url
+                        // A footnote or a heading in the article moves there inside the reader (the WebView
+                        // does that itself, without asking); anything else opens in the browser.
+                        if (url.fragment != null && url.toString().substringBefore('#') == "$baseUrl/") return false
                         if (url.scheme == "http" || url.scheme == "https") openInBrowser(context, url.toString())
                         return true
                     }
 
                     override fun onPageFinished(view: WebView, url: String?) {
-                        if (initialProgress > 0.0 && initialProgress < 0.98) view.postDelayed({ view.scrollTo(0, (scrollableHeight(view) * initialProgress).toInt()) }, 250)
+                        // Only the article's first load: following a footnote finishes a "page" too.
+                        if (place.loaded) return
+                        place.loaded = true
+                        for (delay in longArrayOf(250, 800, 2_000)) view.postDelayed({ place.restore(view) }, delay)
                     }
 
                     override fun onRenderProcessGone(gone: WebView, detail: RenderProcessGoneDetail): Boolean {
@@ -633,11 +656,11 @@ private fun ArticleView(
                 }
                 setOnScrollChangeListener { view, _, scrollY, _, _ ->
                     val height = scrollableHeight(view as WebView)
-                    if (height > 0) onProgress((scrollY.toDouble() / height).coerceIn(0.0, 1.0))
+                    if (height > 0) place.reported((scrollY.toDouble() / height).coerceIn(0.0, 1.0))?.let(onProgress)
                 }
                 // A drag means the reader is looking elsewhere: stop following the voice until asked.
                 setOnTouchListener { touched, event ->
-                    if (event.actionMasked == android.view.MotionEvent.ACTION_MOVE) onManualScroll()
+                    if (event.actionMasked == android.view.MotionEvent.ACTION_MOVE) { place.scrolled = true; onManualScroll() }
                     if (event.actionMasked == android.view.MotionEvent.ACTION_UP) touched.performClick()
                     false
                 }
@@ -647,6 +670,46 @@ private fun ArticleView(
             }
         },
     )
+    }
+}
+
+/**
+ * The reader's place in an article: where to restore it to until they scroll, and what counts as read.
+ * A jump (a footnote or heading link, in one step) doesn't count: the place before it does, until the
+ * reader is back near it, so a footnote at the end doesn't finish the article.
+ */
+private class Place(var target: Double) {
+    var scrolled = false
+    var loaded = false
+    private var restoring = false
+    private var last = 0.0
+    private var jumpedFrom: Double? = null
+    private var reported = target
+
+    fun restore(view: WebView) {
+        if (scrolled || target <= 0.0 || target >= 0.98) return
+        val height = scrollableHeight(view)
+        if (height <= 0) return
+        restoring = true
+        try { view.scrollTo(0, (height * target).toInt()) } finally { restoring = false }
+    }
+
+    /** The place to report for a scroll to [fraction], or null to report nothing. */
+    fun reported(fraction: Double): Double? {
+        val previous = last
+        last = fraction
+        if (!restoring && jumpedFrom == null && kotlin.math.abs(fraction - previous) > JUMP) { jumpedFrom = reported; scrolled = true }
+        jumpedFrom?.let { from ->
+            if (kotlin.math.abs(fraction - from) > 0.1) return null
+            jumpedFrom = null
+        }
+        reported = fraction
+        return fraction
+    }
+
+    private companion object {
+        /** More of the article than one scroll step covers when reading or flinging. */
+        const val JUMP = 0.2
     }
 }
 

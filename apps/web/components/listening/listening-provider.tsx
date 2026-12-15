@@ -96,17 +96,22 @@ function htmlParagraphs(html: string): string[] {
   return text ? [text] : [];
 }
 
-/** Loads what a queue item needs to play; null when it cannot be played (yet). */
-async function trackForItem(item: QueueItemJson): Promise<Track | null> {
+/**
+ * Loads what a queue item needs to play, and the paragraph to start at: where it was left, on any
+ * device, unless it was listened to the end. Null when it cannot be played (yet).
+ */
+async function trackForItem(item: QueueItemJson): Promise<{ track: Track; from: number } | null> {
   if (item.entry) {
     const response = await fetch(`/api/entries/${item.entry.id}?include=content`);
     if (!response.ok) return null;
-    const entry = await response.json() as { id: string; title: string; domain: string | null; previewImage: string | null; language: string | null; content: string };
-    return { kind: "entry", id: entry.id, title: entry.title, domain: entry.domain, image: entry.previewImage, language: entry.language, paragraphs: htmlParagraphs(entry.content) };
+    const entry = await response.json() as { id: string; title: string; domain: string | null; previewImage: string | null; language: string | null; content: string; listenParagraph: number | null };
+    const paragraphs = htmlParagraphs(entry.content);
+    const left = entry.listenParagraph ?? 0;
+    return { track: { kind: "entry", id: entry.id, title: entry.title, domain: entry.domain, image: entry.previewImage, language: entry.language, paragraphs }, from: left > 0 && left < paragraphs.length ? left : 0 };
   }
   const segments = (item.artifact?.content as { segments?: { speaker: Speaker; text: string }[] } | null)?.segments;
   if (!item.artifact || item.artifact.status !== "ready" || !segments?.length) return null;
-  return { kind: "artifact", id: item.artifact.id, title: item.artifact.title ?? "Audio overview", turns: segments };
+  return { track: { kind: "artifact", id: item.artifact.id, title: item.artifact.title ?? "Audio overview", turns: segments }, from: 0 };
 }
 
 function sameTrack(item: QueueItemJson, track: Track): boolean {
@@ -462,7 +467,7 @@ export function ListeningProvider({ children, naturalAccess, autoArchiveListened
   const playItems = useCallback(async (items: QueueItemJson[], start: number) => {
     for (let index = start; index < items.length; index++) {
       const next = await trackForItem(items[index]!).catch(() => null);
-      if (next && trackTexts(next).length) { play(next); return true; }
+      if (next && trackTexts(next.track).length) { play(next.track, next.from); return true; }
     }
     return false;
   }, [play]);
