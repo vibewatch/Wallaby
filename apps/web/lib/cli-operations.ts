@@ -80,7 +80,8 @@ export async function reloadLibraries(input: {
  * are listed by default; `write` deletes them with their stored media.
  */
 export async function removeErrorPageEntries(input: { userId?: string; write?: boolean } = {}): Promise<{ found: number; deleted: number; entries: { id: string; user: string; status: number | null; title: string; url: string; annotations: number }[] }> {
-  const where = { httpStatus: { gte: 400 } } satisfies Prisma.EntryWhereInput;
+  // Links kept without their article (the site refused or failed when they were saved) are not error pages.
+  const where = { httpStatus: { gte: 400 }, NOT: { content: "" } } satisfies Prisma.EntryWhereInput;
   const found = await db.entry.findMany({
     where: { ...where, userId: input.userId },
     select: { id: true, userId: true, httpStatus: true, title: true, url: true, user: { select: { username: true } }, _count: { select: { annotations: true } } },

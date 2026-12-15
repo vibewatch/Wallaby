@@ -122,6 +122,7 @@ export async function POST(request: Request) {
       tags: parseTags(parsed.data.tags),
       archived: parsed.data.archived,
       starred: parsed.data.starred,
+      keepUnfetched: true,
     });
   } catch (error) {
     if (error instanceof InvalidEntryUrlError) return apiError(400, "invalid_url", error.message);

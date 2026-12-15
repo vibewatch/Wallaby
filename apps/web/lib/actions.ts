@@ -210,7 +210,7 @@ export async function addEntry(_state: AddEntryState, formData: FormData): Promi
   const fallbackTitle = String(formData.get("fallbackTitle") ?? "").slice(0, 1_000);
   let result: Awaited<ReturnType<typeof createEntryWithResult>>;
   try {
-    result = await createEntryWithResult(user.id, { url, tags, fallbackTitle });
+    result = await createEntryWithResult(user.id, { url, tags, fallbackTitle, keepUnfetched: true });
   } catch (error) {
     if (error instanceof InvalidEntryUrlError || error instanceof PageUnavailableError) return { error: error.message, url, tags: tagInput };
     throw error;

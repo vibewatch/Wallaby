@@ -37,6 +37,7 @@ let dbModule: typeof import("./db");
 let entries: typeof import("./entries");
 let imports: typeof import("./import-queue");
 let operations: typeof import("./cli-operations");
+let unfetched: typeof import("./unfetched");
 
 beforeAll(async () => {
   directory = join(".test-runs", `error-pages-${randomUUID()}`);
@@ -49,6 +50,7 @@ beforeAll(async () => {
   entries = await import("./entries");
   imports = await import("./import-queue");
   operations = await import("./cli-operations");
+  unfetched = await import("./unfetched");
   userId = (await dbModule.db.user.create({ data: { username: `error-pages-${Date.now()}`, preference: { create: {} } } })).id;
 }, 60_000);
 
@@ -99,6 +101,37 @@ describe("saving a page that answers with an HTTP error", () => {
     const unreachable = address();
     const saved = await entries.createEntryWithResult(userId, { url: unreachable });
     expect(saved.entry).toMatchObject({ isNotParsed: true, extractionError: "connect ETIMEDOUT" });
+  });
+
+  it("keeps the link a reader saved when the site refuses or fails for now, and fetches it again later", async () => {
+    for (const status of [403, 429, 503]) {
+      const url = address();
+      next = { status, title: "Just a moment", html: "<p>Checking your browser</p>" };
+      const saved = await entries.createEntryWithResult(userId, { url, keepUnfetched: true });
+      expect(saved.entry).toMatchObject({ isNotParsed: true, content: "", httpStatus: status });
+      expect(saved.entry.extractionError).toMatch(new RegExp(`HTTP ${status}.*The link is saved`));
+    }
+    const gone = address();
+    next = { status: 404 };
+    await expect(entries.createEntryWithResult(userId, { url: gone, keepUnfetched: true })).rejects.toBeInstanceOf(entries.PageUnavailableError);
+    expect(await stored(gone)).toBe(0);
+
+    // An hour later the failing site answers; the refused one is left for the reader.
+    const hourAgo = new Date(Date.now() - 61 * 60_000);
+    await dbModule.db.entry.updateMany({ where: { userId, content: "" }, data: { updatedAt: hourAgo } });
+    next = {};
+    const result = await unfetched.retryUnfetchedEntries();
+    expect(result.fetched).toBeGreaterThanOrEqual(2);
+    expect(await dbModule.db.entry.count({ where: { userId, content: "", httpStatus: { in: [429, 503] } } })).toBe(0);
+    expect(await dbModule.db.entry.count({ where: { userId, content: "", httpStatus: 403 } })).toBe(1);
+  });
+
+  it("saves the same article once, with or without tracking parameters", async () => {
+    next = {};
+    const url = address();
+    expect((await entries.createEntryWithResult(userId, { url: `${url}?utm_source=share&fbclid=x#comments` })).created).toBe(true);
+    expect((await entries.createEntryWithResult(userId, { url })).created).toBe(false);
+    expect(await stored(url)).toBe(1);
   });
 
   it("separates pages that are gone from errors worth retrying", () => {

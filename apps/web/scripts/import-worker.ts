@@ -6,6 +6,7 @@ import { runImportWorker } from "../lib/import-queue";
 import { runNewsletterWorker } from "../lib/newsletters/inbox";
 import { runSpeechWarmer } from "../lib/listening/warm";
 import { pruneExpiredRecords } from "../lib/maintenance";
+import { retryUnfetchedEntries } from "../lib/unfetched";
 import { validateProductionEnvironment } from "../lib/production-config";
 
 if (process.env.NODE_ENV === "production") {
@@ -32,11 +33,21 @@ async function prune(): Promise<void> {
   }
 }
 
+/** Links saved while their site was failing are fetched again, hourly. */
+async function retryUnfetched(): Promise<void> {
+  try {
+    const counts = await retryUnfetchedEntries();
+    if (counts.tried) console.info(JSON.stringify({ level: "info", event: "entries.unfetched_retried", service: "wallaby", ...counts, timestamp: new Date().toISOString() }));
+  } catch (error) {
+    console.error(JSON.stringify({ level: "error", event: "entries.unfetched_retry_failed", service: "wallaby", errorType: error instanceof Error ? error.name : "UnknownError", timestamp: new Date().toISOString() }));
+  }
+}
+
 async function main(): Promise<void> {
   let timer: NodeJS.Timeout | undefined;
   if (!once) {
     void prune();
-    timer = setInterval(() => void prune(), pruneIntervalMs);
+    timer = setInterval(() => { void prune(); void retryUnfetched(); }, pruneIntervalMs);
     timer.unref();
   }
   try {

@@ -30,6 +30,11 @@ export type EntryInput = {
   originUrl?: string;
   previewPicture?: string;
   publishedBy?: string[];
+  /**
+   * Keep the link when the site refuses or is failing for now, instead of refusing the save: the
+   * reader saved it on purpose, and the worker fetches it again later. Imports retry on their own.
+   */
+  keepUnfetched?: boolean;
 };
 
 type EntryPublicationGuard = (transaction: Prisma.TransactionClient, entryId: string) => Promise<void>;
@@ -71,9 +76,11 @@ export async function createEntryWithResult(
 ) {
   const normalized = parseEntryUrl(input.url);
   const givenUrl = normalized.toString();
-  const existing = await db.entry.findUnique({
-    where: { userId_urlHash: { userId, urlHash: hashUrl(givenUrl) } },
+  // The address saved before, or the one it led to: a short link and its article are one entry.
+  const existing = await db.entry.findFirst({
+    where: { userId, OR: [{ urlHash: hashUrl(givenUrl) }, { url: givenUrl }] },
     include: { tags: true, annotations: true },
+    orderBy: { createdAt: "asc" },
   });
   if (existing) return { entry: existing, created: false as const };
 
@@ -84,11 +91,20 @@ export async function createEntryWithResult(
     extracted = await getExtractor().fetchContent(normalized, input.content ?? undefined, credential);
   } catch (error) {
     // Every identity and the archive were refused: what the site would show is an error, not the article.
-    if (error instanceof FetchHttpError) throw new PageUnavailableError(error.status);
-    extractionError = error instanceof Error ? error.message : "Unknown extraction error";
+    if (error instanceof FetchHttpError) {
+      if (input.content) throw new PageUnavailableError(error.status);
+      extracted = refused(error.status);
+    } else extractionError = error instanceof Error ? error.message : "Unknown extraction error";
   }
+  let httpStatus = extracted?.status;
   // An error page is not the article, even when it parses as one. Supplied content is the reader's own copy.
-  if (extracted && !input.content && extracted.status >= 400) throw new PageUnavailableError(extracted.status);
+  if (extracted && !input.content && extracted.status >= 400) {
+    const unavailable = new PageUnavailableError(extracted.status);
+    if (!input.keepUnfetched || !unavailable.keepsLink) throw unavailable;
+    extractionError = unfetchedMessage(extracted.status);
+    httpStatus = extracted.status;
+    extracted = undefined;
+  }
 
   const effectiveUrl = extracted?.url ?? givenUrl;
   const resolvedUrl = await resolveEntryRedirect(userId, givenUrl, effectiveUrl, input.originUrl ?? null);
@@ -120,7 +136,7 @@ export async function createEntryWithResult(
       readingTime: readingTime(plainText),
       domainName,
       previewPicture: extracted?.image ?? input.previewPicture,
-      httpStatus: extracted?.status,
+      httpStatus,
       headers: extracted?.headers,
       isNotParsed: extracted?.isNotParsed ?? true,
       extractionError,
@@ -200,8 +216,24 @@ export class PageUnavailableError extends Error {
 
   /** Whether the same address could succeed later: rate limits, timeouts, and server errors. */
   get transient(): boolean {
-    return this.status === 408 || this.status === 425 || this.status === 429 || this.status >= 500;
+    return isTransientStatus(this.status);
   }
+
+  /** Whether a save keeps the link anyway: the page exists, but the site won't serve it to Wallaby now. */
+  get keepsLink(): boolean {
+    return this.transient || this.status === 401 || this.status === 403 || this.status === 451;
+  }
+}
+
+export const isTransientStatus = (status: number) => status === 408 || status === 425 || status === 429 || status >= 500;
+
+/** Stands in for a fetch every identity was refused, so the save decides on its status like any other. */
+const refused = (status: number) => ({ status }) as Content;
+
+/** What a link saved without its article says, in the reader and to the apps. */
+function unfetchedMessage(status: number): string {
+  if (isTransientStatus(status)) return `The site could not serve the article yet (HTTP ${status}). The link is saved; Wallaby will fetch it again.`;
+  return `The site refused to serve the article to Wallaby (HTTP ${status}). The link is saved; open the original, or save the page's content from your browser.`;
 }
 
 function pageUnavailableMessage(status: number): string {

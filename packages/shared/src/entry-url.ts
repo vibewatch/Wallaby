@@ -42,5 +42,37 @@ export function parseEntryUrl(input: string): URL {
   // Credentials in a saved URL would be stored and displayed in plain text.
   if (url.username || url.password) throw new InvalidEntryUrlError("Remove the username or password from the address before saving it.");
   if (!url.hostname.includes(".") && !url.hostname.startsWith("[")) throw new InvalidEntryUrlError("That address is missing a domain name.");
+  return withoutTracking(url);
+}
+
+/** Parameters that only say where a link was shared from; the page is the same without them. */
+const TRACKING_PARAMS = new Set(["fbclid", "gclid", "dclid", "gbraid", "wbraid", "msclkid", "yclid", "twclid", "igshid", "mc_cid", "mc_eid", "_hsenc", "_hsmi", "mkt_tok", "ref_src", "ref_url"]);
+/** Share parameters that some sites add to every shared link. */
+const SITE_TRACKING_PARAMS: Record<string, string[]> = {
+  "x.com": ["s", "t"], "twitter.com": ["s", "t"], "youtube.com": ["si", "feature"], "youtu.be": ["si", "feature"],
+  "open.spotify.com": ["si"], "instagram.com": ["igsh"], "linkedin.com": ["trk", "trackingId"],
+};
+
+function siteParams(hostname: string): string[] {
+  const host = hostname.replace(/^(www|m|mobile)\./, "");
+  return SITE_TRACKING_PARAMS[host] ?? [];
+}
+
+/**
+ * The same article shared from different places should be saved once: tracking parameters and a
+ * plain `#fragment` (a heading, a footnote) are dropped. App routes in the fragment (`#/…`, `#!…`)
+ * are kept, because some sites address their pages that way.
+ */
+function withoutTracking(url: URL): URL {
+  const site = siteParams(url.hostname);
+  const kept = [...url.searchParams.entries()].filter(([key]) => {
+    const name = key.toLowerCase();
+    return !name.startsWith("utm_") && !name.startsWith("mtm_") && !TRACKING_PARAMS.has(name) && !site.includes(key);
+  });
+  if (kept.length !== [...url.searchParams.keys()].length) {
+    url.search = "";
+    for (const [key, value] of kept) url.searchParams.append(key, value);
+  }
+  if (url.hash && !/^#[/!]/.test(url.hash)) url.hash = "";
   return url;
 }

@@ -5,12 +5,23 @@ import { InvalidEntryUrlError, parseEntryUrl } from "./entry-url";
 describe("parseEntryUrl", () => {
   it("accepts what people paste", () => {
     expect(parseEntryUrl("  https://example.com/story ").href).toBe("https://example.com/story");
-    expect(parseEntryUrl("HTTP://Example.com/a?b=1#c").href).toBe("http://example.com/a?b=1#c");
+    expect(parseEntryUrl("HTTP://Example.com/a?b=1#c").href).toBe("http://example.com/a?b=1");
     expect(parseEntryUrl("example.com/story").href).toBe("https://example.com/story");
     expect(parseEntryUrl("example.com:8080/story").href).toBe("https://example.com:8080/story");
     expect(parseEntryUrl("example.com:8080").href).toBe("https://example.com:8080/");
     expect(parseEntryUrl("feed://example.com/rss").href).toBe("https://example.com/rss");
     expect(parseEntryUrl("https://[2001:db8::1]/x").hostname).toBe("[2001:db8::1]");
+  });
+
+  it("saves the same article once, wherever it was shared from", () => {
+    expect(parseEntryUrl("https://example.com/post?utm_source=x&utm_medium=social&id=4#comments").href).toBe("https://example.com/post?id=4");
+    expect(parseEntryUrl("https://example.com/post?fbclid=abc&gclid=def&mc_cid=1").href).toBe("https://example.com/post");
+    expect(parseEntryUrl("https://x.com/someone/status/1?s=20&t=abc").href).toBe("https://x.com/someone/status/1");
+    expect(parseEntryUrl("https://youtu.be/abc?si=xyz&t=42").href).toBe("https://youtu.be/abc?t=42");
+    // Other sites' `s` is a real parameter, and app routes in the fragment are the page.
+    expect(parseEntryUrl("https://example.com/search?s=kotlin").href).toBe("https://example.com/search?s=kotlin");
+    expect(parseEntryUrl("https://example.com/#/notes/7").href).toBe("https://example.com/#/notes/7");
+    expect(parseEntryUrl("https://example.com/#!/notes/7").href).toBe("https://example.com/#!/notes/7");
   });
 
   it.each([

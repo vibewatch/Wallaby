@@ -236,12 +236,15 @@ export function ListeningProvider({ children, naturalAccess, autoArchiveListened
   }, [language]);
 
   // The listening position goes to the server at most every five seconds, and when pausing or leaving.
+  // Reports go one after another: the server stores the paragraph as given, so a slow earlier report
+  // overtaken by a later one would move the position back.
   useEffect(() => {
+    let sending: Promise<unknown> = Promise.resolve();
     const reporter = new Throttle<{ entryId: string; paragraph: number; archive?: boolean }>(({ entryId, paragraph, archive }, leaving) => {
       const body = JSON.stringify({ paragraph, ...(archive ? { archive } : {}) });
       const url = `/api/entries/${entryId}/progress`;
       if (leaving && navigator.sendBeacon?.(url, new Blob([body], { type: "application/json" }))) return;
-      void fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body, keepalive: true }).catch(() => undefined);
+      sending = sending.then(() => fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body, keepalive: true })).catch(() => undefined);
     });
     reporterRef.current = reporter;
     const onLeave = () => reporter.flush(true);
