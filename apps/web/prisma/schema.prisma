@@ -635,6 +635,7 @@ model AiArtifact {
   @@index([userId, entryId, kind])
   @@index([userId, notebookId, kind])
   @@index([status, createdAt])
+  @@index([status, updatedAt])
 }
 
 /// One product event, without article content. Raw events are kept 90 days; `UsageDay` keeps the totals.

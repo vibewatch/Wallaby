@@ -68,7 +68,7 @@ describe("/media/[id]", () => {
     expect(anonymous.headers.get("cache-control")).toBe("no-store");
     session.userId = (await dbModule.db.user.create({ data: { username: `other-${randomUUID().slice(0, 8)}` } })).id;
     expect((await get(`/media/${id}`)).status).toBe(404);
-    expect((await get(`/media/${id}?access=${mediaAccess.mediaAccessToken(randomUUID())}`)).status).toBe(404);
+    expect((await get(`/media/${id}?access=${mediaAccess.mediaAccessToken(randomUUID(), session.userId)}`)).status).toBe(404);
   });
 
   it("is served privately to its owner, by session or API token", async () => {
@@ -84,11 +84,13 @@ describe("/media/[id]", () => {
   });
 
   it("is served with a signed link, as the API's entries carry", async () => {
-    const { id } = await storedImage();
+    const { user, id } = await storedImage();
     session.userId = "";
-    const signed = mediaAccess.withMediaAccess(`/media/${id}`);
+    const signed = mediaAccess.withMediaAccess(`/media/${id}`, user.id);
     const response = await get(signed);
     expect(response.status).toBe(200);
+    // A link signed for someone else's content (a path pasted into their article) opens nothing.
+    expect((await get(mediaAccess.withMediaAccess(`/media/${id}`, randomUUID()))).status).toBe(404);
     expect(response.headers.get("cache-control")).toContain("private");
   });
 

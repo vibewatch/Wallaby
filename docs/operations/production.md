@@ -150,6 +150,7 @@ Set `WALLABY_METRICS_TOKEN` to a long random string to serve Prometheus metrics 
 | `wallaby_ai_tokens_total` | counter | `feature`, `direction` | Tokens the AI provider reported |
 | `wallaby_page_fetches_total` | counter | `outcome` | Article pages fetched to save or refetch: `ok`, `kept_unfetched` (the link was saved without its article), or `failed` |
 | `wallaby_auth_failures_total` | counter | `kind` | Rejected sign-ins, codes and API tokens |
+| `wallaby_browser_proxy_refusals_total` | counter | | Connections headless Chromium tried to make to non-public addresses, refused (each logged as `extractor.browser_refused` with the host); a rise means pages reaching for internal hosts |
 | `wallaby_queue_items` | gauge | `queue`, `status` | Imports and Studio items waiting or running |
 | `wallaby_queue_oldest_seconds` | gauge | `queue` | Age of the oldest waiting item; growing means the worker is stuck |
 | `wallaby_queue_failed_last_hour` | gauge | `queue` | Items that failed in the last hour |

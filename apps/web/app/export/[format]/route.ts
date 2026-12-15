@@ -1,4 +1,5 @@
 import { auth } from "@/auth";
+import { log } from "@/lib/log";
 import { loadBinaryExportEntries } from "@/lib/binary-export-entries";
 import { renderBinaryExport, type BinaryExportFormat } from "@/lib/binary-exports";
 import { db } from "@/lib/db";
@@ -42,7 +43,10 @@ export async function GET(request: Request, { params }: Context) {
     // limited in entries and bytes (lib/binary-export-entries.ts). The text formats stream below.
     const selection = await loadBinaryExportEntries(where, orderBy, format as BinaryExportFormat);
     // Plain text: the export is a download link, so the browser shows this body as the page.
-    if (!selection.ok) return new Response(selection.message, { status: 413, headers: { "content-type": "text/plain; charset=utf-8", "x-content-type-options": "nosniff" } });
+    if (!selection.ok) {
+      log("info", "export.too_large", { format });
+      return new Response(selection.message, { status: 413, headers: { "content-type": "text/plain; charset=utf-8", "x-content-type-options": "nosniff" } });
+    }
     const output = await renderBinaryExport(selection.entries, format as BinaryExportFormat);
     return new Response(new Uint8Array(output.body).buffer, { headers: headers(output.contentType) });
   }

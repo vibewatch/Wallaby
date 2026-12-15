@@ -16,7 +16,8 @@ const defaultWindowMs = 15 * 60 * 1_000;
 const defaultBlockMs = 15 * 60 * 1_000;
 const retentionMs = 24 * 60 * 60 * 1_000;
 
-export type AuthThrottleDecision = { limited: boolean; retryAfterSeconds: number };
+/** `over`: this use went past a rule's maximum (or came while blocked), so whatever it counts must not proceed. */
+export type AuthThrottleDecision = { limited: boolean; retryAfterSeconds: number; over?: boolean };
 
 export async function checkThrottle(rules: ThrottleRule[], now = new Date()): Promise<AuthThrottleDecision> {
   if (!rules.length) return { limited: false, retryAfterSeconds: 0 };
@@ -31,6 +32,7 @@ export async function checkThrottle(rules: ThrottleRule[], now = new Date()): Pr
 /** Counts one failure (or, for rate limits, one use) against every rule. */
 export async function recordThrottleFailure(rules: ThrottleRule[], now = new Date()): Promise<AuthThrottleDecision> {
   if (!rules.length) return { limited: false, retryAfterSeconds: 0 };
+  let over = false;
   const latestBlock = await db.$transaction(async (transaction) => {
     let transactionBlock: Date | null = null;
     if (databaseProvider() === "postgresql") {
@@ -46,6 +48,7 @@ export async function recordThrottleFailure(rules: ThrottleRule[], now = new Dat
       const current = await transaction.authThrottle.findUnique({ where: { key: rule.key } });
       const expired = !current || current.windowStartedAt <= new Date(now.getTime() - windowMs) || Boolean(current.blockedUntil && current.blockedUntil <= now);
       const failures = expired ? 1 : current.failures + 1;
+      if (failures > rule.maximum || Boolean(current?.blockedUntil && current.blockedUntil > now)) over = true;
       const blockedUntil = failures >= rule.maximum ? new Date(now.getTime() + (rule.blockMs ?? defaultBlockMs)) : null;
       await transaction.authThrottle.upsert({
         where: { key: rule.key },
@@ -56,7 +59,15 @@ export async function recordThrottleFailure(rules: ThrottleRule[], now = new Dat
     }
     return transactionBlock;
   });
-  return decision(latestBlock, now);
+  return { ...decision(latestBlock, now), over };
+}
+
+/** Takes back one use counted by `recordThrottleFailure` (charged before the outcome was known, and it succeeded). */
+export async function releaseThrottleFailure(rules: ThrottleRule[]): Promise<void> {
+  for (const rule of rules) {
+    await db.authThrottle.updateMany({ where: { key: rule.key, failures: { gt: 0 } }, data: { failures: { decrement: 1 } } });
+    await db.authThrottle.updateMany({ where: { key: rule.key, failures: { lt: rule.maximum } }, data: { blockedUntil: null } });
+  }
 }
 
 export async function clearThrottle(...keys: string[]): Promise<void> {

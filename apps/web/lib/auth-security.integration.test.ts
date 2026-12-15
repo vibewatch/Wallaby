@@ -111,6 +111,16 @@ describe("two-step sign-in codes", () => {
     expect(await twoFactor.verifyLoginChallenge(token, code)).toMatchObject({ ok: false, limited: true });
   });
 
+  it("can't be guessed on several challenges at once: a new challenge ends the one before", async () => {
+    const user = await createUser("EMAIL");
+    const first = await emailChallenge(user.id);
+    const second = await emailChallenge(user.id);
+    const guesses = await Promise.all([first, second].flatMap(({ token, code }) =>
+      Array.from({ length: 5 }, (_, attempt) => twoFactor.verifyLoginChallenge(token, wrong(code, attempt + 1)))));
+    expect(guesses.slice(0, 5).every((guess) => !guess.ok && guess.error.includes("expired"))).toBe(true);
+    expect(guesses.every((guess) => !guess.ok)).toBe(true);
+  });
+
   it("can be requested only so often per account", async () => {
     const user = await createUser("EMAIL");
     for (let attempt = 0; attempt < 10; attempt += 1) await emailChallenge(user.id);

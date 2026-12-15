@@ -143,6 +143,7 @@ export const jobDuration = histogram("wallaby_job_duration_seconds", "Time backg
 export const aiCalls = counter("wallaby_ai_calls_total", "Calls to the AI provider, by feature and outcome");
 export const aiTokens = counter("wallaby_ai_tokens_total", "Tokens the AI provider reported, by feature and direction (input, output)");
 export const pageFetches = counter("wallaby_page_fetches_total", "Article pages fetched to save or refetch, by outcome");
+export const browserProxyRefusals = counter("wallaby_browser_proxy_refusals_total", "Connections headless Chromium tried to non-public addresses, refused");
 export const authFailures = counter("wallaby_auth_failures_total", "Rejected sign-ins and API tokens, by kind");
 
 // The process

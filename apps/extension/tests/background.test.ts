@@ -395,6 +395,8 @@ describe("saves that wait for an unreachable instance", () => {
   it("drops the waiting saves of another instance when connecting to a new one", async () => {
     offline();
     await dispatch({ type: "save", url: "https://news.example.test/tides", changes });
+    // One queued by an earlier version, which didn't record the instance: made for the one connected then.
+    store.pendingSaves = [...store.pendingSaves as object[], { url: "https://news.example.test/legacy", queuedAt: Date.now() }];
     const other = { baseUrl: "https://other.example.test", token: "other-token" };
     vi.mocked(fetch).mockResolvedValueOnce(Response.json({ items: [], page: 1, perPage: 1, total: 0 }));
     expect(await dispatch({ type: "connect", ...other })).toMatchObject({ ok: true });

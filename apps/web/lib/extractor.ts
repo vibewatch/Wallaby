@@ -1,5 +1,7 @@
 
-import { Extractor } from "@wallaby/extractor";
+import { Extractor, onBrowserProxyRefusal } from "@wallaby/extractor";
+import { log } from "@/lib/log";
+import { browserProxyRefusals } from "@/lib/metrics";
 import { loadSiteConfigDirectory } from "@wallaby/extractor/node";
 import { workspacePath } from "@/lib/workspace-path";
 
@@ -27,6 +29,11 @@ export function resolveFetchFallbackFlags(env: Record<string, string | undefined
 
 export function getExtractor(): Extractor {
   if (!instance) {
+    // A page whose rendering reached for an address that isn't public: blocked, and worth seeing.
+    onBrowserProxyRefusal((host) => {
+      browserProxyRefusals.inc();
+      log("warn", "extractor.browser_refused", { host: host.slice(0, 253) });
+    });
     const directory = workspacePath("packages", "extractor-site-config", "configs");
     instance = new Extractor({
       siteConfigs: loadSiteConfigDirectory(directory),

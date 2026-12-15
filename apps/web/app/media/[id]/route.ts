@@ -38,7 +38,7 @@ export async function HEAD(request: Request, context: MediaRouteContext) {
 }
 
 async function accessTo(request: Request, imageId: string, ownerId: string, shared: boolean): Promise<Access | null> {
-  if (verifyMediaAccess(imageId, new URL(request.url).searchParams.get("access"))) return "signed";
+  if (verifyMediaAccess(imageId, ownerId, new URL(request.url).searchParams.get("access"))) return "signed";
   if (await authenticateApiRequest(request).catch(() => null) === ownerId) return "owner";
   return shared ? "shared" : null;
 }

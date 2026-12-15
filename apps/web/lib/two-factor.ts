@@ -296,7 +296,10 @@ export async function verifyLoginChallenge(token: string, code: string): Promise
   // Wrong codes count per account across challenges: a correct password starts a new challenge
   // but does not clear this, so signing in again gives no new guesses.
   const accountRules = throttleRules.twoFactor(challenge.userId);
-  if ((await checkThrottle(accountRules)).limited) return { ok: false, error: tooManyCodes, limited: true };
+  if ((await checkThrottle(accountRules)).limited) {
+    authFailures.inc({ kind: "two_factor" });
+    return { ok: false, error: tooManyCodes, limited: true };
+  }
   // The attempt is claimed before the code is checked, in one conditional update, so guesses
   // sent at the same time each use one up.
   const claimed = await db.twoFactorChallenge.updateMany({
@@ -306,6 +309,14 @@ export async function verifyLoginChallenge(token: string, code: string): Promise
   if (claimed.count !== 1) {
     await db.twoFactorChallenge.deleteMany({ where: { id: challenge.id } });
     return { ok: false, error: "Too many invalid codes. Start sign-in again." };
+  }
+  // The account's guess is counted before the code is checked too, so guesses sent at once across
+  // several challenges can't all pass the check above; a correct code gives it back.
+  const charged = await recordThrottleFailure(accountRules);
+  if (charged.over) {
+    authFailures.inc({ kind: "two_factor" });
+    await db.twoFactorChallenge.deleteMany({ where: { id: challenge.id } });
+    return { ok: false, error: tooManyCodes, limited: true };
   }
 
   let valid = false;
@@ -332,7 +343,7 @@ export async function verifyLoginChallenge(token: string, code: string): Promise
 
   if (!valid) {
     authFailures.inc({ kind: "two_factor" });
-    const limited = (await recordThrottleFailure(accountRules)).limited;
+    const limited = charged.limited;
     const exhausted = (await db.twoFactorChallenge.deleteMany({ where: { id: challenge.id, attempts: { gte: maximumAttempts } } })).count > 0;
     if (limited) {
       await db.twoFactorChallenge.deleteMany({ where: { id: challenge.id } });

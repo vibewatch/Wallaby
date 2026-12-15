@@ -415,67 +415,91 @@ class OfflineStore(
         }
     }
 
-    /** Forgets everything: on disconnect, or from Settings. */
     /**
-     * Deletes everything kept, except, with [keepChangesFor], the changes still to send (and what
-     * they need), which wait for the phone to connect to that instance again; changes parked for
-     * other instances stay too.
+     * Forgets everything: on disconnect, or from Settings. With [keepChangesFor], the changes still
+     * to send (and what they need) stay, and wait for the phone to connect to that instance again;
+     * changes parked for other instances stay too. What stays is never rewritten, so nothing is lost
+     * if the app stops halfway.
      */
     fun clear(keepChangesFor: String? = null) {
         locked {
-            val changes = if (keepChangesFor != null) changes() else emptyList()
-            val notes = if (changes.isNotEmpty()) syncNotes() else null
-            val parked = if (keepChangesFor != null) files.list(root).filter { it.name.startsWith(PARKED) }.associate { it.name to files.read(it) { readByteArray() } } else emptyMap()
-            wipe()
-            for ((name, bytes) in parked) files.write(root / name) { write(bytes) }
-            if (changes.isNotEmpty()) {
-                putChanges(changes)
-                notes?.let { putSyncNotes(it) }
-                write(root / "changes-owner", String.serializer(), keepChangesFor!!, null)
+            if (keepChangesFor == null) {
+                wipe { false }
+                return@locked
             }
+            val hasChanges = changes().isNotEmpty()
+            wipe { name -> name.startsWith(PARKED) || (hasChanges && name in setOf("changes", "sync-notes")) }
+            if (hasChanges) write(root / "changes-owner", String.serializer(), keepChangesFor, null)
         }
     }
 
     /**
      * Connected to [baseUrl]. Changes kept from a connection to another instance are parked for it
-     * (sent if the phone connects to that one again); changes parked for this one come back.
+     * (sent if the phone connects to that one again); changes parked for this one come back. The
+     * owner is forgotten last, so if the app stops halfway the next start finishes the move rather
+     * than sending one instance's changes to another.
      */
     fun adoptChanges(baseUrl: String) {
         locked {
             val owner = read(root / "changes-owner", String.serializer())
+            if (owner != null && owner != baseUrl) park(owner)
+            unpark(baseUrl)
             files.delete(root / "changes-owner")
-            if (owner != null && owner != baseUrl) {
-                if (changes().isNotEmpty()) {
-                    files.atomicMove(root / "changes", parkedChanges(owner))
-                    if (files.exists(root / "sync-notes")) files.atomicMove(root / "sync-notes", parkedNotes(owner))
-                } else {
-                    files.delete(root / "changes")
-                    files.delete(root / "sync-notes")
-                }
-            }
-            if (!files.exists(parkedChanges(baseUrl))) return@locked
-            val current = changes()
-            if (current.isEmpty()) {
-                files.atomicMove(parkedChanges(baseUrl), root / "changes")
-                if (files.exists(parkedNotes(baseUrl))) files.atomicMove(parkedNotes(baseUrl), root / "sync-notes")
-            } else {
-                val parked = read(parkedChanges(baseUrl), ListSerializer(Change.serializer())).orEmpty()
-                putChanges(parked + current)
-                files.delete(parkedChanges(baseUrl))
-                files.delete(parkedNotes(baseUrl))
-            }
         }
     }
+
+    private fun park(owner: String) {
+        val current = changes()
+        if (current.isEmpty()) {
+            files.delete(root / "changes")
+            files.delete(root / "sync-notes")
+            return
+        }
+        if (!files.exists(parkedChanges(owner))) {
+            files.atomicMove(root / "changes", parkedChanges(owner))
+        } else {
+            val parked = read(parkedChanges(owner), ListSerializer(Change.serializer())).orEmpty()
+            write(parkedChanges(owner), ListSerializer(Change.serializer()), parked + current, null)
+            files.delete(root / "changes")
+        }
+        val notes = read(root / "sync-notes", SyncNotes.serializer())
+        if (notes != null) write(parkedNotes(owner), SyncNotes.serializer(), merged(read(parkedNotes(owner), SyncNotes.serializer()), notes), null)
+        files.delete(root / "sync-notes")
+    }
+
+    private fun unpark(baseUrl: String) {
+        if (!files.exists(parkedChanges(baseUrl))) return
+        val current = changes()
+        if (current.isEmpty()) {
+            files.atomicMove(parkedChanges(baseUrl), root / "changes")
+        } else {
+            val parked = read(parkedChanges(baseUrl), ListSerializer(Change.serializer())).orEmpty()
+            putChanges(parked + current)
+            files.delete(parkedChanges(baseUrl))
+        }
+        read(parkedNotes(baseUrl), SyncNotes.serializer())?.let { putSyncNotes(merged(it, syncNotes())) }
+        files.delete(parkedNotes(baseUrl))
+    }
+
+    /** Both sets of notes: highlight ids and quotes from either, the earliest waiting change, the latest failure. */
+    private fun merged(older: SyncNotes?, newer: SyncNotes): SyncNotes = if (older == null) newer else SyncNotes(
+        unsynced = older.unsynced + newer.unsynced,
+        serverIds = older.serverIds + newer.serverIds,
+        refusedLinks = (older.refusedLinks + newer.refusedLinks).distinct(),
+        pendingSince = listOfNotNull(older.pendingSince, newer.pendingSince).minOrNull(),
+        failure = newer.failure ?: older.failure,
+    )
 
     private fun parkedChanges(baseUrl: String) = root / "$PARKED-changes-${safe(baseUrl)}"
     private fun parkedNotes(baseUrl: String) = root / "$PARKED-notes-${safe(baseUrl)}"
 
-    private fun wipe() {
+    /** Deletes every file kept except those [keep] names. */
+    private fun wipe(keep: (String) -> Boolean) {
         locked {
             // Background work may still be writing a file: what it adds is deleted on the next try.
             for (attempt in 1..3) {
                 try {
-                    files.deleteRecursively(root)
+                    if (files.exists(root)) for (path in files.list(root)) if (!keep(path.name)) files.deleteRecursively(path)
                     break
                 } catch (error: okio.IOException) {
                     if (attempt == 3) throw error

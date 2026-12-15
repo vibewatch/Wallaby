@@ -4,7 +4,7 @@ import { parseAnchors } from "@/lib/annotation-anchors";
 import { withMediaAccess } from "@/lib/media-access";
 
 type SerializableEntry = Pick<Entry,
-  | "id" | "url" | "originUrl" | "title" | "summary" | "domainName" | "language" | "readingTime"
+  | "id" | "userId" | "url" | "originUrl" | "title" | "summary" | "domainName" | "language" | "readingTime"
   | "previewPicture" | "publishedAt" | "publishedBy" | "archived" | "archivedAt" | "starred" | "starredAt"
   | "readingProgress" | "listenParagraph" | "listenedAt" | "isNotParsed" | "snapshotUrl" | "snapshotAt" | "shareToken" | "createdAt" | "updatedAt"> & Partial<Pick<Entry, "originalPath" | "originalName" | "videoId" | "videoSeconds">> & { content?: string; tags: Pick<Tag, "label">[] };
 
@@ -14,7 +14,7 @@ type SerializableEntry = Pick<Entry,
  * can load without the token (lib/media-access.ts); exports keep the plain paths.
  */
 export function serializeEntry(entry: SerializableEntry, { content = false, signMedia = true }: { content?: boolean; signMedia?: boolean } = {}) {
-  const media = (value: string) => signMedia ? withMediaAccess(value) : value;
+  const media = (value: string) => signMedia ? withMediaAccess(value, entry.userId) : value;
   return {
     id: entry.id,
     url: entry.url,
@@ -71,7 +71,7 @@ export function serializeExportEntry(entry: SerializableEntry & { content: strin
 
 /** Columns the serializer reads, for queries that select rather than include. */
 export const entryApiSelect = {
-  id: true, url: true, originUrl: true, title: true, summary: true, domainName: true, language: true, readingTime: true,
+  id: true, userId: true, url: true, originUrl: true, title: true, summary: true, domainName: true, language: true, readingTime: true,
   previewPicture: true, publishedAt: true, publishedBy: true, archived: true, archivedAt: true, starred: true, starredAt: true,
   readingProgress: true, listenParagraph: true, listenedAt: true, isNotParsed: true, snapshotUrl: true, snapshotAt: true, shareToken: true, originalPath: true, originalName: true, videoId: true, videoSeconds: true,
   createdAt: true, updatedAt: true,

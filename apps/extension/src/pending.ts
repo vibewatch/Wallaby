@@ -123,10 +123,14 @@ export function retryPendingSaves(client: WallabyClient, now = () => Date.now())
   });
 }
 
-/** Drops the waiting saves made for another instance, when the reader connects to `instance`. */
-export function forgetOtherInstances(instance: string): Promise<void> {
+/**
+ * Drops the waiting saves made for another instance, when the reader connects to `instance`. Saves
+ * an earlier version queued count as made for `previous`, the instance connected before, if known.
+ */
+export function forgetOtherInstances(instance: string, previous?: string): Promise<void> {
   return serially(async () => {
-    const queue = (await pendingSaves()).filter((item) => madeFor(item, instance));
+    const queue = (await pendingSaves())
+      .filter((item) => item.instance === instance || (item.instance === "" && (previous === undefined || previous === instance)));
     if (queue.length) {
       await api.storage.local.set({ [PENDING_KEY]: queue });
       return;

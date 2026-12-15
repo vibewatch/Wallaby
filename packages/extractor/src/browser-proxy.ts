@@ -33,6 +33,17 @@ export interface PublicProxyOptions {
 }
 
 const IDLE_TIMEOUT_MS = 60_000;
+
+let refusalListener: ((host: string) => void) | null = null;
+
+/** Called with the host each time the proxy refuses one that isn't public, so the app can log and count it. */
+export function onBrowserProxyRefusal(listener: ((host: string) => void) | null): void {
+  refusalListener = listener;
+}
+
+function refused(host: string): void {
+  try { refusalListener?.(host); } catch { /* a listener's failure never affects the proxy */ }
+}
 // Hop-by-hop headers (RFC 9110 §7.6.1) and the proxy's own credentials are not forwarded.
 const HOP_BY_HOP = new Set(["connection", "keep-alive", "proxy-authorization", "proxy-authenticate", "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade"]);
 
@@ -79,6 +90,7 @@ export async function startPublicProxy(options: PublicProxyOptions = {}): Promis
     }
     const address = await vet(target.hostname);
     if (!address) {
+      refused(target.hostname);
       response.writeHead(403, { "content-length": "0" }).end();
       return;
     }
@@ -117,7 +129,10 @@ export async function startPublicProxy(options: PublicProxyOptions = {}): Promis
       if (!target || port < 1 || port > 65_535) return reply("400 Bad Request");
       if (!authorized(request.headers)) return reply("407 Proxy Authentication Required", 'proxy-authenticate: Basic realm="wallaby"\r\n');
       const address = await vet(target[1]);
-      if (!address) return reply("403 Forbidden");
+      if (!address) {
+        refused(target[1]);
+        return reply("403 Forbidden");
+      }
       let upstream: Socket;
       try {
         upstream = dial(address, port);
