@@ -1,5 +1,6 @@
 package com.vibewatch.wallaby.app
 
+import com.vibewatch.wallaby.core.diagnostics.loggingExceptions
 import android.content.Context
 import android.os.SystemClock
 import com.vibewatch.wallaby.core.api.Connection
@@ -39,7 +40,7 @@ import okio.Path.Companion.toOkioPath
  */
 class AppGraph(context: Context, val connection: Connection, onRejected: () -> Unit) {
     private val appContext = context.applicationContext
-    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + loggingExceptions)
     val api = WallabyApi(connection).apply { this.onRejected = onRejected }
     val offlineSettings = OfflineSettings(appContext)
     val store = OfflineStore(FileSystem.SYSTEM, appContext.filesDir.toOkioPath() / "offline", KeystoreSealer, offlineSettings.limitMb * 1024L * 1024L) { System.currentTimeMillis() }

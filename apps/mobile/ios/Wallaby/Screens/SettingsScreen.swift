@@ -217,7 +217,7 @@ struct SettingsScreen: View {
 
     private func saveNow() {
         saving = true
-        graph.prefetch(voice: app.settings.voice ?? NarrationVoice.heart.id, unread: Int32(app.settings.offlineUnread), withVoice: true, fetchVoices: !NetworkCost.shared.isCostly) { _ in
+        _ = graph.prefetch(voice: app.settings.voice ?? NarrationVoice.heart.id, unread: Int32(app.settings.offlineUnread), withVoice: true, fetchVoices: !NetworkCost.shared.isCostly) { _ in
             saving = false
             used = graph.store.usedBytes()
             Spotlight.reindex(graph)

@@ -134,20 +134,20 @@ class WallabyApi(private val connection: Connection, private val transport: Http
     @Throws(Exception::class)
     suspend fun save(url: String, tags: List<String> = emptyList()): SaveResult {
         val response = send("POST", "entries", jsonBody(SaveRequest.serializer(), SaveRequest(url, tags.ifEmpty { null })))
-        return SaveResult(json.decodeFromString(Entry.serializer(), response.body), created = response.status == 201)
+        return SaveResult(decode(Entry.serializer(), response.body), created = response.status == 201)
     }
 
     /** Uploads a PDF; the instance extracts its text into a readable article. */
     @Throws(Exception::class)
     suspend fun upload(fileName: String, bytes: ByteArray, tags: List<String> = emptyList()): SaveResult {
         val response = send("POST", "entries", multipart(fileName, bytes, "application/pdf", tags))
-        return SaveResult(json.decodeFromString(Entry.serializer(), response.body), created = response.status == 201)
+        return SaveResult(decode(Entry.serializer(), response.body), created = response.status == 201)
     }
 
     @Throws(Exception::class)
     suspend fun update(id: String, archived: Boolean? = null, starred: Boolean? = null, addTags: List<String> = emptyList(), removeTags: List<String> = emptyList()): Entry {
         val body = jsonBody(EntryChanges.serializer(), EntryChanges(archived, starred, addTags.ifEmpty { null }, removeTags.ifEmpty { null }))
-        return json.decodeFromString(Entry.serializer(), send("PATCH", "entries/${encode(id)}", body).body)
+        return decode(Entry.serializer(), send("PATCH", "entries/${encode(id)}", body).body)
     }
 
     @Throws(Exception::class)
@@ -194,20 +194,20 @@ class WallabyApi(private val connection: Connection, private val transport: Http
     suspend fun enqueue(entryId: String? = null, artifactId: String? = null, next: Boolean = false): QueueItem {
         require((entryId == null) != (artifactId == null)) { "Queue an article or an audio overview" }
         val body = jsonBody(QueueAdd.serializer(), QueueAdd(entryId, artifactId, if (next) "next" else "end"))
-        return json.decodeFromString(QueueItem.serializer(), send("POST", "listen-queue", body).body)
+        return decode(QueueItem.serializer(), send("POST", "listen-queue", body).body)
     }
 
     /** Queues unread articles (optionally with a tag); returns how many were added and the queue after. */
     @Throws(Exception::class)
     suspend fun enqueueUnread(tag: String? = null, limit: Int = 20): Pair<Int, List<QueueItem>> {
         val body = jsonBody(QueueBulk.serializer(), QueueBulk("unread", tag, limit.coerceIn(1, 100)))
-        val result = json.decodeFromString(QueueBulkResult.serializer(), send("POST", "listen-queue/bulk", body).body)
+        val result = decode(QueueBulkResult.serializer(), send("POST", "listen-queue/bulk", body).body)
         return result.added to result.items
     }
 
     @Throws(Exception::class)
     suspend fun moveQueueItem(id: String, index: Int): List<QueueItem> =
-        json.decodeFromString(QueueList.serializer(), send("PATCH", "listen-queue/${encode(id)}", jsonBody(QueueMove.serializer(), QueueMove(index))).body).items
+        decode(QueueList.serializer(), send("PATCH", "listen-queue/${encode(id)}", jsonBody(QueueMove.serializer(), QueueMove(index))).body).items
 
     @Throws(Exception::class)
     suspend fun dequeue(id: String) {
@@ -226,7 +226,7 @@ class WallabyApi(private val connection: Connection, private val transport: Http
 
     @Throws(Exception::class)
     suspend fun updatePreferences(changes: PreferenceChanges): Preferences =
-        json.decodeFromString(Preferences.serializer(), send("PATCH", "preferences", jsonBody(PreferenceChanges.serializer(), changes)).body)
+        decode(Preferences.serializer(), send("PATCH", "preferences", jsonBody(PreferenceChanges.serializer(), changes)).body)
 
     @Throws(Exception::class)
     suspend fun latestBriefing(): Briefing? = get<LatestBriefing>("briefings/latest").briefing
@@ -248,7 +248,7 @@ class WallabyApi(private val connection: Connection, private val transport: Http
 
     /** The article's summary: made once on the instance, then reused. */
     @Throws(Exception::class)
-    suspend fun summary(entryId: String): Artifact = json.decodeFromString(Artifact.serializer(), send("POST", "entries/${encode(entryId)}/summary", null).body)
+    suspend fun summary(entryId: String): Artifact = decode(Artifact.serializer(), send("POST", "entries/${encode(entryId)}/summary", null).body)
 
     @Throws(Exception::class)
     suspend fun artifacts(entryId: String? = null, notebookId: String? = null): List<Artifact> {
@@ -259,7 +259,7 @@ class WallabyApi(private val connection: Connection, private val transport: Http
     @Throws(Exception::class)
     suspend fun requestArtifact(kind: String, entryId: String? = null, notebookId: String? = null, language: String? = null, regenerate: Boolean = false): Artifact {
         val body = jsonBody(ArtifactRequest.serializer(), ArtifactRequest(kind, entryId, notebookId, language, regenerate.takeIf { it }))
-        return json.decodeFromString(Artifact.serializer(), send("POST", "ai/artifacts", body).body)
+        return decode(Artifact.serializer(), send("POST", "ai/artifacts", body).body)
     }
 
     @Throws(Exception::class)
@@ -312,7 +312,7 @@ class WallabyApi(private val connection: Connection, private val transport: Http
     @Throws(Exception::class)
     suspend fun highlight(entryId: String, quote: String, prefix: String? = null, suffix: String? = null, note: String? = null): Annotation {
         val body = jsonBody(QuoteAnnotation.serializer(), QuoteAnnotation(quote, prefix?.takeLast(32), suffix?.take(32), note?.takeIf { it.isNotBlank() }))
-        return json.decodeFromString(Annotation.serializer(), send("POST", "entries/${encode(entryId)}/annotations", body).body)
+        return decode(Annotation.serializer(), send("POST", "entries/${encode(entryId)}/annotations", body).body)
     }
 
     // Books
@@ -328,7 +328,7 @@ class WallabyApi(private val connection: Connection, private val transport: Http
     @Throws(Exception::class)
     suspend fun addPassage(title: String, author: String, passage: String, note: String, page: Int?): BookPassage {
         val body = jsonBody(PassageRequest.serializer(), PassageRequest(title.trim(), author.trim().ifEmpty { null }, passage, note.trim().ifEmpty { null }, page))
-        return json.decodeFromString(BookPassage.serializer(), send("POST", "books/passages", body).body)
+        return decode(BookPassage.serializer(), send("POST", "books/passages", body).body)
     }
 
     // Feeds
@@ -344,7 +344,7 @@ class WallabyApi(private val connection: Connection, private val transport: Http
     @Throws(Exception::class)
     suspend fun subscribe(url: String, tags: List<String> = emptyList()): Subscribed {
         val response = send("POST", "feeds", jsonBody(FeedRequest.serializer(), FeedRequest(url, tags.ifEmpty { null })))
-        return Subscribed(json.decodeFromString(Feed.serializer(), response.body), created = response.status == 201)
+        return Subscribed(decode(Feed.serializer(), response.body), created = response.status == 201)
     }
 
     @Throws(Exception::class)
@@ -362,7 +362,7 @@ class WallabyApi(private val connection: Connection, private val transport: Http
 
     @Throws(Exception::class)
     suspend fun updateAnnotation(id: String, note: String): Annotation =
-        json.decodeFromString(Annotation.serializer(), send("PATCH", "annotations/${encode(id)}", jsonBody(AnnotationText.serializer(), AnnotationText(note))).body)
+        decode(Annotation.serializer(), send("PATCH", "annotations/${encode(id)}", jsonBody(AnnotationText.serializer(), AnnotationText(note))).body)
 
     @Throws(Exception::class)
     suspend fun deleteAnnotation(id: String) {
@@ -450,12 +450,12 @@ class WallabyApi(private val connection: Connection, private val transport: Http
 
     // Plumbing
 
-    internal suspend inline fun <reified T> get(path: String): T = json.decodeFromString(send("GET", path, null).body)
+    internal suspend inline fun <reified T> get(path: String): T = decode(send("GET", path, null).body)
 
     private suspend inline fun <reified T> conditional(path: String, etag: String?): Fetched<T> {
         val response = request("GET", path, null, extraHeaders = etag?.let { mapOf("If-None-Match" to it) }.orEmpty(), allow = setOf(304))
         if (response.status == 304) return Fetched.NotModified
-        return Fetched.Fresh(json.decodeFromString(response.body), response.header("ETag"))
+        return Fetched.Fresh(decode(response.body), response.header("ETag"))
     }
 
     internal suspend fun send(method: String, path: String, body: HttpBody?): HttpResponse = request(method, path, body)
@@ -493,6 +493,20 @@ class WallabyApi(private val connection: Connection, private val transport: Http
         Diagnostics.warn("api.failed", failed, "$method ${path.substringBefore('?')}")
         throw failed
     }
+
+    /**
+     * A successful answer that isn't the JSON expected: something in front of the instance (a
+     * proxy's page) or a mismatched version. Thrown as a failure to try again, not a crash.
+     */
+    internal fun <T> decode(deserializer: kotlinx.serialization.DeserializationStrategy<T>, body: String): T = try {
+        json.decodeFromString(deserializer, body)
+    } catch (error: IllegalArgumentException) {
+        // SerializationException is an IllegalArgumentException.
+        throw WallabyException("Your instance's answer could not be read. Check the address points at Wallaby.", 200, "bad_response", error)
+            .also { Diagnostics.warn("api.bad_response", it) }
+    }
+
+    internal inline fun <reified T> decode(body: String): T = decode(kotlinx.serialization.serializer<T>(), body)
 
     private fun failure(response: HttpResponse, requestId: String): WallabyException {
         val error = runCatching { json.decodeFromString(ApiErrorBody.serializer(), response.body).error }.getOrNull()

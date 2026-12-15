@@ -155,9 +155,13 @@ final class ShareModel {
 
     private static func loadPDF(_ provider: NSItemProvider) async throws -> (String, Data) {
         let name = provider.suggestedName.map { $0.hasSuffix(".pdf") ? $0 : $0 + ".pdf" } ?? "document.pdf"
+        // As a file, so its size is known before it is read: a share extension has little memory.
         let data: Data = try await withCheckedThrowingContinuation { done in
-            _ = provider.loadDataRepresentation(for: .pdf) { data, error in
-                if let data { done.resume(returning: data) } else { done.resume(throwing: error ?? ShareClient.Failure(message: "The PDF could not be read.")) }
+            _ = provider.loadFileRepresentation(for: .pdf, openInPlace: false) { url, _, error in
+                guard let url else { return done.resume(throwing: error ?? ShareClient.Failure(message: "The PDF could not be read.")) }
+                let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+                guard size <= ShareClient.maxPdfBytes else { return done.resume(throwing: ShareClient.Failure(message: "PDFs up to 25 MB can be saved.")) }
+                do { done.resume(returning: try Data(contentsOf: url)) } catch { done.resume(throwing: error) }
             }
         }
         guard data.count <= ShareClient.maxPdfBytes else { throw ShareClient.Failure(message: "PDFs up to 25 MB can be saved.") }

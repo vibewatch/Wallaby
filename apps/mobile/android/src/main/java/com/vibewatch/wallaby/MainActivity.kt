@@ -137,7 +137,8 @@ class MainActivity : FragmentActivity() {
                 Surface {
                     val graph by wallaby.graphs.collectAsState()
                     val rejected by wallaby.rejected.collectAsState()
-                    pendingLink.value?.let { candidate -> ConfirmConnection(candidate, graph?.connection) }
+                    // Not over the lock screen: only the reader may switch this phone to another instance.
+                    if (graph == null || !locked.value) pendingLink.value?.let { candidate -> ConfirmConnection(candidate, graph?.connection) }
                     val current = graph
                     if (current == null) {
                         ConnectScreen(

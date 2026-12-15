@@ -37,6 +37,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlin.random.Random
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TimeMark
@@ -65,7 +66,10 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
      * the other articles kept on the phone that belong in it.
      */
     @Throws(Exception::class)
-    suspend fun entries(view: LibraryView, query: String = "", page: Int = 1, tag: LibraryTag? = null, site: String? = null, order: LibraryOrder = LibraryOrder.Newest, length: ReadingLength? = null): EntryPage = try {
+    suspend fun entries(view: LibraryView, query: String = "", page: Int = 1, tag: LibraryTag? = null, site: String? = null, order: LibraryOrder = LibraryOrder.Newest, length: ReadingLength? = null): EntryPage =
+        withContext(storeDispatcher) { entriesNow(view, query, page, tag, site, order, length) }
+
+    private suspend fun entriesNow(view: LibraryView, query: String, page: Int, tag: LibraryTag?, site: String?, order: LibraryOrder, length: ReadingLength?): EntryPage = try {
         // Changes and links kept while offline go first, so the list includes them.
         if (page == 1 && store.changes().isNotEmpty()) sync()
         api.entries(view, query, page, tag = tag?.let { it.slug.ifEmpty { it.label } }, site = site, order = order, length = length).also { fresh ->
@@ -152,7 +156,9 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
      * any device), kept for offline, where the kept list is shown with this phone's progress.
      */
     @Throws(Exception::class)
-    suspend fun continueReading(): List<Entry> = try {
+    suspend fun continueReading(): List<Entry> = withContext(storeDispatcher) { continueReadingNow() }
+
+    private suspend fun continueReadingNow(): List<Entry> = try {
         api.continueReading(CONTINUE).also { store.putPage(READING_PAGE, it) }
     } catch (error: WallabyException) {
         if (!error.unreachable) throw error
@@ -239,7 +245,9 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
 
     /** An article with its text, kept for reading offline. */
     @Throws(Exception::class)
-    suspend fun entry(id: String): Entry = try {
+    suspend fun entry(id: String): Entry = withContext(storeDispatcher) { entryNow(id) }
+
+    private suspend fun entryNow(id: String): Entry = try {
         api.entry(id).also(store::putEntry)
     } catch (error: WallabyException) {
         // Deleted on another device: the phone's copy goes too.
@@ -380,7 +388,9 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
 
     /** The article's readable paragraphs for the text view; offline, the copy kept with the article. */
     @Throws(Exception::class)
-    suspend fun paragraphs(id: String): List<String> = try {
+    suspend fun paragraphs(id: String): List<String> = withContext(storeDispatcher) { paragraphsNow(id) }
+
+    private suspend fun paragraphsNow(id: String): List<String> = try {
         api.paragraphs(id).also { store.putParagraphs(id, it) }
     } catch (error: WallabyException) {
         if (!error.unreachable) throw error
@@ -481,8 +491,7 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
     fun unsyncedHighlights(entryId: String): List<String> = store.syncNotes().unsynced[entryId].orEmpty()
 
     fun dismissUnsyncedHighlights(entryId: String) {
-        val notes = store.syncNotes()
-        store.putSyncNotes(notes.copy(unsynced = notes.unsynced - entryId))
+        store.updateSyncNotes { it.copy(unsynced = it.unsynced - entryId) }
     }
 
     /** The instance's id for a highlight made offline, once it has been sent. */
@@ -582,19 +591,38 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
     fun waitingLinks(): List<String> = store.changes().filterIsInstance<Change.Save>().map { it.url }
 
     /** Links saved with no connection that the instance refused once they were sent (the page does not exist, say). */
+    /** Queues [url] to be saved at the next sync, as if saved offline (links another app kept for us). */
+    fun keepToSave(url: String, tags: List<String>) = store.addChange(Change.Save(url, tags))
+
     fun refusedLinks(): List<RefusedLink> = store.syncNotes().refusedLinks
 
     fun dismissRefusedLinks() {
-        store.putSyncNotes(store.syncNotes().copy(refusedLinks = emptyList()))
+        store.updateSyncNotes { it.copy(refusedLinks = emptyList()) }
     }
 
     // Sync
 
-    /** Replays changes made offline. Stops at the first that cannot reach the instance; drops ones it refuses. */
+    /**
+     * Replays changes made offline. Stops at the first that cannot reach the instance; drops ones it
+     * refuses. Changes made while it runs stay queued for the next sync: the queue is only ever
+     * rewritten by removing what was sent (see [OfflineStore.updateChanges]).
+     */
     @Throws(Exception::class)
     suspend fun sync(): Boolean = syncLock.withLock {
         val pending = store.changes().toMutableList()
-        var unsaved = false
+        // Sent or dropped since the queue was last saved, and highlight ids the instance gave.
+        val done = mutableListOf<Change>()
+        val renames = mutableListOf<Pair<String, String>>()
+        fun save() {
+            if (done.isEmpty() && renames.isEmpty()) return
+            store.updateChanges { current ->
+                val left = current.toMutableList()
+                for (change in done) left.remove(change)
+                renames.fold(left.toList()) { list, (from, to) -> list.map { it.renamed(from, to) } }
+            }
+            done.clear()
+            renames.clear()
+        }
         while (pending.isNotEmpty()) {
             val run = independentRun(pending)
             val outcomes = if (run.size == 1) listOf(send(run[0])) else coroutineScope { run.map { async { send(it) } }.awaitAll() }
@@ -603,6 +631,7 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
                 when (outcome) {
                     is Sent -> if (change is Change.AddAnnotation && outcome.id != null) {
                         for (i in pending.indices) pending[i] = pending[i].renamed(change.localId, outcome.id)
+                        renames += change.localId to outcome.id
                     }
                     // Deleted on the server, or no longer valid: the server's state wins.
                     is Refused -> when (change) {
@@ -613,19 +642,16 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
                     is Later -> { failed(change, outcome.error); later = true; continue }
                 }
                 pending.remove(change)
-                unsaved = true
+                done += change
                 sentOrDropped(change, outcome)
             }
             // Sending a highlight twice would make two, so the queue is saved straight after one;
             // the other changes come to the same thing when sent again.
-            if (later || unsaved && (run.any { it is Change.AddAnnotation } || pending.isEmpty())) {
-                store.putChanges(pending)
-                unsaved = false
-            }
+            if (later || run.any { it is Change.AddAnnotation } || pending.isEmpty()) save()
             if (later) return@withLock false
         }
-        if (unsaved) store.putChanges(pending)
-        store.putSyncNotes(store.syncNotes().copy(pendingSince = null, failure = null))
+        save()
+        store.updateSyncNotes { notes -> notes.copy(pendingSince = if (store.changes().isEmpty()) null else notes.pendingSince, failure = null) }
         true
     }
 
@@ -634,20 +660,30 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
     private class Refused(val reason: String) : Outcome
     private class Later(val error: WallabyException) : Outcome
 
+    /**
+     * Whether the instance's API refused a change for good: a 4xx with one of its error codes.
+     * A redirect or an answer without a code comes from something in front of it (a sign-in
+     * proxy, a misconfigured address) and a 401/403/408/425/429 can pass, so those are tried again.
+     */
+    private fun refusal(error: WallabyException): Boolean =
+        error.status in 400..499 && error.status !in RETRY_LATER && error.code != null
+
     /** Counts how often the same change has failed in a row, so one the instance keeps failing on can be shown. */
     private fun failed(change: Change, error: WallabyException) {
-        val notes = store.syncNotes()
         val key = change.key()
-        val attempts = notes.failure?.takeIf { it.change == key && (it.status == 0) == error.unreachable }?.attempts?.plus(1) ?: 1
-        val failure = SyncFailure(key, change.kind(), error.status, error.message.orEmpty(), error.requestId, attempts, store.time())
-        store.putSyncNotes(notes.copy(failure = failure))
-        if (!error.unreachable) Diagnostics.warn("sync.failed", error, "${failure.kind} attempt=$attempts")
+        var failure: SyncFailure? = null
+        store.updateSyncNotes { notes ->
+            val attempts = notes.failure?.takeIf { it.change == key && (it.status == 0) == error.unreachable }?.attempts?.plus(1) ?: 1
+            failure = SyncFailure(key, change.kind(), error.status, error.message.orEmpty(), error.requestId, attempts, store.time())
+            notes.copy(failure = failure)
+        }
+        val attempts = failure!!.attempts
+        if (!error.unreachable) Diagnostics.warn("sync.failed", error, "${change.kind()} attempt=$attempts")
     }
 
     private fun sentOrDropped(change: Change, outcome: Outcome) {
         if (outcome is Refused) Diagnostics.warn("sync.refused", detail = change.kind())
-        val notes = store.syncNotes()
-        if (notes.failure?.change == change.key()) store.putSyncNotes(notes.copy(failure = null))
+        store.updateSyncNotes { notes -> if (notes.failure?.change == change.key()) notes.copy(failure = null) else notes }
     }
 
     /**
@@ -657,7 +693,8 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
      */
     fun stuckChange(): StuckChange? {
         val failure = store.syncNotes().failure ?: return null
-        if (failure.status < 500 || failure.attempts < STUCK_AFTER) return null
+        // Unreachable, rate-limited or a rejected token is not a problem with this change.
+        if (failure.status == 0 || failure.status in WAITS || failure.attempts < STUCK_AFTER) return null
         if (store.changes().none { it.key() == failure.change }) return null
         return StuckChange(failure.kind, failure.reason, failure.requestId)
     }
@@ -665,12 +702,11 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
     /** Drops the change [stuckChange] names; the ones after it are sent at the next sync. */
     fun discardStuckChange() {
         val failure = store.syncNotes().failure ?: return
-        val pending = store.changes()
-        val stuck = pending.firstOrNull { it.key() == failure.change } ?: return
-        store.putChanges(pending - stuck)
-        store.putSyncNotes(store.syncNotes().copy(failure = null))
+        store.updateChanges { pending -> pending.firstOrNull { it.key() == failure.change }?.let { pending - it } ?: pending }
+        store.updateSyncNotes { it.copy(failure = null) }
         Diagnostics.info("sync.discarded", failure.kind)
     }
+
 
     /** What a bug report needs about syncing: the changes waiting, by kind, since when, and the last failure. No content. */
     fun syncReport(): List<String> {
@@ -702,7 +738,7 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (error: WallabyException) {
-        if (error.unreachable || error.status >= 500 || error.status in RETRY_LATER) Later(error) else Refused(error.message ?: "The instance refused it (HTTP ${error.status}).")
+        if (refusal(error)) Refused(error.message ?: "The instance refused it (HTTP ${error.status}).") else Later(error)
     }
 
     /**
@@ -738,7 +774,10 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
      * highlights, images and plans [PARALLEL] articles at a time. Only this coroutine writes to the store.
      */
     @Throws(Exception::class)
-    suspend fun prefetch(voice: String, unread: Int = 30, withVoice: Boolean = true, images: Boolean = true, prepareVoice: (suspend (ModelDownload) -> Unit)? = null): PrefetchReport {
+    suspend fun prefetch(voice: String, unread: Int = 30, withVoice: Boolean = true, images: Boolean = true, prepareVoice: (suspend (ModelDownload) -> Unit)? = null): PrefetchReport =
+        withContext(storeDispatcher) { prefetchNow(voice, unread, withVoice, images, prepareVoice) }
+
+    private suspend fun prefetchNow(voice: String, unread: Int, withVoice: Boolean, images: Boolean, prepareVoice: (suspend (ModelDownload) -> Unit)?): PrefetchReport {
         sync()
         // What changed on other devices reaches the kept copies (and the phone's search) first.
         try { catchUpKept() } catch (error: WallabyException) { if (error.unreachable) throw error }
@@ -890,8 +929,8 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
             is Change.Delete -> api.delete(change.entryId)
             is Change.AddAnnotation -> {
                 val fresh = api.highlight(change.entryId, change.quote, change.prefix, change.suffix, change.text)
-                val notes = store.syncNotes()
-                store.putSyncNotes(notes.copy(serverIds = notes.serverIds + (change.localId to fresh.id)))
+                // Kept for a screen still holding the local id; the newest few hundred are enough.
+                store.updateSyncNotes { it.copy(serverIds = (it.serverIds + (change.localId to fresh.id)).entries.toList().takeLast(SERVER_IDS_KEPT).associate { (local, server) -> local to server }) }
                 keepAnnotations(change.entryId) { list -> list.map { if (it.id == change.localId) fresh else it } }
                 return fresh.id
             }
@@ -906,15 +945,12 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
     /** A highlight made offline that the instance would not take: drop it and remember its words for the reader. */
     private fun refused(change: Change.AddAnnotation) {
         keepAnnotations(change.entryId) { list -> list.filterNot { it.id == change.localId } }
-        val notes = store.syncNotes()
-        val quotes = notes.unsynced[change.entryId].orEmpty() + change.quote
-        store.putSyncNotes(notes.copy(unsynced = notes.unsynced + (change.entryId to quotes)))
+        store.updateSyncNotes { notes -> notes.copy(unsynced = notes.unsynced + (change.entryId to notes.unsynced[change.entryId].orEmpty() + change.quote)) }
     }
 
     /** A link saved offline that the instance would not save: remember it, with the reason, for the reader. */
     private fun refused(change: Change.Save, reason: String) {
-        val notes = store.syncNotes()
-        store.putSyncNotes(notes.copy(refusedLinks = (notes.refusedLinks.filterNot { it.url == change.url } + RefusedLink(change.url, reason)).takeLast(20)))
+        store.updateSyncNotes { notes -> notes.copy(refusedLinks = (notes.refusedLinks.filterNot { it.url == change.url } + RefusedLink(change.url, reason)).takeLast(20)) }
     }
 
     /** Tells a change apart from others while it waits, without keeping what it says. */
@@ -969,10 +1005,13 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
         const val PARALLEL = 3
         /** Answers to a change that mean "not now" rather than "never": the token, a timeout, a rate limit. */
         val RETRY_LATER = setOf(401, 403, 408, 425, 429)
+        /** Answers that say "not now" rather than "not this change". */
+        val WAITS = setOf(401, 408, 425, 429)
         /** Changes made offline sent at the same time, when they are about different articles. */
         const val SYNC_PARALLEL = 4
         /** Failures in a row, with the instance answering, before a change counts as stuck. */
         const val STUCK_AFTER = 3
+        const val SERVER_IDS_KEPT = 300
         /** Articles the instance looks up in one request (`?ids=`). */
         const val IDS_PER_REQUEST = 100
         /** How often the kept articles are compared with the instance, at most. */

@@ -5,6 +5,13 @@ import Foundation
 struct ShareClient {
     static let maxPdfBytes = 25 * 1024 * 1024
 
+    /// Follows no redirect, so the token goes only to the connected address (as in the app's client).
+    private static let session = URLSession(configuration: .ephemeral, delegate: NoRedirects(), delegateQueue: nil)
+
+    private final class NoRedirects: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest) async -> URLRequest? { nil }
+    }
+
     struct Failure: LocalizedError {
         let message: String
         var code: String? = nil
@@ -46,7 +53,7 @@ struct ShareClient {
 
     /// The reader's tag labels, most used first.
     func tags() async throws -> [String] {
-        let data = try await check(URLSession.shared.data(for: request("GET", "tags")))
+        let data = try await check(Self.session.data(for: request("GET", "tags")))
         return try JSONDecoder().decode([Tag].self, from: data)
             .sorted { ($0.entryCount ?? 0, $1.label.lowercased()) > ($1.entryCount ?? 0, $0.label.lowercased()) }
             .map(\.label)
@@ -61,7 +68,7 @@ struct ShareClient {
         var request = request("POST", "feeds")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(["url": url])
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await Self.session.data(for: request)
         let feed = try JSONDecoder().decode(Feed.self, from: try check((data, response)))
         let title = feed.title?.isEmpty == false ? feed.title! : (feed.siteUrl ?? feed.url)
         return (response as? HTTPURLResponse)?.statusCode == 201 ? .new(title) : .existing(title)
@@ -72,7 +79,7 @@ struct ShareClient {
         var request = request("PATCH", "entries/\(id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id)")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(["tags": tags])
-        _ = try await check(URLSession.shared.data(for: request))
+        _ = try await check(Self.session.data(for: request))
     }
 
     func upload(name: String, data: Data) async throws -> Saved {
@@ -92,11 +99,13 @@ struct ShareClient {
         request.httpMethod = method
         request.setValue("Bearer \(connection.token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        // Names this request in the instance's log, as the app's requests do.
+        request.setValue(UUID().uuidString, forHTTPHeaderField: "X-Request-Id")
         return request
     }
 
     private func send(_ request: URLRequest) async throws -> Saved {
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await Self.session.data(for: request)
         _ = try check((data, response))
         let entry = try JSONDecoder().decode(Entry.self, from: data)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0

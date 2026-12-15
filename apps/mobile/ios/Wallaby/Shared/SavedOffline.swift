@@ -29,6 +29,12 @@ enum SavedOffline {
     }
 
     /// The kept links, removed from the App Group: the caller now owns them.
+    /// Forgets [links], once they are in the app's own queue; links added meanwhile stay.
+    static func remove(_ links: [Link]) {
+        let left = all().filter { link in !links.contains { $0.url == link.url && Set($0.tags) == Set(link.tags) } }
+        if left.isEmpty { defaults?.removeObject(forKey: key) } else { defaults?.set(try? JSONEncoder().encode(left), forKey: key) }
+    }
+
     static func take() -> [Link] {
         let links = all()
         if !links.isEmpty { defaults?.removeObject(forKey: key) }

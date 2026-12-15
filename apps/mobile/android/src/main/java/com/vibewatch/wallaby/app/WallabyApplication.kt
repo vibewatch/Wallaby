@@ -31,6 +31,14 @@ class WallabyApplication : Application() {
     val graph: AppGraph? get() = mutableGraph.value
 
     fun connect(connection: Connection) {
+        // Another instance (a connect link): what this phone keeps, and changes not yet sent, belong
+        // to the one before. They are kept for it, so the new one never receives them.
+        mutableGraph.value?.takeIf { it.connection.baseUrl != connection.baseUrl }?.let { previous ->
+            BackgroundWork.cancel(this)
+            previous.close()
+            previous.library.clearKeepingChanges()
+            mutableGraph.value = null
+        }
         connections.save(connection)
         rejected.value = null
         open(connection)
@@ -42,12 +50,12 @@ class WallabyApplication : Application() {
      * the phone connects to that instance again.
      */
     fun disconnect(keepChanges: Boolean = false) {
-        // Closed first, so nothing it runs writes into the store while it is deleted.
+        // Background work and the graph stop first, so nothing writes into the store while it is deleted.
+        BackgroundWork.cancel(this)
         mutableGraph.value?.let { it.close(); if (keepChanges) it.library.clearKeepingChanges() else it.library.clear() }
         mutableGraph.value = null
         connections.clear()
         if (!keepChanges) KeystoreSealer.forget()
-        BackgroundWork.cancel(this)
         ListenWidgetUpdates.show(this, ListenWidgets.disconnected)
     }
 

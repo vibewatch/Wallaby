@@ -1,5 +1,6 @@
 package com.vibewatch.wallaby.widget
 
+import com.vibewatch.wallaby.core.diagnostics.loggingExceptions
 import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -75,7 +76,7 @@ class TogglePlayback : ActionCallback {
 
 /** What every Continue listening widget shows, and pushing changes to them. */
 object ListenWidgetUpdates {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + loggingExceptions)
     private val current = MutableStateFlow(ListenWidgets.disconnected)
     val widget: StateFlow<ListenWidget> get() = current
 

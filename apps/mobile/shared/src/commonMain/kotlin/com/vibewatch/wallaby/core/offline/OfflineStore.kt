@@ -1,5 +1,6 @@
 package com.vibewatch.wallaby.core.offline
 
+import com.vibewatch.wallaby.core.diagnostics.Diagnostics
 import com.vibewatch.wallaby.core.library.Tags
 
 import com.vibewatch.wallaby.core.api.Annotation
@@ -140,10 +141,20 @@ class OfflineStore(
     var limitBytes: Long = DEFAULT_LIMIT,
     private val now: () -> Long,
 ) {
-    private var index: StoreIndex = read(root / "index", StoreIndex.serializer()) ?: StoreIndex()
+    private var index: StoreIndex = StoreIndex()
 
     init {
         files.createDirectories(root)
+        val indexPath = root / "index"
+        val kept = read(indexPath, StoreIndex.serializer())
+        if (kept != null) {
+            index = kept
+        } else if (files.exists(indexPath)) {
+            // Unreadable (a lost key, a damaged file): without it nothing kept could be found or
+            // evicted, so what it listed goes. Changes still to send, and their notes, stay.
+            Diagnostics.error("store.unreadable", detail = "index")
+            for (path in files.list(root)) if (path.name !in KEPT_WITHOUT_INDEX) runCatching { files.deleteRecursively(path) }
+        }
     }
 
     // Articles
@@ -172,6 +183,9 @@ class OfflineStore(
     fun putEntry(entry: Entry) = batch {
         entry.content?.let { write(htmlPath(entry.id), String.serializer(), it, key(entry.id)) }
         write(entryPath(entry.id), Entry.serializer(), entry.copy(content = null), key(entry.id))
+        // Articles opened are kept even with offline saving off, when nothing else evicts: well past
+        // the limit, the least recently used go. (Keeping for offline evicts to the limit itself.)
+        if (usedBytes() > limitBytes + limitBytes / 4) evict()
     }
 
     /** The articles kept offline, most recently used first, without their text. */
@@ -246,7 +260,19 @@ class OfflineStore(
 
     fun putQueue(items: List<QueueItem>) = write(root / "queue", ListSerializer(QueueItem.serializer()), items, null)
 
-    fun changes(): List<Change> = read(root / "changes", ListSerializer(Change.serializer())).orEmpty()
+    fun changes(): List<Change> {
+        val path = root / "changes"
+        return read(path, ListSerializer(Change.serializer())) ?: run {
+            // Unreadable: set aside rather than replaced by the next change, for a bug report.
+            if (files.exists(path)) locked {
+                if (read(path, ListSerializer(Change.serializer())) == null && files.exists(path)) {
+                    Diagnostics.error("store.unreadable", detail = "changes")
+                    runCatching { files.atomicMove(path, root / "changes.unreadable") }
+                }
+            }
+            emptyList()
+        }
+    }
 
     /** Adds a change, folding it into an earlier one for the same article where that is the same thing. */
     fun addChange(change: Change) {
@@ -304,12 +330,18 @@ class OfflineStore(
                 else -> false
             }
             if (!folded) pending += change
-            if (pending.size == 1 && !folded) putSyncNotes(syncNotes().copy(pendingSince = now()))
+            if (pending.size == 1 && !folded) updateSyncNotes { it.copy(pendingSince = now()) }
             putChanges(pending)
         }
     }
 
     fun putChanges(changes: List<Change>) = write(root / "changes", ListSerializer(Change.serializer()), changes, null)
+
+    /**
+     * Rewrites the queue from what it holds now, under the store's lock: a sync removes what it
+     * sent without losing changes made while it was sending.
+     */
+    fun updateChanges(transform: (List<Change>) -> List<Change>) = locked { putChanges(transform(changes())) }
 
     // Tags
 
@@ -348,6 +380,9 @@ class OfflineStore(
     internal fun syncNotes(): SyncNotes = read(root / "sync-notes", SyncNotes.serializer()) ?: SyncNotes()
 
     internal fun putSyncNotes(notes: SyncNotes) = write(root / "sync-notes", SyncNotes.serializer(), notes, null)
+
+    /** Changes the sync notes from what they hold now, under the store's lock. */
+    internal fun updateSyncNotes(transform: (SyncNotes) -> SyncNotes) = locked { putSyncNotes(transform(syncNotes())) }
 
     internal fun time(): Long = now()
 
@@ -534,6 +569,8 @@ class OfflineStore(
         const val DEFAULT_LIMIT = 500L * 1024 * 1024
         private const val TOUCH_WRITE_MS = 60_000L
         const val PAGES = 12
+        /** Files that don't depend on the index: changes still to send and what sending them needs. */
+        private val KEPT_WITHOUT_INDEX = setOf("changes", "sync-notes", "changes-owner", "changes.unreadable", "offered-link", "tags")
     }
 }
 

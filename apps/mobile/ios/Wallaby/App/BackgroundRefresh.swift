@@ -5,16 +5,32 @@ import WallabyCore
 /// Keeps the offline library fresh and announces the daily briefing while the app is closed.
 enum BackgroundRefresh {
     static let identifier = "com.vibewatch.wallaby.refresh"
+    /// The offline prefetch under way, to stop when iOS ends background time.
+    @MainActor private static var running: Cancellable?
 
     static func register() {
         BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: nil) { task in
             guard let task = task as? BGAppRefreshTask else { return }
             schedule()
             Task { @MainActor in
+                var completed = false
+                func complete(_ success: Bool) {
+                    guard !completed else { return }
+                    completed = true
+                    task.setTaskCompleted(success: success)
+                }
                 let work = Task { @MainActor in await refresh() }
-                task.expirationHandler = { work.cancel() }
+                // Out of time: stop the Kotlin work too (Swift cancellation doesn't reach it) and
+                // finish now, so iOS keeps giving Wallaby background time.
+                task.expirationHandler = {
+                    Task { @MainActor in
+                        work.cancel()
+                        running?.cancel()
+                        complete(false)
+                    }
+                }
                 await work.value
-                task.setTaskCompleted(success: !work.isCancelled)
+                complete(!work.isCancelled)
             }
         }
     }
@@ -57,12 +73,14 @@ enum BackgroundRefresh {
         }
         await announceBriefing(graph: graph, settings: app.settings)
         guard app.settings.offlineEnabled else { return }
+        guard !Task.isCancelled else { return }
         await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
-            graph.prefetch(voice: app.settings.voice ?? NarrationVoice.heart.id, unread: Int32(app.settings.offlineUnread), withVoice: true, fetchVoices: !NetworkCost.shared.isCostly) { _ in
+            running = graph.prefetch(voice: app.settings.voice ?? NarrationVoice.heart.id, unread: Int32(app.settings.offlineUnread), withVoice: true, fetchVoices: !NetworkCost.shared.isCostly) { _ in
                 Spotlight.reindex(graph)
                 done.resume()
             }
         }
+        running = nil
     }
 
     /// Says once that today's briefing is ready, or why there is none (see `BriefingNotices`); returns

@@ -71,7 +71,8 @@ struct RootView: View {
                 ConnectView()
             }
         }
-        .alert(item: $app.pendingLink) { link in
+        // Not over the lock screen: only the reader may switch this phone to another instance.
+        .alert(item: Binding(get: { app.graph != nil && app.locked ? nil : app.pendingLink }, set: { app.pendingLink = $0 })) { link in
             Alert(
                 title: Text("Connect to \(link.host)?"),
                 message: Text(link.message(replacing: app.graph?.connection)),

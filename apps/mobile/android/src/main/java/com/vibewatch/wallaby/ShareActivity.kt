@@ -105,7 +105,10 @@ class ShareActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val pdf = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.takeIf { intent.type == "application/pdf" }
+        // Another app's content only: never a file path or this app's own files, which any app could
+        // otherwise have it upload.
+        val pdf = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+            ?.takeIf { intent.type == "application/pdf" && it.scheme == "content" && it.authority?.startsWith("$packageName.") != true }
         val copied = intent.action == ACTION_SAVE_COPIED
         val given = sharedLink(intent.getStringExtra(Intent.EXTRA_TEXT))
             ?: sharedLink(intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString())

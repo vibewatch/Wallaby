@@ -28,6 +28,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.plus
+import com.vibewatch.wallaby.core.diagnostics.loggingExceptions
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -71,7 +73,7 @@ class WallabyGraph(
     /** Called on the main thread when the instance rejects the token. */
     onRejected: () -> Unit,
 ) {
-    val scope: CoroutineScope = MainScope()
+    val scope: CoroutineScope = MainScope() + loggingExceptions
     val api = WallabyApi(connection).apply { this.onRejected = { scope.launch { onRejected() } } }
     val store = OfflineStore(FileSystem.SYSTEM, storeDirectory.toPath(), Sealer.None, limitBytes) { (NSDate().timeIntervalSince1970 * 1000).toLong() }
     val library = Library(api, store)
@@ -146,11 +148,12 @@ class WallabyGraph(
      * [fetchVoices] (on a network that isn't costly) also fetches the Chinese voice they need and
      * their images.
      */
-    fun prefetch(voice: String, unread: Int, withVoice: Boolean, fetchVoices: Boolean, done: (com.vibewatch.wallaby.core.offline.PrefetchReport?) -> Unit) {
-        scope.launch {
+    fun prefetch(voice: String, unread: Int, withVoice: Boolean, fetchVoices: Boolean, done: (com.vibewatch.wallaby.core.offline.PrefetchReport?) -> Unit): Cancellable {
+        val job = scope.launch {
             val report = runCatching { library.sync(); library.prefetch(NarrationVoice.preference(voice), unread, withVoice, images = fetchVoices, prepareVoice = if (fetchVoices) { download -> modelFiles.get(download.model); modelFiles.get(download.voice) } else null) }.getOrNull()
             done(report)
         }
+        return Cancellable { job.cancel() }
     }
 
     fun close() {
@@ -166,3 +169,8 @@ private fun localDate(): String = NSDateFormatter().apply {
     locale = NSLocale(localeIdentifier = "en_US_POSIX")
     dateFormat = "yyyy-MM-dd"
 }.stringFromDate(NSDate())
+
+/** Work started for Swift that it can stop (iOS ending background time): Swift's task cancellation doesn't reach Kotlin. */
+class Cancellable(private val stop: () -> Unit) {
+    fun cancel() = stop()
+}

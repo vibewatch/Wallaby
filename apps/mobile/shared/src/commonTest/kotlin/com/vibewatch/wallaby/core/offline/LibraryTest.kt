@@ -85,9 +85,13 @@ class LibraryTest {
             })
         }
 
+        /** Runs before the server answers a request (method, path): to act while a request is in flight. */
+        var beforeAnswer: (suspend (String, String) -> Unit)? = null
+
         private val handler = HttpTransport { method, url, headers, body ->
             if (!online) throw IllegalStateException("offline")
             val path = url.removePrefix("https://w.example/api/").substringBefore("?")
+            beforeAnswer?.invoke(method, path)
             val query = url.substringAfter("?", "").split("&").filter { it.isNotEmpty() }.associate { it.substringBefore("=") to it.substringAfter("=") }
             requests += "$method $path"
             val payload = body?.bytes?.decodeToString()?.let { Json.parseToJsonElement(it).jsonObject } ?: JsonObject(emptyMap())
@@ -112,6 +116,11 @@ class LibraryTest {
                 // Saving https://example.com/<id> makes article <id>, or finds it.
                 method == "POST" && path == "entries" && payload.getValue("url").jsonPrimitive.content.endsWith("/gone") ->
                     HttpResponse(422, """{"error":{"code":"page_unavailable","message":"The page does not exist (HTTP 404). Nothing was saved."}}""")
+                // A sign-in proxy in front of the instance, and one that answers with its own page.
+                method == "POST" && path == "entries" && payload.getValue("url").jsonPrimitive.content.endsWith("/proxied") ->
+                    HttpResponse(302, "", mapOf("Location" to "https://sso.example/login"))
+                method == "POST" && path == "entries" && payload.getValue("url").jsonPrimitive.content.endsWith("/html") ->
+                    HttpResponse(200, "<html><body>Sign in</body></html>")
                 method == "POST" && path == "entries" && payload.getValue("url").jsonPrimitive.content.endsWith("/broken") ->
                     HttpResponse(500, """{"error":{"code":"internal_error","message":"Something went wrong."}}""")
                 method == "POST" && path == "entries" && payload.getValue("url").jsonPrimitive.content.endsWith("/busy") ->
@@ -366,6 +375,41 @@ class LibraryTest {
         assertEquals(3, paged.store.plan("e1", "af_heart")?.page?.paragraphs?.size)
     }
 
+    @Test fun recoversFromUnreadableFilesWithoutLosingChangesStillToSend() = runTest {
+        val server = Server()
+        val library = Library(server.api, store())
+        library.entry("e1")
+        server.online = false
+        library.delete("e2")
+        // The index is damaged: articles kept go, the change still to send stays.
+        files.write("/offline/index".toPath()) { writeUtf8("not json") }
+        val reopened = store()
+        assertNull(reopened.entry("e1"))
+        assertEquals(listOf<Change>(Change.Delete("e2")), reopened.changes())
+        assertEquals(0, reopened.usedBytes())
+
+        // Damaged changes are set aside, not overwritten by the next one.
+        files.write("/offline/changes".toPath()) { writeUtf8("not json") }
+        assertTrue(reopened.changes().isEmpty())
+        assertTrue(files.exists("/offline/changes.unreadable".toPath()))
+        reopened.addChange(Change.Delete("e3"))
+        assertEquals(listOf<Change>(Change.Delete("e3")), reopened.changes())
+    }
+
+    @Test fun articlesOpenedStayWithinTheLimitWithOfflineSavingOff() = runTest {
+        val server = Server()
+        val store = store()
+        val library = Library(server.api, store)
+        clock += 1_000
+        library.entry("e1")
+        // Room for about one article: opening more (no prefetch runs to evict) drops the oldest.
+        store.limitBytes = store.usedBytes()
+        for (id in listOf("e2", "e3", "e4")) { clock += 1_000; library.entry(id) }
+        assertTrue(store.usedBytes() <= store.limitBytes + store.limitBytes / 4, "${store.usedBytes()} > ${store.limitBytes}")
+        assertNotNull(store.entry("e4"))
+        assertNull(store.entry("e1"))
+    }
+
     @Test fun dropsTheLeastRecentlyUsedArticlesFirstAndForgetsEverythingOnDisconnect() = runTest {
         val server = Server()
         val store = store()
@@ -547,6 +591,58 @@ class LibraryTest {
         assertEquals(listOf("https://example.com/busy"), library.waitingLinks())
         library.dismissRefusedLinks()
         assertTrue(library.refusedLinks().isEmpty())
+    }
+
+    @Test fun keepsChangesThatSomethingInFrontOfTheInstanceAnswered() = runTest {
+        val server = Server()
+        val library = Library(server.api, store())
+        server.online = false
+        assertNull(library.save("https://example.com/proxied"))
+        server.online = true
+        // A redirect is no refusal from the instance: the link stays, and shows once it keeps failing.
+        repeat(3) { assertFalse(library.sync()) }
+        assertEquals(listOf("https://example.com/proxied"), library.waitingLinks())
+        assertTrue(library.refusedLinks().isEmpty())
+        assertEquals("saved link", library.stuckChange()?.kind)
+
+        // A page instead of JSON is retried too, not thrown at the reader.
+        library.discardStuckChange()
+        server.online = false
+        assertNull(library.save("https://example.com/html"))
+        server.online = true
+        assertFalse(library.sync())
+        assertEquals(listOf("https://example.com/html"), library.waitingLinks())
+    }
+
+    @Test fun keepsChangesMadeWhileASyncIsSending() = runTest {
+        val server = Server()
+        val library = Library(server.api, store())
+        server.online = false
+        assertNull(library.save("https://example.com/busy"))
+        library.delete("e1")
+        server.online = true
+        // While the sync waits on the first change, the reader stars an article; the sync then
+        // fails on the busy link and saves its queue.
+        var once = true
+        server.beforeAnswer = { method, path ->
+            if (once && method == "POST" && path == "entries") {
+                once = false
+                library.store.addChange(Change.Update("e2", starred = true))
+            }
+        }
+        assertFalse(library.sync())
+        val left = library.store.changes()
+        assertTrue(Change.Update("e2", starred = true) in left, left.toString())
+        assertTrue(left.any { it is Change.Save })
+        assertTrue(left.any { it is Change.Delete })
+
+        // Once the link goes through, the deletion and the star follow, and nothing is left.
+        server.beforeAnswer = null
+        library.store.updateChanges { list -> list.map { if (it is Change.Save) Change.Save("https://example.com/e9") else it } }
+        assertTrue(library.sync())
+        assertTrue(library.store.changes().isEmpty())
+        assertTrue(server.articles.getValue("e2").starred)
+        assertFalse("e1" in server.articles)
     }
 
     @Test fun showsAChangeTheInstanceKeepsFailingOnAndLetsTheReaderDropIt() = runTest {

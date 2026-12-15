@@ -1,5 +1,6 @@
 package com.vibewatch.wallaby.playback
 
+import com.vibewatch.wallaby.core.diagnostics.loggingExceptions
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -13,11 +14,13 @@ import androidx.annotation.OptIn
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import android.widget.Toast
 import androidx.media3.session.CommandButton
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionCommands
 import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
 import androidx.media3.session.MediaLibraryService
@@ -29,6 +32,7 @@ import com.vibewatch.wallaby.MainActivity
 import com.vibewatch.wallaby.app.AppGraph
 import com.vibewatch.wallaby.app.wallaby
 import com.vibewatch.wallaby.core.api.LibraryView
+import com.vibewatch.wallaby.core.diagnostics.Diagnostics
 import com.vibewatch.wallaby.core.listen.Track
 import com.vibewatch.wallaby.core.speech.NarrationStatus
 import kotlinx.coroutines.CoroutineScope
@@ -48,7 +52,7 @@ import kotlinx.coroutines.launch
  */
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaLibraryService() {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + loggingExceptions)
     private var session: MediaLibrarySession? = null
     private var watching: Job? = null
     private lateinit var audio: AudioManager
@@ -166,10 +170,32 @@ class PlaybackService : MediaLibraryService() {
 
     /** What Android Auto shows: titles and sources only, never the text, as driving apps should. */
     private inner class LibraryCallback(private val graph: AppGraph) : MediaLibrarySession.Callback {
-        override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult =
-            MediaSession.ConnectionResult.AcceptedResultBuilder(session)
-                .setAvailableSessionCommands(MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon().add(HIGHLIGHT).build())
+        /**
+         * The system, this app, its notification, Android Auto and apps Android trusts with media
+         * control browse the library, search it and highlight. Any other installed app may only play,
+         * pause and seek what is already playing: it must not read titles or act as the reader.
+         */
+        override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
+            val trusted = controller.isTrusted || controller.packageName == packageName ||
+                session.isMediaNotificationController(controller) ||
+                (session as? MediaLibrarySession)?.let { it.isAutomotiveController(controller) || it.isAutoCompanionController(controller) } == true ||
+                (controller.isPackageNameVerified && controller.packageName in TRUSTED_CONTROLLERS)
+            if (trusted) {
+                return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                    .setAvailableSessionCommands(MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon().add(HIGHLIGHT).build())
+                    .build()
+            }
+            Diagnostics.info("playback.limited_controller")
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                .setAvailableSessionCommands(SessionCommands.EMPTY)
+                .setAvailablePlayerCommands(
+                    Player.Commands.Builder().addAll(
+                        Player.COMMAND_PLAY_PAUSE, Player.COMMAND_STOP, Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM,
+                        Player.COMMAND_GET_CURRENT_MEDIA_ITEM, Player.COMMAND_GET_METADATA,
+                    ).build(),
+                )
                 .build()
+        }
 
         /** Highlight sentence: keeps what is being read as a highlight, and says so. */
         override fun onCustomCommand(session: MediaSession, controller: MediaSession.ControllerInfo, customCommand: SessionCommand, args: Bundle): ListenableFuture<SessionResult> {
@@ -244,6 +270,13 @@ class PlaybackService : MediaLibraryService() {
     companion object {
         /** The session's custom command that keeps the sentence being read as a highlight. */
         val HIGHLIGHT = SessionCommand("com.vibewatch.wallaby.HIGHLIGHT", Bundle.EMPTY)
+
+        /** Google's apps that play from voice ("Play … on Wallaby") or the car, besides those Android trusts. */
+        private val TRUSTED_CONTROLLERS = setOf(
+            "com.google.android.googlequicksearchbox",
+            "com.google.android.projection.gearhead",
+            "com.google.android.carassistant",
+        )
         /** In the command's result: the highlight's id. */
         const val HIGHLIGHT_ID = "highlightId"
         private const val ROOT = "root"

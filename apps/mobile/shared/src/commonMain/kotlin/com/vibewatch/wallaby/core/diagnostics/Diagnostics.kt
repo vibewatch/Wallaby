@@ -69,3 +69,11 @@ object Diagnostics {
     private fun join(detail: String, error: Throwable?): String =
         listOfNotNull(detail.ifBlank { null }, error?.let(::describe)).joinToString(" ")
 }
+
+/**
+ * For long-lived scopes: a failure in work nobody waits for (writing the widget's state on a full
+ * disk, say) is logged instead of ending the app.
+ */
+val loggingExceptions: kotlinx.coroutines.CoroutineExceptionHandler = kotlinx.coroutines.CoroutineExceptionHandler { _, error ->
+    Diagnostics.error("coroutine.failed", error)
+}

@@ -71,6 +71,14 @@ final class AppModel {
     }
 
     func connect(_ connection: Connection) {
+        // Another instance (a connect link): what this phone keeps, and changes not yet sent, belong
+        // to the one before. They are kept for it, so the new one never receives them.
+        if let previous = graph, previous.connection.baseUrl != connection.baseUrl {
+            let library = previous.library
+            close()
+            library.clearKeepingChanges()
+            Spotlight.clear()
+        }
         ConnectionStore.save(StoredConnection(baseUrl: connection.baseUrl, token: connection.token))
         rejectedAddress = nil
         linkError = nil
@@ -176,16 +184,16 @@ final class AppModel {
         lookForCopiedLink()
     }
 
-    /// Links the share extension kept for want of a connection go to the shared library, which sends
-    /// them now, or keeps them with its other offline changes until it can.
+    /// Links the share extension kept for want of a connection join the shared library's offline
+    /// changes, which the next sync sends (and reports, if the instance refuses one). They leave the
+    /// App Group only once queued, so none is lost if the app stops halfway.
     @MainActor
     func handOverSavedOffline() async {
         guard let graph else { return }
-        for link in SavedOffline.take() {
-            do { _ = try await graph.library.save(url: link.url, tags: link.tags) } catch where SavedOffline.isOffline(error) {
-                SavedOffline.add(url: link.url, tags: link.tags)
-            } catch {}
-        }
+        let links = SavedOffline.all()
+        guard !links.isEmpty else { return }
+        for link in links { graph.library.keepToSave(url: link.url, tags: link.tags) }
+        SavedOffline.remove(links)
     }
 
     /// Something new was copied that looks like a link: offer to save it. Only the pattern is checked,
