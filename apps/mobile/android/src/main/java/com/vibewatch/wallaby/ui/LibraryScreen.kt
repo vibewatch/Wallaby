@@ -35,6 +35,10 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.ui.unit.Dp
 import com.vibewatch.wallaby.app.AppGraph
+import com.vibewatch.wallaby.R
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.material3.Surface
 import com.vibewatch.wallaby.core.api.Briefing
 import com.vibewatch.wallaby.core.api.ReviewItem
@@ -208,6 +212,7 @@ fun LibraryScreen(
     var review by remember { mutableStateOf<List<ReviewItem>>(emptyList()) }
     LaunchedEffect(graph, state.offline) { review = runCatching { library.review() }.getOrNull()?.items.orEmpty() }
     val context = LocalContext.current
+    val resources = LocalResources.current
     var searching by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var adding by remember { mutableStateOf(false) }
@@ -246,19 +251,19 @@ fun LibraryScreen(
         scope.launch {
             val updated = runCatching {
                 if (archive) library.updateAll(changing, archived = on) else library.updateAll(changing, starred = on)
-            }.getOrElse { snackbar.showSnackbar(it.message ?: "The changes could not be saved."); return@launch }
+            }.getOrElse { snackbar.showSnackbar(it.message ?: resources.getString(R.string.library_changes_not_saved)); return@launch }
             updated.forEach(model::replace)
-            val count = articles(updated.size)
-            val message = when {
-                archive && on -> "Archived $count"
-                archive -> "Moved $count back to Unread"
-                on -> "Starred $count"
-                else -> "Removed the star from $count"
+            val plural = when {
+                archive && on -> R.plurals.library_archived_many
+                archive -> R.plurals.library_marked_unread_many
+                on -> R.plurals.library_starred_many
+                else -> R.plurals.library_unstarred_many
             }
-            if (snackbar.showSnackbar(message, actionLabel = "Undo", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) {
+            val message = resources.getQuantityString(plural, updated.size, updated.size)
+            if (snackbar.showSnackbar(message, actionLabel = resources.getString(R.string.action_undo), duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) {
                 runCatching { if (archive) library.updateAll(updated, archived = !on) else library.updateAll(updated, starred = !on) }
                     .onSuccess { it.forEach(model::replace); model.refresh() }
-                    .onFailure { snackbar.showSnackbar(it.message ?: "The changes could not be undone.") }
+                    .onFailure { snackbar.showSnackbar(it.message ?: resources.getString(R.string.library_changes_not_undone)) }
             }
         }
     }
@@ -267,8 +272,8 @@ fun LibraryScreen(
         val entries = picked()
         scope.launch {
             runCatching { library.enqueueAll(entries) }
-                .onSuccess { graph.listen.setQueue(it); snackbar.showSnackbar("Added ${articles(entries.size)} to the listen queue") }
-                .onFailure { snackbar.showSnackbar(it.message ?: "The queue could not be changed.") }
+                .onSuccess { graph.listen.setQueue(it); snackbar.showSnackbar(resources.getQuantityString(R.plurals.library_queued_many, entries.size, entries.size)) }
+                .onFailure { snackbar.showSnackbar(it.message ?: resources.getString(R.string.library_queue_not_changed)) }
         }
     }
 
@@ -278,12 +283,12 @@ fun LibraryScreen(
             val result = runCatching {
                 if (archive) library.update(entry, archived = !entry.archived) else library.update(entry, starred = !entry.starred)
             }
-            val updated = result.getOrElse { snackbar.showSnackbar(it.message ?: "The change could not be saved."); return@launch }
+            val updated = result.getOrElse { snackbar.showSnackbar(it.message ?: resources.getString(R.string.library_change_not_saved)); return@launch }
             model.replace(updated)
             if (!archive) return@launch
             val outcome = snackbar.showSnackbar(
-                if (updated.archived) "Archived “${entry.title.take(40)}”" else "Moved back to Unread",
-                actionLabel = "Undo",
+                if (updated.archived) resources.getString(R.string.library_archived_one, entry.title.take(40)) else resources.getString(R.string.library_marked_unread),
+                actionLabel = resources.getString(R.string.action_undo),
                 duration = SnackbarDuration.Short,
             )
             if (outcome == SnackbarResult.ActionPerformed) {
@@ -299,10 +304,10 @@ fun LibraryScreen(
             AnimatedContent(if (selected != null) 2 else if (searching) 1 else 0, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "top bar") { bar ->
                 if (bar == 2) {
                     TopAppBar(
-                        title = { Text("${selection?.size ?: 0} selected") },
-                        navigationIcon = { IconButton(onClick = { selection = null }) { Icon(Icons.Rounded.Close, "Stop selecting") } },
+                        title = { (selection?.size ?: 0).let { Text(pluralStringResource(R.plurals.library_selected, it, it)) } },
+                        navigationIcon = { IconButton(onClick = { selection = null }) { Icon(Icons.Rounded.Close, stringResource(R.string.library_stop_selecting)) } },
                         actions = {
-                            IconButton(onClick = { selection = state.items.map { it.id }.toSet() }) { Icon(Icons.Rounded.SelectAll, "Select all ${state.items.size} listed") }
+                            IconButton(onClick = { selection = state.items.map { it.id }.toSet() }) { Icon(Icons.Rounded.SelectAll, pluralStringResource(R.plurals.library_select_all, state.items.size, state.items.size)) }
                         },
                         colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                     )
@@ -324,12 +329,12 @@ fun LibraryScreen(
                         },
                         navigationIcon = { Box(Modifier.padding(start = 12.dp, end = 4.dp)) { BrandMark(32.dp) } },
                         actions = {
-                            IconButton(onClick = { asking = true }) { Icon(Icons.Rounded.AutoAwesome, "Ask your library") }
-                            IconButton(onClick = { searching = true }) { Icon(Icons.Rounded.Search, "Search") }
+                            IconButton(onClick = { asking = true }) { Icon(Icons.Rounded.AutoAwesome, stringResource(R.string.library_ask)) }
+                            IconButton(onClick = { searching = true }) { Icon(Icons.Rounded.Search, stringResource(R.string.library_search)) }
                             IconButton(onClick = { filtering = true }) {
-                                Icon(Icons.Rounded.Sell, if (state.tag == null) "Filter by tag" else "Filtered by #${state.tag!!.label}", tint = if (state.tag == null) LocalContentColor.current else MaterialTheme.colorScheme.primary)
+                                Icon(Icons.Rounded.Sell, if (state.tag == null) stringResource(R.string.library_filter_by_tag) else stringResource(R.string.library_filtered_by_tag, state.tag!!.label), tint = if (state.tag == null) LocalContentColor.current else MaterialTheme.colorScheme.primary)
                             }
-                            IconButton(onClick = onQueue) { Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, "Listen queue") }
+                            IconButton(onClick = onQueue) { Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, stringResource(R.string.library_listen_queue)) }
                             OverflowMenu(
                                 host = runCatching { URI(api.baseUrl).host }.getOrNull().orEmpty(),
                                 onOpenWeb = { openInBrowser(context, "${api.baseUrl}/entries") },
@@ -352,11 +357,11 @@ fun LibraryScreen(
                 BottomAppBar(modifier = Modifier.padding(bottom = bottomInset), containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                     val inArchive = state.view == LibraryView.Archive
                     val allStarred = state.items.filter { it.id in selection.orEmpty() }.all { it.starred }
-                    SelectionAction(if (inArchive) Icons.Rounded.Unarchive else Icons.Rounded.Archive, if (inArchive) "Unread" else "Archive", "select-archive") { changeSelected(archive = true) }
-                    SelectionAction(if (allStarred) Icons.Rounded.StarBorder else Icons.Rounded.Star, if (allStarred) "Unstar" else "Star", "select-star") { changeSelected(archive = false) }
-                    SelectionAction(Icons.Rounded.Sell, "Tag", "select-tag") { taggingMany = picked() }
-                    SelectionAction(Icons.AutoMirrored.Rounded.PlaylistAdd, "Queue", "select-queue") { queueSelected() }
-                    SelectionAction(Icons.Rounded.Delete, "Delete", "select-delete") { deletingMany = picked() }
+                    SelectionAction(if (inArchive) Icons.Rounded.Unarchive else Icons.Rounded.Archive, stringResource(if (inArchive) R.string.action_mark_unread else R.string.action_archive), "select-archive") { changeSelected(archive = true) }
+                    SelectionAction(if (allStarred) Icons.Rounded.StarBorder else Icons.Rounded.Star, stringResource(if (allStarred) R.string.action_remove_star else R.string.action_star), "select-star") { changeSelected(archive = false) }
+                    SelectionAction(Icons.Rounded.Sell, stringResource(R.string.library_tag), "select-tag") { taggingMany = picked() }
+                    SelectionAction(Icons.AutoMirrored.Rounded.PlaylistAdd, stringResource(R.string.library_queue), "select-queue") { queueSelected() }
+                    SelectionAction(Icons.Rounded.Delete, stringResource(R.string.action_delete), "select-delete") { deletingMany = picked() }
                 }
             } else if (state.query.isEmpty()) {
                 NavigationBar(modifier = Modifier.padding(bottom = bottomInset), containerColor = MaterialTheme.colorScheme.surfaceContainer) {
@@ -382,7 +387,7 @@ fun LibraryScreen(
                     onClick = { adding = true },
                     expanded = atTop,
                     icon = { Icon(Icons.Rounded.Add, null) },
-                    text = { Text("Save a link") },
+                    text = { Text(stringResource(R.string.library_save_link)) },
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
                 )
@@ -402,11 +407,11 @@ fun LibraryScreen(
                 state.items.isEmpty() && state.loading -> Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     repeat(4) { SkeletonCard() }
                 }
-                state.items.isEmpty() && state.error != null -> EmptyState(Icons.Rounded.CloudOff, "Can’t reach your library", state.error!!, "Try again", model::refresh)
-                state.items.isEmpty() && state.query.isNotEmpty() -> EmptyState(Icons.Rounded.SearchOff, "Nothing found", "No saved article matches “${state.query}”. Try fewer or different words.")
-                state.items.isEmpty() && !state.hasMore && state.site != null -> EmptyState(Icons.Rounded.Language, "Nothing from ${state.site} here", "Try another view, or show every site.", "Show every site", { model.filterSite(null) })
-                state.items.isEmpty() && !state.hasMore && state.length != null -> EmptyState(Icons.Rounded.Timer, "Nothing ${state.length!!.label.lowercase()} here", "Try another length, or show every one.", "Show every length", { model.filterLength(null) })
-                state.items.isEmpty() && !state.hasMore && state.tag != null -> EmptyState(Icons.Rounded.Sell, "Nothing tagged #${state.tag!!.label} here", "Try another view, or show all articles.", "Show all articles", { model.filter(null) })
+                state.items.isEmpty() && state.error != null -> EmptyState(Icons.Rounded.CloudOff, stringResource(R.string.library_error_title), state.error!!, stringResource(R.string.action_try_again), model::refresh)
+                state.items.isEmpty() && state.query.isNotEmpty() -> EmptyState(Icons.Rounded.SearchOff, stringResource(R.string.library_nothing_found), stringResource(R.string.library_nothing_found_body, state.query))
+                state.items.isEmpty() && !state.hasMore && state.site != null -> EmptyState(Icons.Rounded.Language, stringResource(R.string.library_nothing_from_site, state.site!!), stringResource(R.string.library_nothing_from_site_body), stringResource(R.string.library_show_every_site), { model.filterSite(null) })
+                state.items.isEmpty() && !state.hasMore && state.length != null -> EmptyState(Icons.Rounded.Timer, stringResource(R.string.library_nothing_of_length, state.length!!.label.lowercase()), stringResource(R.string.library_nothing_of_length_body), stringResource(R.string.library_show_every_length), { model.filterLength(null) })
+                state.items.isEmpty() && !state.hasMore && state.tag != null -> EmptyState(Icons.Rounded.Sell, stringResource(R.string.library_nothing_tagged, state.tag!!.label), stringResource(R.string.library_nothing_tagged_body), stringResource(R.string.library_show_all_articles), { model.filter(null) })
                 state.items.isEmpty() && !state.hasMore -> EmptyView(state.view) { adding = true }
                 else -> LazyColumn(
                     state = list,
@@ -436,7 +441,7 @@ fun LibraryScreen(
                                 onClick = { model.filterSite(null) },
                                 label = { Text(site) },
                                 leadingIcon = { Icon(Icons.Rounded.Language, null, Modifier.size(InputChipDefaults.IconSize)) },
-                                trailingIcon = { Icon(Icons.Rounded.Close, "Show every site", Modifier.size(InputChipDefaults.IconSize)) },
+                                trailingIcon = { Icon(Icons.Rounded.Close, stringResource(R.string.library_show_every_site), Modifier.size(InputChipDefaults.IconSize)) },
                             )
                         }
                     }
@@ -450,7 +455,7 @@ fun LibraryScreen(
                                 onClick = { model.filter(null) },
                                 label = { Text("#${tag.label}") },
                                 leadingIcon = { Icon(Icons.Rounded.Sell, null, Modifier.size(InputChipDefaults.IconSize)) },
-                                trailingIcon = { Icon(Icons.Rounded.Close, "Show all articles", Modifier.size(InputChipDefaults.IconSize)) },
+                                trailingIcon = { Icon(Icons.Rounded.Close, stringResource(R.string.library_show_all_articles), Modifier.size(InputChipDefaults.IconSize)) },
                             )
                         }
                     }
@@ -459,7 +464,7 @@ fun LibraryScreen(
                         item(key = "briefing") {
                             BriefingCard(today, onPlay = {
                                 PlaybackConnection.ensure(context)
-                                graph.listen.play(Track.Overview(today.artifactId!!, "Today’s briefing"))
+                                graph.listen.play(Track.Overview(today.artifactId!!, resources.getString(R.string.library_todays_briefing)))
                             })
                         }
                     }
@@ -475,7 +480,7 @@ fun LibraryScreen(
                                             library.answerReview(item, result)
                                         } catch (error: Exception) {
                                             review = listOf(item) + review
-                                            snackbar.showSnackbar(error.message ?: "Your answer couldn’t be saved.")
+                                            snackbar.showSnackbar(error.message ?: resources.getString(R.string.library_answer_not_saved))
                                         }
                                     }
                                 },
@@ -485,7 +490,7 @@ fun LibraryScreen(
                     if (state.query.isNotEmpty()) {
                         item(key = "results") {
                             Text(
-                                "${state.total} ${if (state.total == 1) "result" else "results"} for “${state.query}”",
+                                pluralStringResource(R.plurals.library_results_for, state.total, state.total, state.query),
                                 style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(vertical = 4.dp),
@@ -518,9 +523,9 @@ fun LibraryScreen(
                     val result = runCatching { library.enqueue(entry, next) }
                     result.onSuccess { queue ->
                         graph.listen.setQueue(queue)
-                        val outcome = snackbar.showSnackbar(if (next) "Plays next" else "Added to the listen queue", actionLabel = "Undo", duration = SnackbarDuration.Short)
+                        val outcome = snackbar.showSnackbar(resources.getString(if (next) R.string.library_plays_next else R.string.library_added_to_queue), actionLabel = resources.getString(R.string.action_undo), duration = SnackbarDuration.Short)
                         if (outcome == SnackbarResult.ActionPerformed) queue.firstOrNull { it.entry?.id == entry.id }?.let { item -> graph.listen.setQueue(library.dequeue(item)) }
-                    }.onFailure { snackbar.showSnackbar(it.message ?: "The queue could not be changed.") }
+                    }.onFailure { snackbar.showSnackbar(it.message ?: resources.getString(R.string.library_queue_not_changed)) }
                 }
             },
             onListen = {
@@ -537,13 +542,13 @@ fun LibraryScreen(
     }
 
     taggingMany?.let { entries ->
-        TagEditorSheet(articles(entries.size).replaceFirstChar { it.uppercase() }, emptyList(), library, onDismiss = { taggingMany = null }) { tags ->
+        TagEditorSheet(pluralStringResource(R.plurals.articles_count, entries.size, entries.size).replaceFirstChar { it.uppercase() }, emptyList(), library, onDismiss = { taggingMany = null }) { tags ->
             taggingMany = null
             if (tags.isEmpty()) return@TagEditorSheet
             scope.launch {
                 runCatching { library.tagAll(entries, tags) }
-                    .onSuccess { it.forEach(model::replace); snackbar.showSnackbar("Tagged ${articles(it.size)} ${tags.joinToString(" ") { tag -> "#$tag" }}") }
-                    .onFailure { snackbar.showSnackbar(it.message ?: "The tags could not be saved.") }
+                    .onSuccess { it.forEach(model::replace); snackbar.showSnackbar(resources.getQuantityString(R.plurals.library_tagged_many, it.size, it.size, tags.joinToString(" ") { tag -> "#$tag" })) }
+                    .onFailure { snackbar.showSnackbar(it.message ?: resources.getString(R.string.library_tags_not_saved)) }
             }
         }
     }
@@ -552,19 +557,19 @@ fun LibraryScreen(
         AlertDialog(
             onDismissRequest = { deletingMany = null },
             icon = { Icon(Icons.Rounded.Delete, null) },
-            title = { Text("Delete ${articles(entries.size)}?") },
-            text = { Text("They are removed from your library with their highlights and notes. This can’t be undone.") },
+            title = { Text(pluralStringResource(R.plurals.library_delete_many_title, entries.size, entries.size)) },
+            text = { Text(stringResource(R.string.library_delete_many_body)) },
             confirmButton = {
                 TextButton(onClick = {
                     deletingMany = null
                     scope.launch {
                         runCatching { library.deleteAll(entries.map { it.id }) }
-                            .onSuccess { entries.forEach { model.remove(it.id) }; snackbar.showSnackbar("Deleted ${articles(entries.size)}") }
-                            .onFailure { snackbar.showSnackbar(it.message ?: "The articles could not be deleted.") }
+                            .onSuccess { entries.forEach { model.remove(it.id) }; snackbar.showSnackbar(resources.getQuantityString(R.plurals.library_deleted_many, entries.size, entries.size)) }
+                            .onFailure { snackbar.showSnackbar(it.message ?: resources.getString(R.string.library_not_deleted)) }
                     }
-                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                }) { Text(stringResource(R.string.action_delete), color = MaterialTheme.colorScheme.error) }
             },
-            dismissButton = { TextButton(onClick = { deletingMany = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { deletingMany = null }) { Text(stringResource(R.string.action_cancel)) } },
         )
     }
 
@@ -573,8 +578,8 @@ fun LibraryScreen(
             tagging = null
             scope.launch {
                 runCatching { library.setTags(entry, tags) }
-                    .onSuccess { model.replace(it); snackbar.showSnackbar(if (it.tags.isEmpty()) "Tags removed" else "Tagged ${it.tags.joinToString(" ") { tag -> "#$tag" }}") }
-                    .onFailure { snackbar.showSnackbar(it.message ?: "The tags could not be saved.") }
+                    .onSuccess { model.replace(it); snackbar.showSnackbar(if (it.tags.isEmpty()) resources.getString(R.string.library_tags_removed) else resources.getString(R.string.library_tagged, it.tags.joinToString(" ") { tag -> "#$tag" })) }
+                    .onFailure { snackbar.showSnackbar(it.message ?: resources.getString(R.string.library_tags_not_saved)) }
             }
         }
     }
@@ -602,12 +607,12 @@ fun LibraryScreen(
                     val result = graph.library.save(link, tags)
                     model.refresh()
                     when {
-                        result == null -> { SyncWork.whenOnline(context); "Saved on this phone: it goes to your library when you’re back online." }
-                        result.created -> "Saved “${result.entry.title.take(48)}”"
-                        else -> "Already in your library"
+                        result == null -> { SyncWork.whenOnline(context); resources.getString(R.string.library_saved_on_phone) }
+                        result.created -> resources.getString(R.string.library_saved, result.entry.title.take(48))
+                        else -> resources.getString(R.string.library_already_saved)
                     }
                 } catch (error: Exception) {
-                    error.message ?: "The link could not be saved."
+                    error.message ?: resources.getString(R.string.library_link_not_saved)
                 }
                 snackbar.showSnackbar(message)
             }
@@ -618,33 +623,37 @@ fun LibraryScreen(
         AlertDialog(
             onDismissRequest = { confirmDisconnect = false },
             icon = { Icon(Icons.AutoMirrored.Rounded.Logout, null) },
-            title = { Text("Disconnect this phone?") },
+            title = { Text(stringResource(R.string.library_disconnect_title)) },
             text = {
                 val unsent = remember { library.unsentChanges() }
                 Text(
-                    (if (unsent > 0) "${if (unsent == 1) "1 change made offline hasn’t" else "$unsent changes made offline haven’t"} reached your instance yet and will be lost. " else "") +
-                        "The API token is removed from this device. Your library stays on your instance; revoke the token in Settings to invalidate it there too.",
+                    (if (unsent > 0) pluralStringResource(R.plurals.library_disconnect_unsent, unsent, unsent) + " " else "") +
+                        stringResource(R.string.library_disconnect_body),
                 )
             },
-            confirmButton = { TextButton(onClick = { confirmDisconnect = false; onDisconnect() }) { Text("Disconnect", color = MaterialTheme.colorScheme.error) } },
-            dismissButton = { TextButton(onClick = { confirmDisconnect = false }) { Text("Cancel") } },
+            confirmButton = { TextButton(onClick = { confirmDisconnect = false; onDisconnect() }) { Text(stringResource(R.string.library_disconnect), color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { confirmDisconnect = false }) { Text(stringResource(R.string.action_cancel)) } },
         )
     }
 }
 
+@Composable
 private fun headerLine(state: LibraryState): String = when {
-    state.loading && state.items.isEmpty() -> "Gathering your reading…"
-    state.total == 0 -> "Nothing here yet"
-    else -> "${state.total} ${if (state.total == 1) "article" else "articles"}" +
-        state.items.sumOf { it.readingTime }.takeIf { it > 0 && !state.hasMore }?.let { " · ${readingTimeLabel(it)!!.removeSuffix(" read")} of reading" }.orEmpty()
+    state.loading && state.items.isEmpty() -> stringResource(R.string.library_gathering)
+    state.total == 0 -> stringResource(R.string.library_nothing_here_yet)
+    else -> {
+        val count = pluralStringResource(R.plurals.articles_count, state.total, state.total)
+        state.items.sumOf { it.readingTime }.takeIf { it > 0 && !state.hasMore }
+            ?.let { stringResource(R.string.library_of_reading, count, readingTimeLabel(it)!!.removeSuffix(" read")) } ?: count
+    }
 }
 
 @Composable
 private fun EmptyView(view: LibraryView, onAdd: () -> Unit) = when (view) {
-    LibraryView.Unread -> EmptyState(Icons.Rounded.Inbox, "All caught up", "Share a link to Wallaby from any app, or save one here, and it waits for you in Unread.", "Save a link", onAdd)
-    LibraryView.Starred -> EmptyState(Icons.Rounded.StarBorder, "No favorites yet", "Star the articles worth coming back to and they’ll gather here.")
-    LibraryView.Archive -> EmptyState(Icons.Rounded.Archive, "Nothing archived", "Articles you finish move here. Swipe a card left to archive it.")
-    LibraryView.All -> EmptyState(Icons.Rounded.AutoStories, "Your library is empty", "Everything you save, read or not, appears here.", "Save a link", onAdd)
+    LibraryView.Unread -> EmptyState(Icons.Rounded.Inbox, stringResource(R.string.library_empty_unread), stringResource(R.string.library_empty_unread_body), stringResource(R.string.library_save_link), onAdd)
+    LibraryView.Starred -> EmptyState(Icons.Rounded.StarBorder, stringResource(R.string.library_empty_starred), stringResource(R.string.library_empty_starred_body))
+    LibraryView.Archive -> EmptyState(Icons.Rounded.Archive, stringResource(R.string.library_empty_archive), stringResource(R.string.library_empty_archive_body))
+    LibraryView.All -> EmptyState(Icons.Rounded.AutoStories, stringResource(R.string.library_empty_all), stringResource(R.string.library_empty_all_body), stringResource(R.string.library_save_link), onAdd)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -657,11 +666,11 @@ private fun SearchBar(query: String, onQuery: (String) -> Unit, onSearch: () -> 
             TextField(
                 value = query,
                 onValueChange = onQuery,
-                placeholder = { Text("Search titles, text, and tags") },
+                placeholder = { Text(stringResource(R.string.library_search_placeholder)) },
                 textStyle = MaterialTheme.typography.bodyLarge,
                 singleLine = true,
                 leadingIcon = { Icon(Icons.Rounded.Search, null) },
-                trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { onQuery("") }) { Icon(Icons.Rounded.Close, "Clear") } },
+                trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { onQuery("") }) { Icon(Icons.Rounded.Close, stringResource(R.string.library_clear)) } },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { onSearch() }),
                 shape = CircleShape,
@@ -674,7 +683,7 @@ private fun SearchBar(query: String, onQuery: (String) -> Unit, onSearch: () -> 
                 modifier = Modifier.fillMaxWidth().padding(end = 12.dp).focusRequester(focus).testTag("search"),
             )
         },
-        navigationIcon = { IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Close search") } },
+        navigationIcon = { IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.library_close_search)) } },
         colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
     )
 }
@@ -683,18 +692,18 @@ private fun SearchBar(query: String, onQuery: (String) -> Unit, onSearch: () -> 
 private fun OverflowMenu(host: String, onOpenWeb: () -> Unit, onSettings: () -> Unit, onPassage: () -> Unit, onDisconnect: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { open = true }) { Icon(Icons.Rounded.MoreVert, "More") }
+        IconButton(onClick = { open = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.action_more)) }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             Text(
-                "Connected to $host",
+                stringResource(R.string.library_connected_to, host),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
-            DropdownMenuItem(text = { Text("Add a book passage") }, leadingIcon = { Icon(Icons.Rounded.PhotoCamera, null) }, onClick = { open = false; onPassage() })
-            DropdownMenuItem(text = { Text("Settings") }, leadingIcon = { Icon(Icons.Rounded.Settings, null) }, onClick = { open = false; onSettings() })
-            DropdownMenuItem(text = { Text("Open web library") }, leadingIcon = { Icon(Icons.Rounded.OpenInBrowser, null) }, onClick = { open = false; onOpenWeb() })
-            DropdownMenuItem(text = { Text("Disconnect") }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Logout, null) }, onClick = { open = false; onDisconnect() })
+            DropdownMenuItem(text = { Text(stringResource(R.string.library_add_passage)) }, leadingIcon = { Icon(Icons.Rounded.PhotoCamera, null) }, onClick = { open = false; onPassage() })
+            DropdownMenuItem(text = { Text(stringResource(R.string.library_settings)) }, leadingIcon = { Icon(Icons.Rounded.Settings, null) }, onClick = { open = false; onSettings() })
+            DropdownMenuItem(text = { Text(stringResource(R.string.library_open_web)) }, leadingIcon = { Icon(Icons.Rounded.OpenInBrowser, null) }, onClick = { open = false; onOpenWeb() })
+            DropdownMenuItem(text = { Text(stringResource(R.string.library_disconnect)) }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Logout, null) }, onClick = { open = false; onDisconnect() })
         }
     }
 }
@@ -715,9 +724,9 @@ private fun SwipeableCard(entry: Entry, onStar: () -> Unit, onArchive: () -> Uni
         backgroundContent = {
             val toStar = swipe.dismissDirection == SwipeToDismissBoxValue.StartToEnd
             val (color, icon, label) = if (toStar) {
-                Triple(MaterialTheme.colorScheme.tertiaryContainer, if (entry.starred) Icons.Rounded.StarBorder else Icons.Rounded.Star, if (entry.starred) "Unstar" else "Star")
+                Triple(MaterialTheme.colorScheme.tertiaryContainer, if (entry.starred) Icons.Rounded.StarBorder else Icons.Rounded.Star, stringResource(if (entry.starred) R.string.action_remove_star else R.string.action_star))
             } else {
-                Triple(MaterialTheme.colorScheme.secondaryContainer, if (entry.archived) Icons.Rounded.Unarchive else Icons.Rounded.Archive, if (entry.archived) "Unread" else "Archive")
+                Triple(MaterialTheme.colorScheme.secondaryContainer, if (entry.archived) Icons.Rounded.Unarchive else Icons.Rounded.Archive, stringResource(if (entry.archived) R.string.action_mark_unread else R.string.action_archive))
             }
             Row(
                 Modifier.fillMaxSize().clip(MaterialTheme.shapes.large).background(color).padding(horizontal = 24.dp),
@@ -745,12 +754,12 @@ private fun SaveLinkSheet(onDismiss: () -> Unit, onSave: (String, List<String>) 
     fun save() { link?.let { onSave(it, tags.split(",").map(String::trim).filter(String::isNotEmpty).distinct()) } }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp).navigationBarsPadding().imePadding(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text("Save a link", style = MaterialTheme.typography.headlineSmall)
-            Text("Wallaby fetches a clean, readable copy for you.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.library_save_link), style = MaterialTheme.typography.headlineSmall)
+            Text(stringResource(R.string.library_save_link_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedTextField(
                 value = text,
                 onValueChange = { text = it },
-                label = { Text("Article address") },
+                label = { Text(stringResource(R.string.library_article_address)) },
                 placeholder = { Text("https://…") },
                 leadingIcon = { Icon(Icons.Rounded.Link, null) },
                 singleLine = true,
@@ -760,14 +769,14 @@ private fun SaveLinkSheet(onDismiss: () -> Unit, onSave: (String, List<String>) 
             )
             AssistChip(
                 onClick = { clipboardText(context)?.let { text = it } },
-                label = { Text("Paste from clipboard") },
+                label = { Text(stringResource(R.string.library_paste)) },
                 leadingIcon = { Icon(Icons.Rounded.ContentPaste, null, Modifier.size(AssistChipDefaults.IconSize)) },
             )
             OutlinedTextField(
                 value = tags,
                 onValueChange = { tags = it },
-                label = { Text("Tags (optional)") },
-                placeholder = { Text("design, to revisit") },
+                label = { Text(stringResource(R.string.library_tags_optional)) },
+                placeholder = { Text(stringResource(R.string.library_tags_placeholder)) },
                 leadingIcon = { Icon(Icons.Rounded.LocalOffer, null) },
                 singleLine = true,
                 shape = MaterialTheme.shapes.medium,
@@ -779,7 +788,7 @@ private fun SaveLinkSheet(onDismiss: () -> Unit, onSave: (String, List<String>) 
             Button(onClick = ::save, enabled = link != null, modifier = Modifier.fillMaxWidth().height(52.dp), shape = MaterialTheme.shapes.medium) {
                 Icon(Icons.Rounded.Add, null)
                 Spacer(Modifier.width(8.dp))
-                Text("Save to library")
+                Text(stringResource(R.string.library_save_to_library))
             }
         }
     }
@@ -796,6 +805,7 @@ private fun clipboardText(context: Context): String? {
 @Composable
 private fun Refine(order: LibraryOrder, length: ReadingLength?, onOrder: (LibraryOrder) -> Unit, onLength: (ReadingLength?) -> Unit) {
     var ordering by remember { mutableStateOf(false) }
+    val orderDescription = stringResource(R.string.library_order, order.label)
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().testTag("refine")) {
         item {
             Box {
@@ -803,7 +813,7 @@ private fun Refine(order: LibraryOrder, length: ReadingLength?, onOrder: (Librar
                     onClick = { ordering = true },
                     label = { Text(order.label) },
                     leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Sort, null, Modifier.size(AssistChipDefaults.IconSize)) },
-                    modifier = Modifier.semantics { contentDescription = "Order: ${order.label}" },
+                    modifier = Modifier.semantics { contentDescription = orderDescription },
                 )
                 DropdownMenu(expanded = ordering, onDismissRequest = { ordering = false }) {
                     LibraryOrder.entries.forEach { choice ->
@@ -826,14 +836,16 @@ private fun Refine(order: LibraryOrder, length: ReadingLength?, onOrder: (Librar
 @Composable
 private fun ContinueReading(entries: List<Entry>, onOpen: (Entry) -> Unit) {
     Column(Modifier.fillMaxWidth().testTag("continue-reading"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Continue reading", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(R.string.library_continue_reading), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(entries, key = { it.id }) { entry ->
+                val percent = (entry.readingProgress * 100).toInt()
+                val description = pluralStringResource(R.plurals.library_continue_entry, percent, entry.displayTitle, percent)
                 Surface(
                     onClick = { onOpen(entry) },
                     shape = MaterialTheme.shapes.medium,
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier.width(220.dp).semantics { contentDescription = "Continue ${entry.displayTitle}, ${(entry.readingProgress * 100).toInt()} percent read" },
+                    modifier = Modifier.width(220.dp).semantics { contentDescription = description },
                 ) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(entry.displayTitle, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.heightIn(min = 40.dp))
@@ -853,12 +865,12 @@ private fun WaitingLinks(links: List<String>) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Icon(Icons.Rounded.CloudUpload, null)
                 Text(
-                    if (links.size == 1) "1 link saved on this phone, sent when you’re back online" else "${links.size} links saved on this phone, sent when you’re back online",
+                    pluralStringResource(R.plurals.library_waiting_links, links.size, links.size),
                     style = MaterialTheme.typography.titleSmall,
                 )
             }
             links.take(3).forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-            if (links.size > 3) Text("and ${links.size - 3} more", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (links.size > 3) Text(pluralStringResource(R.plurals.library_and_more, links.size - 3, links.size - 3), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -870,11 +882,11 @@ private fun RefusedLinks(links: List<RefusedLink>, onDismiss: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Icon(Icons.Rounded.ErrorOutline, null)
                 Text(
-                    if (links.size == 1) "1 link saved offline couldn’t be saved" else "${links.size} links saved offline couldn’t be saved",
+                    pluralStringResource(R.plurals.library_refused_links, links.size, links.size),
                     style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = onDismiss) { Text("Dismiss") }
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_dismiss)) }
             }
             links.forEach { link ->
                 Text(link.url, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -890,16 +902,16 @@ private fun StuckChangeCard(stuck: StuckChange, onRetry: () -> Unit, onDrop: () 
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Icon(Icons.Rounded.SyncProblem, null)
-                Text("A change can’t be sent", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f).semantics { heading() })
+                Text(stringResource(R.string.library_stuck_title), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f).semantics { heading() })
             }
             Text(
-                "Your instance keeps failing on a ${stuck.kind}: ${stuck.reason.trimEnd('.')}. Changes made after it wait until it’s sent or dropped.",
+                stringResource(R.string.library_stuck_body, stuck.kind, stuck.reason.trimEnd('.')),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onErrorContainer,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = onRetry) { Text("Try again") }
-                TextButton(onClick = onDrop) { Text("Drop this change") }
+                TextButton(onClick = onRetry) { Text(stringResource(R.string.action_try_again)) }
+                TextButton(onClick = onDrop) { Text(stringResource(R.string.library_stuck_drop)) }
             }
         }
     }
@@ -910,7 +922,7 @@ private fun OfflineBanner() {
     Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Icon(Icons.Rounded.CloudOff, null)
-            Text("Offline. Showing the articles saved on this phone; changes are sent when you’re back online.", style = MaterialTheme.typography.bodyMedium)
+            Text(stringResource(R.string.library_offline), style = MaterialTheme.typography.bodyMedium)
         }
     }
 }
@@ -922,11 +934,12 @@ private fun BriefingCard(briefing: Briefing, onPlay: () -> Unit) {
         Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Icon(Icons.Rounded.Podcasts, null, Modifier.size(32.dp))
             Column(Modifier.weight(1f)) {
-                Text("Today’s briefing", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                val about = briefing.entries.take(3).joinToString(" · ") { it.title }.ifBlank { "Your recent saves" }
-                Text(listOfNotNull(briefing.minutes.takeIf { it > 0 }?.let { "$it min" }, about).joinToString(" · "), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(stringResource(R.string.library_todays_briefing), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                val about = briefing.entries.take(3).joinToString(" · ") { it.title }.ifBlank { stringResource(R.string.library_recent_saves) }
+                val minutes = briefing.minutes.takeIf { it > 0 }?.let { stringResource(R.string.library_minutes, it) }
+                Text(listOfNotNull(minutes, about).joinToString(" · "), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            Icon(Icons.Rounded.PlayCircle, "Play today’s briefing", Modifier.size(40.dp))
+            Icon(Icons.Rounded.PlayCircle, stringResource(R.string.library_play_briefing), Modifier.size(40.dp))
         }
     }
 }
@@ -937,14 +950,14 @@ private fun EntryActionsSheet(entry: Entry, onDismiss: () -> Unit, onQueue: (nex
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.padding(bottom = 24.dp).navigationBarsPadding()) {
             Text(entry.displayTitle, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
-            SheetAction(Icons.Rounded.Headphones, "Listen now", onListen)
-            SheetAction(Icons.AutoMirrored.Rounded.PlaylistAdd, "Add to listen queue") { onQueue(false) }
-            SheetAction(Icons.Rounded.QueuePlayNext, "Play next") { onQueue(true) }
-            SheetAction(if (entry.starred) Icons.Rounded.StarBorder else Icons.Rounded.Star, if (entry.starred) "Remove star" else "Star", onStar)
-            SheetAction(if (entry.archived) Icons.Rounded.Unarchive else Icons.Rounded.Archive, if (entry.archived) "Move to Unread" else "Archive", onArchive)
-            SheetAction(Icons.Rounded.Sell, if (entry.tags.isEmpty()) "Add tags" else "Tags", onTags)
-            entry.domain?.let { domain -> SheetAction(Icons.Rounded.Language, "More from ${domain.removePrefix("www.")}", onSite) }
-            SheetAction(Icons.Rounded.CheckCircle, "Select several", onSelect)
+            SheetAction(Icons.Rounded.Headphones, stringResource(R.string.library_listen_now), onListen)
+            SheetAction(Icons.AutoMirrored.Rounded.PlaylistAdd, stringResource(R.string.library_add_to_queue)) { onQueue(false) }
+            SheetAction(Icons.Rounded.QueuePlayNext, stringResource(R.string.library_play_next)) { onQueue(true) }
+            SheetAction(if (entry.starred) Icons.Rounded.StarBorder else Icons.Rounded.Star, stringResource(if (entry.starred) R.string.action_remove_star else R.string.action_star), onStar)
+            SheetAction(if (entry.archived) Icons.Rounded.Unarchive else Icons.Rounded.Archive, stringResource(if (entry.archived) R.string.action_mark_unread else R.string.action_archive), onArchive)
+            SheetAction(Icons.Rounded.Sell, stringResource(if (entry.tags.isEmpty()) R.string.library_add_tags else R.string.library_tags), onTags)
+            entry.domain?.let { domain -> SheetAction(Icons.Rounded.Language, stringResource(R.string.library_more_from, domain.removePrefix("www.")), onSite) }
+            SheetAction(Icons.Rounded.CheckCircle, stringResource(R.string.library_select_several), onSelect)
         }
     }
 }
@@ -960,8 +973,6 @@ fun SheetAction(icon: ImageVector, label: String, onClick: () -> Unit) {
         Text(label, style = MaterialTheme.typography.bodyLarge)
     }
 }
-
-private fun articles(count: Int) = if (count == 1) "1 article" else "$count articles"
 
 @Composable
 private fun RowScope.SelectionAction(icon: ImageVector, label: String, tag: String, onClick: () -> Unit) {

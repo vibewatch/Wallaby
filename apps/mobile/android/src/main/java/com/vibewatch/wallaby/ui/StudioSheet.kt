@@ -50,6 +50,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -57,6 +60,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import com.vibewatch.wallaby.R
 import com.vibewatch.wallaby.app.AppGraph
 import com.vibewatch.wallaby.core.api.AiStatus
 import com.vibewatch.wallaby.core.api.Artifact
@@ -89,11 +93,11 @@ fun StudioSheet(graph: AppGraph, entryId: String, title: String, onDismiss: () -
         Column(Modifier.fillMaxHeight(0.92f).navigationBarsPadding().imePadding()) {
             Row(Modifier.padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary)
-                Text("  Studio", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                status?.let { Text("${it.credits.left} credits left", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                Text("  ${stringResource(R.string.studio_title)}", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                status?.let { Text(pluralStringResource(R.plurals.studio_credits_left, it.credits.left, it.credits.left), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             SecondaryTabRow(selectedTabIndex = tab, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
-                listOf("Summary", "Ask", "Audio overview").forEachIndexed { index, label -> Tab(selected = tab == index, onClick = { tab = index }, text = { Text(label) }) }
+                listOf(stringResource(R.string.studio_tab_summary), stringResource(R.string.studio_tab_ask), stringResource(R.string.studio_tab_overview)).forEachIndexed { index, label -> Tab(selected = tab == index, onClick = { tab = index }, text = { Text(label) }) }
             }
             when (tab) {
                 0 -> SummaryTab(graph, entryId, status, ::refreshStatus) { question -> tab = 1; pendingQuestion = question }
@@ -124,18 +128,18 @@ fun LibraryAskSheet(graph: AppGraph, tag: String?, offline: Boolean, onDismiss: 
             Row(Modifier.padding(start = 24.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary)
                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                    Text("Ask your library", style = MaterialTheme.typography.titleLarge)
+                    Text(stringResource(R.string.studio_ask_library), style = MaterialTheme.typography.titleLarge)
                     Text(
-                        listOfNotNull(tag?.let { "Articles tagged #$it" } ?: "Everything you’ve saved", status?.let { "${it.credits.left} credits left" }).joinToString(" · "),
+                        listOfNotNull(tag?.let { stringResource(R.string.studio_articles_tagged, it) } ?: stringResource(R.string.studio_everything_saved), status?.let { pluralStringResource(R.plurals.studio_credits_left, it.credits.left, it.credits.left) }).joinToString(" · "),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                if (!offline) TextButton(onClick = { scope.launch { runCatching { graph.api.clearThread(target) }.onSuccess { conversation++ } } }) { Text("Clear") }
+                if (!offline) TextButton(onClick = { scope.launch { runCatching { graph.api.clearThread(target) }.onSuccess { conversation++ } } }) { Text(stringResource(R.string.studio_clear)) }
             }
             if (offline) {
                 Text(
-                    "Questions are answered by your Wallaby instance, which can’t be reached right now. Try again when you’re back online.",
+                    stringResource(R.string.studio_offline),
                     style = MaterialTheme.typography.bodyLarge,
                     modifier = Modifier.padding(24.dp),
                 )
@@ -156,10 +160,10 @@ private fun PlanNotice(feature: String, status: AiStatus?, graph: AppGraph): Boo
     if (access.included && access.available) return false
     Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (!access.available) {
-            Text("This isn’t set up on your Wallaby instance yet. Its administrator can turn it on in the web app’s settings.", style = MaterialTheme.typography.bodyLarge)
+            Text(stringResource(R.string.studio_not_set_up), style = MaterialTheme.typography.bodyLarge)
         } else {
-            Text("This comes with Wallaby Plus. Plans are chosen on the web; the app picks up the change straight away.", style = MaterialTheme.typography.bodyLarge)
-            OutlinedButton(onClick = { openInBrowser(context, "${graph.api.baseUrl}/plans") }) { Text("See plans on the web") }
+            Text(stringResource(R.string.studio_plus), style = MaterialTheme.typography.bodyLarge)
+            OutlinedButton(onClick = { openInBrowser(context, "${graph.api.baseUrl}/plans") }) { Text(stringResource(R.string.studio_see_plans)) }
         }
     }
     return true
@@ -172,6 +176,7 @@ private fun SummaryTab(graph: AppGraph, entryId: String, status: AiStatus?, onCh
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val resources = LocalResources.current
     fun load() {
         loading = true
         error = null
@@ -179,7 +184,7 @@ private fun SummaryTab(graph: AppGraph, entryId: String, status: AiStatus?, onCh
             try {
                 var artifact = graph.api.summary(entryId)
                 while (artifact.pending) { delay(1_500); artifact = graph.api.artifact(artifact.id) }
-                summary = Summary.of(artifact) ?: throw WallabyException(artifact.error ?: "The summary could not be made.")
+                summary = Summary.of(artifact) ?: throw WallabyException(artifact.error ?: resources.getString(R.string.studio_error_summary))
                 onCharged()
             } catch (problem: WallabyException) {
                 error = problem.message
@@ -193,14 +198,14 @@ private fun SummaryTab(graph: AppGraph, entryId: String, status: AiStatus?, onCh
         item { Spacer(Modifier.height(8.dp)) }
         val current = summary
         when {
-            loading -> item { Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp); Text("  Summarizing… (${featureCost(status, "summary")})") } }
-            error != null -> item { Column { Text(error!!, color = MaterialTheme.colorScheme.error); TextButton(onClick = ::load) { Text("Try again") } } }
+            loading -> item { Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp); Text("  ${stringResource(R.string.studio_summarizing, featureCost(status, "summary"))}") } }
+            error != null -> item { Column { Text(error!!, color = MaterialTheme.colorScheme.error); TextButton(onClick = ::load) { Text(stringResource(R.string.action_try_again)) } } }
             current != null -> {
                 item { Text(current.tldr, style = MaterialTheme.typography.bodyLarge) }
-                item { Text("Key points", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold) }
+                item { Text(stringResource(R.string.studio_key_points), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold) }
                 items(current.keyPoints) { point -> Text("• $point", style = MaterialTheme.typography.bodyMedium) }
                 if (current.questions.isNotEmpty()) {
-                    item { Text("Ask next", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold) }
+                    item { Text(stringResource(R.string.studio_ask_next), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold) }
                     items(current.questions) { question -> AssistChip(onClick = { onQuestion(question) }, label = { Text(question) }) }
                 }
             }
@@ -209,10 +214,11 @@ private fun SummaryTab(graph: AppGraph, entryId: String, status: AiStatus?, onCh
     }
 }
 
+@Composable
 private fun featureCost(status: AiStatus?, feature: String): String = when (feature) {
-    "summary" -> "${StudioCredits.SUMMARY} credits, once"
-    "ask", "library_ask" -> "${StudioCredits.ASK} credits"
-    "audio_overview" -> "${StudioCredits.AUDIO_OVERVIEW} credits"
+    "summary" -> pluralStringResource(R.plurals.studio_cost_once, StudioCredits.SUMMARY, StudioCredits.SUMMARY)
+    "ask", "library_ask" -> pluralStringResource(R.plurals.studio_cost, StudioCredits.ASK, StudioCredits.ASK)
+    "audio_overview" -> pluralStringResource(R.plurals.studio_cost, StudioCredits.AUDIO_OVERVIEW, StudioCredits.AUDIO_OVERVIEW)
     else -> ""
 }.takeIf { status?.plan != null }.orEmpty()
 
@@ -256,7 +262,7 @@ fun AskTab(graph: AppGraph, target: AskTarget, status: AiStatus?, onCitation: (C
             item { Spacer(Modifier.height(8.dp)) }
             if (messages.isEmpty() && streaming == null) item {
                 Text(
-                    if (target is AskTarget.Library) "Ask about everything you’ve saved. Answers cite the articles they come from." else "Ask about this article. Answers cite the paragraphs they come from.",
+                    stringResource(if (target is AskTarget.Library) R.string.studio_ask_library_hint else R.string.studio_ask_article_hint),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(8.dp),
@@ -272,13 +278,13 @@ fun AskTab(graph: AppGraph, target: AskTarget, status: AiStatus?, onCitation: (C
             OutlinedTextField(
                 value = draft,
                 onValueChange = { draft = it },
-                placeholder = { Text("Ask a question (${featureCost(status, "ask")})") },
+                placeholder = { Text(stringResource(R.string.studio_ask_placeholder, featureCost(status, "ask"))) },
                 modifier = Modifier.weight(1f).testTag("question"),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                 keyboardActions = KeyboardActions(onSend = { ask() }),
                 maxLines = 4,
             )
-            IconButton(onClick = ::ask, enabled = draft.isNotBlank() && streaming == null) { Icon(Icons.AutoMirrored.Rounded.Send, "Ask") }
+            IconButton(onClick = ::ask, enabled = draft.isNotBlank() && streaming == null) { Icon(Icons.AutoMirrored.Rounded.Send, stringResource(R.string.studio_tab_ask)) }
         }
     }
 }
@@ -296,7 +302,7 @@ private fun MessageBubble(message: ThreadMessage, onCitation: (CitedSource) -> U
         }
         message.sources.forEach { source ->
             TextButton(onClick = { onCitation(source) }) {
-                Text("[${source.n}] ${source.title}${source.paragraph?.let { " · paragraph ${it + 1}" }.orEmpty()}", style = MaterialTheme.typography.labelMedium)
+                Text(source.paragraph?.let { stringResource(R.string.studio_source_paragraph, source.n, source.title, it + 1) } ?: stringResource(R.string.studio_source, source.n, source.title), style = MaterialTheme.typography.labelMedium)
             }
         }
     }
@@ -306,6 +312,7 @@ private fun MessageBubble(message: ThreadMessage, onCitation: (CitedSource) -> U
 private fun OverviewTab(graph: AppGraph, entryId: String, title: String, status: AiStatus?, onCharged: () -> Unit) {
     if (PlanNotice("audio_overview", status, graph)) return
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     var overviews by remember { mutableStateOf<List<Artifact>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -321,7 +328,7 @@ private fun OverviewTab(graph: AppGraph, entryId: String, title: String, status:
     LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { Spacer(Modifier.height(8.dp)) }
         item {
-            Text("Two voices talk through the article: something to listen to on the way. Played on this phone with the natural voice.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.studio_overview_intro), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         item {
             Button(onClick = {
@@ -331,7 +338,7 @@ private fun OverviewTab(graph: AppGraph, entryId: String, title: String, status:
                 }
             }, enabled = overviews.none { it.pending }) {
                 Icon(Icons.Rounded.Podcasts, null)
-                Text("  Make an audio overview (${featureCost(status, "audio_overview")})")
+                Text("  ${stringResource(R.string.studio_make_overview, featureCost(status, "audio_overview"))}")
             }
         }
         error?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }
@@ -340,9 +347,9 @@ private fun OverviewTab(graph: AppGraph, entryId: String, title: String, status:
             Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(overview.title ?: "Audio overview", style = MaterialTheme.typography.titleSmall)
+                        Text(overview.title ?: stringResource(R.string.studio_tab_overview), style = MaterialTheme.typography.titleSmall)
                         Text(
-                            when { overview.ready -> overview.createdAt.take(10); overview.pending -> "Writing the script…"; else -> overview.error ?: "Failed" },
+                            when { overview.ready -> overview.createdAt.take(10); overview.pending -> stringResource(R.string.studio_writing_script); else -> overview.error ?: stringResource(R.string.studio_failed) },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -351,15 +358,15 @@ private fun OverviewTab(graph: AppGraph, entryId: String, title: String, status:
                     if (overview.ready) {
                         IconButton(onClick = {
                             PlaybackConnection.ensure(context)
-                            graph.listen.play(Track.Overview(overview.id, overview.title ?: "Audio overview: $title"))
-                        }) { Icon(Icons.Rounded.PlayArrow, "Play") }
+                            graph.listen.play(Track.Overview(overview.id, overview.title ?: resources.getString(R.string.studio_overview_of, title)))
+                        }) { Icon(Icons.Rounded.PlayArrow, stringResource(R.string.listen_play)) }
                         IconButton(onClick = {
                             scope.launch {
                                 runCatching { graph.library.enqueueOverview(overview.id) }
-                                    .onSuccess { graph.listen.setQueue(it); notice = "Added to the listen queue" }
+                                    .onSuccess { graph.listen.setQueue(it); notice = resources.getString(R.string.reader_added_to_queue) }
                                     .onFailure { error = it.message }
                             }
-                        }) { Icon(Icons.Rounded.PlaylistAdd, "Add to the listen queue") }
+                        }) { Icon(Icons.Rounded.PlaylistAdd, stringResource(R.string.studio_add_to_queue)) }
                     }
                 }
             }

@@ -29,6 +29,7 @@ struct WallabyApp: App {
     init() {
         // Background tasks must be registered before launch finishes.
         BackgroundRefresh.register()
+        AppDiagnostics.shared.install()
         _ = NetworkCost.shared
     }
 
@@ -84,10 +85,11 @@ struct RootView: View {
 /// Instead of the library while the app lock waits for Face ID, Touch ID or the passcode.
 struct LockedView: View {
     @Environment(AppModel.self) private var app
+    @ScaledMetric(relativeTo: .largeTitle) private var lockSize: CGFloat = 44
 
     var body: some View {
         VStack(spacing: 16) {
-            Image(systemName: "lock.fill").font(.system(size: 44)).foregroundStyle(.tint)
+            Image(systemName: "lock.fill").font(.system(size: lockSize)).foregroundStyle(.tint)
             Text("Wallaby is locked").font(.title2.weight(.semibold))
             Text("Unlock with Face ID, Touch ID or your passcode.").foregroundStyle(.secondary)
             Button("Unlock") { app.unlock() }.buttonStyle(.borderedProminent)
@@ -100,10 +102,12 @@ struct LockedView: View {
 
 /// What the app switcher shows of Wallaby while the app lock is on.
 struct PrivacyCover: View {
+    @ScaledMetric(relativeTo: .largeTitle) private var lockSize: CGFloat = 44
+
     var body: some View {
         ZStack {
             Rectangle().fill(.background)
-            Image(systemName: "lock.fill").font(.system(size: 44)).foregroundStyle(.secondary)
+            Image(systemName: "lock.fill").font(.system(size: lockSize)).foregroundStyle(.secondary)
         }
         .ignoresSafeArea()
     }

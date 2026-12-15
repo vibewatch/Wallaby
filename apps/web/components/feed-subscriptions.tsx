@@ -95,8 +95,8 @@ export function FeedSubscriptions({ initial }: { initial: FeedJson[] }) {
             <small>{checkedLabel(feed)}{feed.tags.length ? ` · ${feed.tags.map((tag) => `#${tag}`).join(" ")}` : ""}</small>
             {feed.error ? <small className="feed-error" role="note">Last check failed: {feed.error}. Retrying {new Date(feed.nextCheckAt).toLocaleString("en", { dateStyle: "medium", timeStyle: "short" })}.</small> : null}
           </span>
-          <ConfirmForm action={() => remove(feed)} confirm={`Unsubscribe from “${feed.title}”? Articles already saved from it stay in your library.`} confirmLabel="Confirm unsubscribe">
-            <button aria-label={`Unsubscribe from ${feed.title}`}><Trash2 size={15} /></button>
+          <ConfirmForm action={() => remove(feed)} confirm={`Unfollow “${feed.title}”? Articles already saved from it stay in your library.`} confirmLabel="Confirm unfollow">
+            <button aria-label={`Unfollow ${feed.title}`}><Trash2 size={15} /></button>
           </ConfirmForm>
         </div>)}
         {!feeds.length ? <p className="muted">No subscriptions yet.</p> : null}

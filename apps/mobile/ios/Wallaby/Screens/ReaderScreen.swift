@@ -69,7 +69,7 @@ struct ReaderScreen: View {
                     TagEditorSheet(graph: graph, title: entry.displayTitle, current: entry.tags) { tags in retag(entry, tags) }
                 }
             }
-            .alert(unsynced.count == 1 ? "A highlight made offline couldn’t be saved" : "\(unsynced.count) highlights made offline couldn’t be saved", isPresented: Binding(get: { !unsynced.isEmpty }, set: { if !$0 { unsynced = [] } })) {
+            .alert(String(localized: "\(unsynced.count) highlights made offline couldn’t be saved"), isPresented: Binding(get: { !unsynced.isEmpty }, set: { if !$0 { unsynced = [] } })) {
                 Button("Copy the words") { UIPasteboard.general.string = unsynced.map { "“\($0)”" }.joined(separator: "\n\n") }
                 Button("OK", role: .cancel) {}
             } message: {
@@ -204,9 +204,9 @@ struct ReaderScreen: View {
                     Button { change(entry, starred: !entry.starred) } label: {
                         Image(systemName: entry.starred ? "star.fill" : "star").frame(width: 44, height: 44)
                     }
-                    .accessibilityLabel(entry.starred ? "Remove from favorites" : "Add to favorites")
+                    .accessibilityLabel(entry.starred ? "Remove star" : "Star")
                     Button { change(entry, archived: !entry.archived) } label: {
-                        Label(entry.archived ? "Unarchive" : progress > 0.92 ? "Done, archive" : "Archive", systemImage: "archivebox")
+                        Label(entry.archived ? "Mark unread" : progress > 0.92 ? "Done, archive" : "Archive", systemImage: "archivebox")
                             .frame(minHeight: 44)
                     }
                     Button { openInBrowser(entry.url) } label: { Image(systemName: "safari").frame(width: 44, height: 44) }
@@ -359,7 +359,7 @@ struct ReaderScreen: View {
         Task {
             do {
                 entry = try await graph.library.update(entry: current, archived: archived.map { KotlinBoolean(bool: $0) }, starred: starred.map { KotlinBoolean(bool: $0) }, tags: nil)
-                notice = archived == true ? "Archived. Nicely done." : archived == false ? "Moved back to Unread" : starred == true ? "Added to favorites" : "Removed from favorites"
+                notice = archived == true ? "Archived. Nicely done." : archived == false ? "Marked unread" : starred == true ? "Starred" : "Star removed"
             } catch {
                 notice = error.message
             }

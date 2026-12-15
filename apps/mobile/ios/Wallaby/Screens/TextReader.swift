@@ -12,6 +12,9 @@ struct TextReader: View {
     @Binding var scrollTarget: Int?
     let onHighlight: (Int, NSRange) -> Void
     @State private var selection: (paragraph: Int, range: NSRange)?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// How far Dynamic Type scales body text, applied to the reader's own size for translations.
+    @ScaledMetric(relativeTo: .body) private var textScale: CGFloat = 1
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -30,7 +33,7 @@ struct TextReader: View {
                             }
                             if let translation = paragraph.translation {
                                 Text(translation)
-                                    .font(.system(size: CGFloat(style.fontSize) * 0.9))
+                                    .font(.system(size: CGFloat(style.fontSize) * 0.9 * textScale))
                                     .foregroundStyle(.secondary)
                                     .accessibilityLabel("Translation: \(translation)")
                             }
@@ -44,7 +47,11 @@ struct TextReader: View {
             }
             .onChange(of: narration?.paragraph) { _, now in
                 guard following, let now else { return }
-                withAnimation { proxy.scrollTo(Int(now), anchor: .top) }
+                if reduceMotion {
+                    proxy.scrollTo(Int(now), anchor: .top)
+                } else {
+                    withAnimation { proxy.scrollTo(Int(now), anchor: .top) }
+                }
             }
             .onChange(of: scrollTarget, initial: true) { _, target in
                 guard let target else { return }

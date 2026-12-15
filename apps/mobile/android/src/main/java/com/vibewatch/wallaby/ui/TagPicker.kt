@@ -1,5 +1,7 @@
 package com.vibewatch.wallaby.ui
 
+import androidx.compose.ui.res.stringResource
+import com.vibewatch.wallaby.R
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -68,7 +70,7 @@ fun TagPicker(chosen: List<String>, all: List<LibraryTag>, onChange: (List<Strin
                         selected = true,
                         onClick = { onChange(Tags.remove(chosen, label)) },
                         label = { Text("#$label") },
-                        trailingIcon = { Icon(Icons.Rounded.Close, "Remove $label", Modifier.size(InputChipDefaults.IconSize)) },
+                        trailingIcon = { Icon(Icons.Rounded.Close, stringResource(R.string.tags_remove, label), Modifier.size(InputChipDefaults.IconSize)) },
                     )
                 }
             }
@@ -79,11 +81,11 @@ fun TagPicker(chosen: List<String>, all: List<LibraryTag>, onChange: (List<Strin
                 // A comma finishes a tag, as on the web.
                 if (value.endsWith(",")) { typed = value.dropLast(1); addTyped() } else typed = value
             },
-            label = { Text("Add a tag") },
+            label = { Text(stringResource(R.string.tags_add_a_tag)) },
             singleLine = true,
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { addTyped() }),
-            trailingIcon = { if (typed.isNotBlank()) IconButton(onClick = ::addTyped) { Icon(Icons.Rounded.Add, "Add") } },
+            trailingIcon = { if (typed.isNotBlank()) IconButton(onClick = ::addTyped) { Icon(Icons.Rounded.Add, stringResource(R.string.tags_add)) } },
             modifier = Modifier.fillMaxWidth().testTag("tag-field"),
         )
         val suggestions = Tags.suggestions(all, typed, chosen, suggestionLimit)
@@ -107,13 +109,13 @@ fun TagEditorSheet(title: String, current: List<String>, library: Library, onDis
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp).navigationBarsPadding().imePadding(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Column {
-                Text("Tags", style = MaterialTheme.typography.titleLarge)
+                Text(stringResource(R.string.tags_title), style = MaterialTheme.typography.titleLarge)
                 Text(title, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }
             TagPicker(chosen, all, onChange = { chosen = it })
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) { Text("Cancel") }
-                Button(onClick = { onSave(chosen) }, enabled = chosen != current, modifier = Modifier.weight(1f).testTag("save-tags")) { Text("Save") }
+                OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.action_cancel)) }
+                Button(onClick = { onSave(chosen) }, enabled = chosen != current, modifier = Modifier.weight(1f).testTag("save-tags")) { Text(stringResource(R.string.action_save)) }
             }
         }
     }
@@ -128,16 +130,16 @@ fun TagFilterSheet(selected: LibraryTag?, library: Library, onDismiss: () -> Uni
     LaunchedEffect(Unit) { all = runCatching { library.tags() }.getOrDefault(emptyList()) }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.padding(bottom = 24.dp).navigationBarsPadding().imePadding()) {
-            Text("Show articles tagged", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+            Text(stringResource(R.string.tags_filter_title), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
             val tags = all
             when {
                 tags == null -> {}
-                tags.isEmpty() -> Text("No tags yet. Add them from an article’s menu.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp))
+                tags.isEmpty() -> Text(stringResource(R.string.tags_none), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp))
                 else -> {
                     if (tags.size > 8) {
-                        OutlinedTextField(typed, { typed = it }, label = { Text("Find a tag") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp))
+                        OutlinedTextField(typed, { typed = it }, label = { Text(stringResource(R.string.tags_find)) }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp))
                     }
-                    if (selected != null) SheetAction(Icons.Rounded.Close, "All articles") { onSelect(null) }
+                    if (selected != null) SheetAction(Icons.Rounded.Close, stringResource(R.string.tags_all_articles)) { onSelect(null) }
                     val shown = Tags.suggestions(tags, typed, emptyList(), limit = tags.size)
                     LazyColumn {
                         items(shown, key = { it.label }) { tag ->

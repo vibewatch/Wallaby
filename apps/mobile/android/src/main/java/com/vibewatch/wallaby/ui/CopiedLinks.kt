@@ -1,5 +1,7 @@
 package com.vibewatch.wallaby.ui
 
+import androidx.compose.ui.res.stringResource
+import com.vibewatch.wallaby.R
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
@@ -55,11 +57,11 @@ object CopiedLinks {
 fun CopiedLinkOffer(link: String, onSave: () -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
     ElevatedCard(modifier.fillMaxWidth().padding(horizontal = 12.dp).testTag("copied-link")) {
         Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp)) {
-            Text("Save the link you copied?", style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(R.string.copied_link_title), style = MaterialTheme.typography.titleSmall)
             Text(link, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = onDismiss) { Text("Not now") }
-                Button(onClick = onSave) { Text("Save") }
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.copied_link_not_now)) }
+                Button(onClick = onSave) { Text(stringResource(R.string.action_save)) }
             }
         }
     }

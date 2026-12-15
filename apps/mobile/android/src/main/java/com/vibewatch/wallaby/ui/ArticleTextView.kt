@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
@@ -42,6 +43,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.vibewatch.wallaby.R
 import com.vibewatch.wallaby.core.reader.ReaderStyle
 import com.vibewatch.wallaby.core.reader.TextParagraph
 import com.vibewatch.wallaby.core.speech.NarrationState
@@ -94,7 +96,7 @@ fun ArticleTextView(
             ExtendedFloatingActionButton(
                 onClick = { onHighlight(index, range.min until range.max); selection = null },
                 icon = { Icon(Icons.Rounded.BorderColor, null) },
-                text = { Text("Highlight") },
+                text = { Text(stringResource(R.string.reader_highlight)) },
                 // At the top, clear of the action pill and the listen panel along the bottom.
                 modifier = Modifier.align(Alignment.TopEnd).padding(16.dp).testTag("highlight"),
             )

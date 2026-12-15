@@ -22,6 +22,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -96,7 +97,7 @@ class MainActivity : FragmentActivity() {
                 prompting = false
             }
         })
-        prompt.authenticate(BiometricPrompt.PromptInfo.Builder().setTitle("Unlock Wallaby").setAllowedAuthenticators(AppLocks.AUTHENTICATORS).build())
+        prompt.authenticate(BiometricPrompt.PromptInfo.Builder().setTitle(getString(R.string.lock_prompt_title)).setAllowedAuthenticators(AppLocks.AUTHENTICATORS).build())
     }
 
     /** With the lock on, the recent apps screen shows no picture of what was being read. */
@@ -140,7 +141,7 @@ class MainActivity : FragmentActivity() {
                     val current = graph
                     if (current == null) {
                         ConnectScreen(
-                            notice = linkError.value ?: rejected?.let { REJECTED },
+                            notice = linkError.value ?: rejected?.let { stringResource(R.string.main_token_rejected) },
                             initialAddress = rejected.orEmpty(),
                             onConnected = { linkError.value = null; wallaby.connect(it) },
                         )
@@ -198,7 +199,7 @@ class MainActivity : FragmentActivity() {
             val briefing = runCatching { graph.library.latestBriefing() }.getOrNull()
             val artifact = briefing?.artifactId?.takeIf { briefing.status == "ready" } ?: return@launch
             PlaybackConnection.ensure(this@MainActivity)
-            graph.listen.play(Track.Overview(artifact, "Today’s briefing"))
+            graph.listen.play(Track.Overview(artifact, getString(R.string.main_briefing_title)))
         }
     }
 
@@ -209,7 +210,7 @@ class MainActivity : FragmentActivity() {
             PlaybackConnection.ensure(this@MainActivity)
             if (query.isBlank()) { graph.listen.playQueue(); return@launch }
             val entry = runCatching { graph.library.entries(com.vibewatch.wallaby.core.api.LibraryView.All, query).items.firstOrNull() }.getOrNull()
-            if (entry == null) { Toast.makeText(this@MainActivity, "Nothing saved matches “$query”.", Toast.LENGTH_LONG).show(); return@launch }
+            if (entry == null) { Toast.makeText(this@MainActivity, getString(R.string.main_nothing_matches, query), Toast.LENGTH_LONG).show(); return@launch }
             graph.listen.play(Track.Article(entry.id, entry.displayTitle, entry.domain, entry.previewImage, entry.listenParagraph))
         }
     }
@@ -219,10 +220,10 @@ class MainActivity : FragmentActivity() {
         val host = URI(candidate.baseUrl).host
         AlertDialog(
             onDismissRequest = { pendingLink.value = null },
-            title = { Text("Connect to $host?") },
+            title = { Text(stringResource(R.string.main_connect_title, host)) },
             text = {
-                val replaces = current?.let { if (it.baseUrl == candidate.baseUrl) " It replaces this phone's current token for it." else " It replaces your connection to ${URI(it.baseUrl).host}." }.orEmpty()
-                Text("This link connects Wallaby to $host with a new API token.$replaces Continue only if you created it in your own Wallaby's settings.")
+                val replaces = current?.let { if (it.baseUrl == candidate.baseUrl) stringResource(R.string.main_connect_replaces_token) else stringResource(R.string.main_connect_replaces_host, URI(it.baseUrl).host) }.orEmpty()
+                Text(stringResource(R.string.main_connect_text, host, replaces))
             },
             confirmButton = {
                 TextButton(onClick = {
@@ -232,12 +233,12 @@ class MainActivity : FragmentActivity() {
                             .onSuccess { linkError.value = null; wallaby.connect(candidate) }
                             .onFailure { problem ->
                                 if (current == null) linkError.value = problem.message
-                                else Toast.makeText(this@MainActivity, problem.message ?: "Could not connect.", Toast.LENGTH_LONG).show()
+                                else Toast.makeText(this@MainActivity, problem.message ?: getString(R.string.connect_failed), Toast.LENGTH_LONG).show()
                             }
                     }
-                }) { Text("Connect") }
+                }) { Text(stringResource(R.string.connect_connect)) }
             },
-            dismissButton = { TextButton(onClick = { pendingLink.value = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { pendingLink.value = null }) { Text(stringResource(R.string.action_cancel)) } },
         )
     }
 
@@ -318,9 +319,9 @@ class MainActivity : FragmentActivity() {
                             val said = runCatching { graph.library.save(link) }.fold(
                                 onSuccess = { saved ->
                                     model.refresh()
-                                    if (saved == null) { SyncWork.whenOnline(this@MainActivity); "Saved on this phone: it goes to your library when you’re back online." } else "Saved “${saved.entry.displayTitle}”"
+                                    if (saved == null) { SyncWork.whenOnline(this@MainActivity); getString(R.string.main_saved_offline) } else getString(R.string.main_saved, saved.entry.displayTitle)
                                 },
-                                onFailure = { it.message ?: "The link could not be saved." },
+                                onFailure = { it.message ?: getString(R.string.main_save_failed) },
                             )
                             Toast.makeText(this@MainActivity, said, Toast.LENGTH_SHORT).show()
                         }
@@ -343,8 +344,6 @@ class MainActivity : FragmentActivity() {
         const val ACTION_PASSAGE = "com.vibewatch.wallaby.action.PASSAGE"
     }
 }
-
-private const val REJECTED = "Your API token was rejected or revoked. Connect again with a new token from Settings; changes made offline are sent once you do."
 
 private inline fun <reified T : ViewModel> factory(crossinline create: () -> T) = object : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")

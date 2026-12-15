@@ -14,7 +14,7 @@ func statusLine(_ state: NarrationState) -> String {
 }
 
 private func sleepLabel(_ timer: SleepTimer) -> String {
-    if let minutes = timer as? SleepTimer.Minutes { return "\(minutes.minutes) minutes" }
+    if let minutes = timer as? SleepTimer.Minutes { return String(localized: "\(Int(minutes.minutes)) minutes") }
     if timer is SleepTimer.EndOfParagraph { return "End of paragraph" }
     if timer is SleepTimer.EndOfArticle { return "End of article" }
     return "Off"
@@ -26,6 +26,7 @@ struct ListenPanel: View {
     let session: ListenSession
     var onFollow: (() -> Void)?
     @Environment(AppModel.self) private var app
+    @ScaledMetric(relativeTo: .largeTitle) private var playSize: CGFloat = 52
 
     private var narration: NarrationState { state.narration }
     private var playing: Bool { narration.status == .playing || narration.status == .preparing }
@@ -75,7 +76,7 @@ struct ListenPanel: View {
                 Button { session.previousParagraph() } label: { Image(systemName: "backward.end.fill").frame(width: 44, height: 44) }
                     .accessibilityLabel("Previous paragraph")
                 Button { session.toggle() } label: {
-                    Image(systemName: playing ? "pause.circle.fill" : "play.circle.fill").font(.system(size: 52))
+                    Image(systemName: playing ? "pause.circle.fill" : "play.circle.fill").font(.system(size: playSize))
                 }
                 .accessibilityLabel(playing ? "Pause" : "Play")
                 Button { session.nextParagraph() } label: { Image(systemName: "forward.end.fill").frame(width: 44, height: 44) }

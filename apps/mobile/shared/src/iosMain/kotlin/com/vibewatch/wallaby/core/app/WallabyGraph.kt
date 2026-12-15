@@ -2,6 +2,7 @@
 
 package com.vibewatch.wallaby.core.app
 
+import com.vibewatch.wallaby.core.diagnostics.Diagnostics
 import com.vibewatch.wallaby.core.api.LibraryOrder
 import com.vibewatch.wallaby.core.api.LibraryView
 import com.vibewatch.wallaby.core.api.Connection
@@ -111,6 +112,14 @@ class WallabyGraph(
 
     /** A library list for one screen, cleared with the graph. */
     /** The library list; [savedOrder] and [saveOrder] keep the order chosen for each view on the phone. */
+    /** What "Copy diagnostics" puts on the clipboard; the app names its own version and the system's. */
+    @Throws(Exception::class)
+    suspend fun diagnosticsReport(app: String, system: String, lastExit: String?): String = Diagnostics.report(
+        facts = listOf("App" to app, "System" to system, "Instance version" to library.serverVersion()),
+        sync = library.syncReport(),
+        lastExit = lastExit,
+    )
+
     fun libraryModel(savedOrder: (LibraryView) -> LibraryOrder, saveOrder: (LibraryView, LibraryOrder) -> Unit): LibraryModel = LibraryModel(scope, kept = library::keptPage, waiting = library::waitingLinks, refused = library::refusedLinks, dismissRefused = library::dismissRefusedLinks, stuck = library::stuckChange, discardStuck = library::discardStuckChange, reading = library::continueReading, savedOrder = savedOrder, saveOrder = saveOrder) { request -> library.entries(request.view, request.query, request.page, request.tag, request.site, request.order, request.length) }
 
     @Throws(Exception::class)

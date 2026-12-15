@@ -49,13 +49,13 @@ revoking the token on the web also disconnects the app.
   chips show only articles that take **Under 5 min**, **5–15 min**, or
   **Longer** to read; tap the chip again to show every length. Both work
   offline, on the articles kept on the phone.
-- Swipe an article to act on it: on Android, right to star and left to
-  archive; on iOS, left to archive and right to queue. Archiving, starring or
-  moving back to Unread offers **Undo** for a few seconds. A long press shows
-  every action.
+- Swipe an article to act on it, the same on both phones: right to **Star**
+  (or **Remove star**) and left to **Archive** (or **Mark unread**, in
+  Archive). Archiving, starring or marking unread offers **Undo** for a few
+  seconds. A long press shows every action.
 - **Several at once**: long-press an article and choose **Select several**
   (on iOS also **More → Select articles**), then tap others, or select every
-  listed one. Archive (or move back to Unread), star, tag, add to the listen
+  listed one. Archive (or mark unread), star, tag, add to the listen
   queue, or delete them together; archiving and starring offer one **Undo**
   for all of them, and deleting asks first. It works offline too: the
   changes are sent once the instance is back.
@@ -199,22 +199,32 @@ Credits are shared with the web; see [Using Wallaby Studio](studio.md).
   pictures, within the storage limit you choose. **Save now** fills it at
   once, and **Clear** empties it. Very large pictures (over 1.5 MB) and
   pictures beyond an article's first 12 stay online only.
+- **Translate into**: the language for parallel translations.
+- **Share usage counts with my instance**: minutes listened and features used,
+  never what you read.
+- **About → Copy diagnostics** puts a short report on the clipboard to paste
+  into a bug report: the app, system and instance versions, changes waiting
+  to be sent, the last failure and the last crash, and the app's recent log
+  lines. It holds no article text, links or token. Each request the app makes
+  carries an `X-Request-Id`, and the report names the one that failed, so your
+  administrator can find it in the instance's log.
 
 The library and kept articles open at once, from what the phone already has,
 and update when your instance answers; on a slow connection you can start
 reading straight away. Changes you make offline (archiving, stars, tags,
 progress, highlights) are sent when you are back online, several at a time.
+Tags are sent as what you added and removed, so tags added on another device
+meanwhile stay. If your instance fails on one change three times in a row,
+the library says which kind of change it is and what the instance answered;
+**Try again**, or **Drop this change** to let the ones after it through.
 
 Searching offline looks through the titles, tags, highlights and text of the
 articles kept on the phone. On iPhone, kept articles also show up in
 Spotlight search, with their highlights; tapping one opens it in Wallaby.
 Disconnecting or clearing offline data removes them from Spotlight.
-- **Translate into**: the language for parallel translations.
-- **Share usage counts with my instance**: minutes listened and features used,
-  never what you read.
 
-These settings are saved on your instance, so they follow you to other phones
-and the web.
+The language, briefing, review and usage settings are saved on your instance,
+so they follow you to other phones and the web.
 
 ### Live Activity (iPhone)
 

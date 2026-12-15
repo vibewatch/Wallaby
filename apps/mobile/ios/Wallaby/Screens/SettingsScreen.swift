@@ -18,6 +18,7 @@ struct SettingsScreen: View {
     @State private var used: Int64 = 0
     @State private var saving = false
     @State private var confirmClear = false
+    @State private var diagnosticsCopied = false
     @State private var notifyBriefing = AppModel.shared.settings.briefingNotifications
     @State private var offerCopied = AppModel.shared.settings.offerCopiedLinks
     @State private var archiveRead = AppModel.shared.settings.archiveRead
@@ -95,14 +96,26 @@ struct SettingsScreen: View {
                 Section { ProgressView() }
             }
             offlineSection
+            Section("About") {
+                Button {
+                    Task {
+                        UIPasteboard.general.string = await AppDiagnostics.shared.report(graph: graph)
+                        diagnosticsCopied = true
+                    }
+                } label: {
+                    VStack(alignment: .leading) {
+                        Text(diagnosticsCopied ? "Diagnostics copied" : "Copy diagnostics")
+                        Text("Versions, changes waiting to be sent, the last crash and recent log lines, to paste into a bug report. No article text, no token.").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .accessibilityIdentifier("copy-diagnostics")
+            }
         }
         .navigationTitle("Settings")
         .confirmationDialog("Clear offline data?", isPresented: $confirmClear, titleVisibility: .visible) {
             Button("Clear", role: .destructive) {
                 // Changes not yet sent are kept and still go out.
-                let pending = graph.store.changes()
-                graph.store.clear()
-                graph.store.putChanges(changes: pending)
+                graph.library.clearKeepingChanges()
                 used = graph.store.usedBytes()
                 Spotlight.clear()
             }

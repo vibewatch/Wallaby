@@ -1,5 +1,8 @@
 package com.vibewatch.wallaby.ui
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
+import android.content.res.Resources
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -120,7 +123,7 @@ fun EmptyState(icon: ImageVector, title: String, body: String, action: String? =
             Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(44.dp))
         }
         Spacer(Modifier.height(24.dp))
-        Text(title, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+        Text(title, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center, modifier = Modifier.semantics { heading() })
         Spacer(Modifier.height(8.dp))
         Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         if (action != null && onAction != null) {
@@ -150,15 +153,15 @@ fun SkeletonCard() {
 }
 
 /** "Just now", "3 h ago", "Yesterday", "4 d ago", then the date: how long an article has waited. */
-fun savedAgo(createdAt: String, now: Instant = Instant.now()): String? {
+fun savedAgo(resources: Resources, createdAt: String, now: Instant = Instant.now()): String? {
     val saved = runCatching { Instant.parse(createdAt) }.getOrNull() ?: return null
     val elapsed = Duration.between(saved, now)
     return when {
-        elapsed.toMinutes() < 1 -> "Just now"
-        elapsed.toMinutes() < 60 -> "${elapsed.toMinutes()} min ago"
-        elapsed.toHours() < 24 -> "${elapsed.toHours()} h ago"
-        elapsed.toDays() < 2 -> "Yesterday"
-        elapsed.toDays() < 7 -> "${elapsed.toDays()} d ago"
+        elapsed.toMinutes() < 1 -> resources.getString(R.string.saved_just_now)
+        elapsed.toMinutes() < 60 -> resources.getString(R.string.saved_minutes_ago, elapsed.toMinutes().toInt())
+        elapsed.toHours() < 24 -> resources.getString(R.string.saved_hours_ago, elapsed.toHours().toInt())
+        elapsed.toDays() < 2 -> resources.getString(R.string.saved_yesterday)
+        elapsed.toDays() < 7 -> resources.getString(R.string.saved_days_ago, elapsed.toDays().toInt())
         else -> DateTimeFormatter.ofPattern("MMM d").withZone(ZoneId.systemDefault()).format(saved)
     }
 }
