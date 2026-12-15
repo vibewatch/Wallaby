@@ -187,13 +187,30 @@ class OfflineStore(
 
     /** Keeps [entry]; its text, when it has some, goes in a file of its own so listing articles never reads it. */
     fun putEntry(entry: Entry) = batch {
+        val kept = summary(entry.id)?.contentVersion
+        // New text (another version, or one not known): the paragraphs kept were made from the old
+        // text, so they go, and the next offline save asks for them again with the text.
+        if (entry.content != null && (entry.contentVersion == null || entry.contentVersion != kept)) dropParagraphs(entry.id)
         entry.content?.let { write(htmlPath(entry.id), String.serializer(), it, key(entry.id)) }
         // Without text, the kept text's version stays with it.
-        val version = entry.contentVersion ?: if (entry.content == null) summary(entry.id)?.contentVersion else null
+        val version = entry.contentVersion ?: if (entry.content == null) kept else null
         write(entryPath(entry.id), Entry.serializer(), entry.copy(content = null, contentVersion = version), key(entry.id))
         // Articles opened are kept even with offline saving off, when nothing else evicts: well past
         // the limit, the least recently used go. (Keeping for offline evicts to the limit itself.)
         if (usedBytes() > limitBytes + limitBytes / 4) evict()
+    }
+
+    private fun dropParagraphs(id: String) {
+        locked {
+            val path = textPath(id)
+            if (!files.exists(path)) return
+            val size = files.metadata(path).size ?: 0
+            files.delete(path)
+            update { current ->
+                val item = current.items[key(id)] ?: return@update current
+                current.copy(items = current.items + (key(id) to item.copy(bytes = (item.bytes - size).coerceAtLeast(0))))
+            }
+        }
     }
 
     /** The articles kept offline, most recently used first, without their text. */

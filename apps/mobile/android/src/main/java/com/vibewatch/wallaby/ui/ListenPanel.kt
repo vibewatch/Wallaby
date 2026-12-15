@@ -182,7 +182,8 @@ private fun SleepButton(state: ListenState, session: ListenSession) {
         // It shows whole minutes, so it wakes once a minute, as the minute changes.
         while (state.sleepEndsAt != null) {
             remaining = session.sleepRemaining() ?: 0
-            delay(remaining % 60_000 + 1)
+            // Never sooner than a second: at zero, the timer's own fade may still be finishing.
+            delay((remaining % 60_000 + 1).coerceAtLeast(1_000))
         }
     }
     Box {

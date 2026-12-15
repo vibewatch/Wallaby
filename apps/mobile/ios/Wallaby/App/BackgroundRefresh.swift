@@ -57,13 +57,18 @@ enum BackgroundRefresh {
     }
 
     /// Keeping articles offline waits for power and a network; iOS picks the moment (usually overnight).
+    /// A request already waiting is left alone: submitting it again (every hourly refresh, every time
+    /// the app goes to the background) would push its earliest start back each time, so it might never run.
     static func scheduleKeepingOffline() {
         guard AppModel.shared.settings.offlineEnabled else { return }
-        let request = BGProcessingTaskRequest(identifier: keepOfflineIdentifier)
-        request.requiresNetworkConnectivity = true
-        request.requiresExternalPower = true
-        request.earliestBeginDate = Date(timeIntervalSinceNow: 60 * 60)
-        try? BGTaskScheduler.shared.submit(request)
+        BGTaskScheduler.shared.getPendingTaskRequests { pending in
+            if pending.contains(where: { $0.identifier == BackgroundRefresh.keepOfflineIdentifier }) { return }
+            let request = BGProcessingTaskRequest(identifier: BackgroundRefresh.keepOfflineIdentifier)
+            request.requiresNetworkConnectivity = true
+            request.requiresExternalPower = true
+            request.earliestBeginDate = Date(timeIntervalSinceNow: 60 * 60)
+            try? BGTaskScheduler.shared.submit(request)
+        }
     }
 
     /// Ten minutes after the next briefing time, from the settings kept on the phone.

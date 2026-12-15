@@ -10,11 +10,12 @@ struct Thumbnail: View {
     /// The side of the square it fills, in points.
     let side: CGFloat
     @Environment(\.displayScale) private var scale
-    @State private var loaded: UIImage?
+    /// The picture decoded here, with its address: a row given another address doesn't show it.
+    @State private var loaded: (url: URL, image: UIImage)?
 
     var body: some View {
         Group {
-            if let image = loaded ?? Thumbnails.cached(url) {
+            if let image = Thumbnails.cached(url) ?? loaded.flatMap({ $0.url == url ? $0.image : nil }) {
                 Image(uiImage: image).resizable().scaledToFill()
             } else {
                 Color(.secondarySystemBackground)
@@ -23,7 +24,8 @@ struct Thumbnail: View {
         .frame(width: side, height: side)
         .task(id: url) {
             guard Thumbnails.cached(url) == nil else { return }
-            loaded = await Thumbnails.load(url, fill: side * scale)
+            let address = url
+            if let image = await Thumbnails.load(address, fill: side * scale) { loaded = (url: address, image: image) }
         }
     }
 }

@@ -1,11 +1,14 @@
 package com.vibewatch.wallaby.data
 
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import com.vibewatch.wallaby.core.offline.Sealer
 import java.io.File
 import java.security.KeyStore
 import java.security.SecureRandom
+import java.security.UnrecoverableKeyException
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -37,7 +40,7 @@ class KeystoreSealer(directory: File) : Sealer {
     }
 
     private fun makeOrUnwrap(): SecretKey {
-        val kept = keyFile.takeIf { it.isFile }?.let { file -> runCatching { decrypt(keystoreKey(), file.readBytes()) }.getOrNull() }
+        val kept = keyFile.takeIf { it.isFile }?.let { unwrap(it.readBytes()) }
         val raw = kept ?: ByteArray(32).also { fresh ->
             SecureRandom().nextBytes(fresh)
             val cipher = Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, keystoreKey()) }
@@ -46,6 +49,23 @@ class KeystoreSealer(directory: File) : Sealer {
             check(temporary.renameTo(keyFile)) { "The offline key could not be kept" }
         }
         return SecretKeySpec(raw, "AES").also { dataKey = it }
+    }
+
+    /**
+     * The data key in the key file, or null when it can never be read again: the Keystore key is
+     * gone (cleared, or invalidated with the screen lock) or the file is damaged. Anything else (the
+     * Keystore busy, say) throws, so a later call tries again rather than replacing the key, which
+     * would make everything kept offline, unsent changes included, unreadable.
+     */
+    private fun unwrap(wrapped: ByteArray): ByteArray? {
+        if (!keyStore().containsAlias(KEY_ALIAS)) return null
+        return try {
+            decrypt(keystoreKey(), wrapped)
+        } catch (error: Exception) {
+            if (generateSequence<Throwable>(error) { it.cause }.any { it is KeyPermanentlyInvalidatedException || it is UnrecoverableKeyException || it is AEADBadTagException } ||
+                wrapped.size <= IV_BYTES) null
+            else throw error
+        }
     }
 
     companion object {

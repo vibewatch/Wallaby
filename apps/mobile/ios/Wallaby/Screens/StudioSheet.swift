@@ -236,10 +236,10 @@ struct AskTab: View {
         messages.append(ThreadMessage(id: "", role: "user", content: text, sources: [], createdAt: ""))
         streaming = ""
         Task {
+            // The answer streams in on the network's thread, a few characters at a time: they are
+            // gathered and shown at most ten times a second, not laid out again for every piece.
+            let pieces = StreamedPieces()
             do {
-                // The answer streams in on the network's thread, a few characters at a time: they are
-                // gathered and shown at most ten times a second, not laid out again for every piece.
-                let pieces = StreamedPieces()
                 let answer = try await graph.api.ask(target: target, question: text, threadId: threadId) { delta in
                     guard pieces.add(delta) else { return }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
@@ -252,6 +252,8 @@ struct AskTab: View {
             } catch {
                 self.error = error.wallaby?.code == "credits_exhausted" ? "This month’s Studio credits are used up." : error.message
             }
+            // Answered or failed: a showing still planned must not add to the next question's.
+            pieces.close()
             streaming = nil
         }
     }
@@ -341,10 +343,12 @@ private struct OverviewTab: View {
 private final class StreamedPieces: @unchecked Sendable {
     private let lock = NSLock()
     private var waiting = ""
+    private var closed = false
 
     /// Adds [piece]; true when it is the first since the last [take], so one showing should be planned.
     func add(_ piece: String) -> Bool {
         lock.lock(); defer { lock.unlock() }
+        if closed { return false }
         let first = waiting.isEmpty
         waiting += piece
         return first && !piece.isEmpty
@@ -352,8 +356,15 @@ private final class StreamedPieces: @unchecked Sendable {
 
     func take() -> String {
         lock.lock(); defer { lock.unlock() }
-        let taken = waiting
+        let taken = closed ? "" : waiting
         waiting = ""
         return taken
+    }
+
+    /// The answer is complete: nothing more is shown from here.
+    func close() {
+        lock.lock(); defer { lock.unlock() }
+        closed = true
+        waiting = ""
     }
 }

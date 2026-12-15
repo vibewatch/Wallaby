@@ -19,6 +19,9 @@ final class NowPlaying {
     private var shown: Shown?
     /// Whether the audio session is let go, after the voice stopped or finished.
     private var released = true
+    /// Letting the session go a while after an article finished or failed, unless the queue's next
+    /// one starts first: starting audio again from the background (locked, CarPlay) can be refused.
+    private var releasing: Task<Void, Never>?
 
     private struct Shown: Equatable {
         let key: String
@@ -94,6 +97,12 @@ final class NowPlaying {
         observers = []
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         shown = nil
+        releaseSession()
+    }
+
+    private func releaseSession() {
+        releasing?.cancel()
+        releasing = nil
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         released = true
     }
@@ -101,17 +110,30 @@ final class NowPlaying {
     func update(_ state: ListenState) {
         let narration = state.narration
         let playing = narration.status == .playing || narration.status == .preparing
-        if playing && (!wasPlaying || released) {
-            try? AVAudioSession.sharedInstance().setActive(true)
-            released = false
+        if playing {
+            releasing?.cancel()
+            releasing = nil
+            if !wasPlaying || released {
+                try? AVAudioSession.sharedInstance().setActive(true)
+                released = false
+            }
         }
         wasPlaying = playing
-        // Stopped, finished or failed: nothing will play until the reader asks, so the audio session
-        // is let go (the engine has stopped), letting the hardware rest and other apps' audio resume.
+        // Stopped: nothing will play until the reader asks, so the audio session is let go at once,
+        // letting the hardware rest and other apps' audio resume. Finished or failed (or between two
+        // queued articles, while the next one is made): after the same while the voice's engine
+        // waits, so the next article starts in a session that is still active.
         let over = narration.status == .idle || narration.status == .finished || narration.status == .failed
         if over && !released {
-            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-            released = true
+            if state.track == nil {
+                releaseSession()
+            } else if releasing == nil {
+                releasing = Task { [weak self] in
+                    try? await Task.sleep(nanoseconds: 30_000_000_000)
+                    if Task.isCancelled { return }
+                    self?.releaseSession()
+                }
+            }
         }
         guard let track = state.track, state.active else {
             if shown != nil || MPNowPlayingInfoCenter.default().nowPlayingInfo != nil {

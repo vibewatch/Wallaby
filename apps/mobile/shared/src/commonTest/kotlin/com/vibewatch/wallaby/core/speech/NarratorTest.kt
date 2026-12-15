@@ -6,6 +6,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -63,6 +64,27 @@ class NarratorTest {
         assertEquals(3, narrator.state.paragraphCount)
         // Nothing more to play: the audio output may rest.
         assertEquals(1, player.idled)
+    }
+
+    @Test fun restsTheAudioOutputOnlyAWhileAfterReadingEnds() = runTest {
+        val player = FakePlayer()
+        val narrator = narrator(player) { voice, from -> page(voice, from) }
+        narrator.start(0)
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals(NarrationStatus.Finished, narrator.state.status)
+        // The queue's next track usually follows within seconds: the output stays ready for it.
+        assertEquals(0, player.idled)
+        narrator.start(0)
+        advanceTimeBy(1_000)
+        runCurrent()
+        advanceTimeBy(28_000)
+        runCurrent()
+        assertEquals(0, player.idled)
+        advanceTimeBy(3_000)
+        runCurrent()
+        assertEquals(1, player.idled)
+        narrator.release()
     }
 
     @Test fun highlightsTheWordBeingHeardAndPauses() = runTest {

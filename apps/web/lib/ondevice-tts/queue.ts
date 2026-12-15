@@ -56,17 +56,19 @@ export class SpeechQueue {
     const pending = this.chain.then(run, run);
     this.chain = pending.catch(() => undefined);
     this.rendered.set(index, pending);
-    pending.catch(() => this.rendered.delete(index));
+    // A failed render is forgotten, unless the item was let go and is being made again since.
+    pending.catch(() => { if (this.rendered.get(index) === pending) this.rendered.delete(index); });
     return pending;
   }
 
   /**
-   * Lets go of the audio of items before `index`, so a long article doesn't keep all of its speech
-   * (about 3 MB a minute) while it is read. They are made again if asked for.
+   * Lets go of the audio of items outside `from`..`to` (behind the reader, or ahead after a jump
+   * back), so a long article doesn't keep all of its speech (about 3 MB a minute) while it is read.
+   * They are made again if asked for.
    */
-  forgetBefore(index: number): void {
+  keepOnly(from: number, to: number): void {
     for (const [item, rendered] of this.rendered) {
-      if (item >= index) continue;
+      if (item >= from && item <= to) continue;
       this.rendered.delete(item);
       void rendered.then(({ url }) => {
         if (!url) return;

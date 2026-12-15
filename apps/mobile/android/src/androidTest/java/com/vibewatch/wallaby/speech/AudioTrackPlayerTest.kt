@@ -1,6 +1,7 @@
 package com.vibewatch.wallaby.speech
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -50,6 +51,21 @@ class AudioTrackPlayerTest {
         assertTrue(withTimeout(5_000) { playing.await() }.isFailure)
         withTimeout(10_000) { player.play(silence(100), rate, { true }) {} }
         assertEquals(2, player.tracksMade)
+        player.release()
+    }
+
+    // Skipped (the next paragraph starts while the one before still plays), the track goes on
+    // with the next paragraph: the cut-short one's cleanup must not take it away.
+    @Test fun aSkippedParagraphLeavesTheTrackToTheNext() = runBlocking {
+        val player = AudioTrackPlayer()
+        val skipped = async(Dispatchers.Default) { player.play(silence(5_000), rate, { true }) {} }
+        delay(300)
+        skipped.cancel()
+        var last = -1L
+        withTimeout(10_000) { player.play(silence(300), rate, { true }) { last = it } }
+        skipped.join()
+        assertEquals(300L, last)
+        assertEquals(1, player.tracksMade)
         player.release()
     }
 }

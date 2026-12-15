@@ -8,6 +8,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -110,6 +111,9 @@ data class NarrationState(
 /** The model a plan needs, the voice it reads with, and where to fetch the model when the app does not ship it. */
 class ModelChoice(val model: String, val voice: Voice, val download: ModelDownload?)
 
+/** How long the audio output stays ready after reading ends, for the queue's next track. */
+private const val REST_AFTER_MS = 30_000L
+
 /**
  * Reads an article aloud with the natural voice, paragraph by paragraph, highlighting each word:
  * the server plans each paragraph, [model] speaks it on the phone, [player] plays it. The next
@@ -167,6 +171,8 @@ class Narrator(
         private set(value) { flow.value = value }
 
     private var job: Job? = null
+    /** Lets the audio output rest a while after reading ended, unless reading starts again first. */
+    private var resting: Job? = null
     private val planned = mutableMapOf<Int, PlannedParagraph>()
     private val spoken = mutableMapOf<Int, Deferred<SpokenParagraph>>()
     private val planLock = Mutex()
@@ -194,6 +200,8 @@ class Narrator(
     /** Starts reading at paragraph [from]. */
     fun start(from: Int = state.paragraph) {
         job?.cancel()
+        resting?.cancel()
+        resting = null
         // Paragraphs skipped past are not made after all; what is already made is kept.
         spoken.entries.removeAll { (index, speech) ->
             val drop = index != from && index != from + 1 && !speech.isCompleted
@@ -269,9 +277,24 @@ class Narrator(
     fun stop() {
         job?.cancel()
         job = null
+        resting?.cancel()
+        resting = null
         word.value = null
         state = state.copy(status = NarrationStatus.Idle)
         player.idle()
+    }
+
+    /**
+     * Reading ended (finished, failed, or paused by the sleep timer): the audio output rests once
+     * nothing has played for [REST_AFTER_MS]. Not at once, as the queue's next track usually starts
+     * within seconds, and on iOS starting the audio again from the background can be refused.
+     */
+    private fun restSoon() {
+        resting?.cancel()
+        resting = scope.launch {
+            delay(REST_AFTER_MS)
+            player.idle()
+        }
     }
 
     fun release() {
@@ -300,7 +323,7 @@ class Narrator(
                 if (index >= count) {
                     word.value = null
                     state = state.copy(status = NarrationStatus.Finished, paragraph = (count - 1).coerceAtLeast(0), paragraphCount = count)
-                    player.idle()
+                    restSoon()
                     return
                 }
                 val paragraph = speech(index).await()
@@ -327,7 +350,7 @@ class Narrator(
                     } else {
                         state.copy(status = NarrationStatus.Paused, paragraph = index, text = planned[index]?.text ?: state.text, sentence = null)
                     }
-                    player.idle()
+                    restSoon()
                     return
                 }
             }
@@ -336,7 +359,7 @@ class Narrator(
         } catch (error: Exception) {
             word.value = null
             state = state.copy(status = NarrationStatus.Failed, message = messageFor(error), errorCode = (error as? WallabyException)?.code)
-            player.idle()
+            restSoon()
         }
     }
 

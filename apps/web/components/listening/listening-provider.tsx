@@ -206,6 +206,8 @@ export function ListeningProvider({ children, naturalAccess: givenAccess, autoAr
   const spokenRef = useRef<{ index: number; speech: RenderedSpeech } | null>(null);
   // The word marked last, so the article is redrawn only when the spoken word changes.
   const markedWord = useRef<object | null>(null);
+  /** The paragraph element the marked word is in: the article's markup is rebuilt when a highlight is added. */
+  const markedBlock = useRef<Element | null>(null);
   const readerRef = useRef<{ entryId: string; blocks: Element[]; findBlocks: () => Element[] } | null>(null);
   const sleepRef = useRef<SleepTimer | null>(null);
   const volumeRef = useRef(1);
@@ -437,9 +439,9 @@ export function ListeningProvider({ children, naturalAccess: givenAccess, autoAr
       if (session === sessionRef.current) setPlaying(false);
       return;
     }
-    // Render the next paragraph while this one plays; keep the last one, for Previous, but not older ones.
+    // Render the next paragraph while this one plays; keep the last one, for Previous, but no others.
     if (index + 1 < speech.length) void speech.render(index + 1).catch(() => undefined);
-    speech.forgetBefore(index - 1);
+    speech.keepOnly(index - 1, index + 1);
   }, [paragraphEnded]);
 
   const speakFrom = useCallback((index: number) => {
@@ -699,8 +701,9 @@ export function ListeningProvider({ children, naturalAccess: givenAccess, autoAr
     if (!spoken || !api || !block) return;
     const ms = audio.currentTime * 1_000;
     const word = spoken.speech.words.find((item) => ms >= item.startMs && ms < item.endMs);
-    if (!word || word === markedWord.current) return;
+    if (!word || (word === markedWord.current && block === markedBlock.current)) return;
     markedWord.current = word;
+    markedBlock.current = block;
     const range = rangeForTextOffsets(block, word.textStart, word.textEnd);
     if (range) api.registry.set(wordHighlight, new api.Highlight(range));
   }

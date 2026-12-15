@@ -211,7 +211,7 @@ export async function localizeEntryImages(
         await transaction.entry.update({ where: { id: entry.id }, data: { content: restored.html, previewPicture: restored.previewPicture } });
         await transaction.entryImage.deleteMany({ where: { entryId: entry.id, id: { in: entry.images.map(({ id }) => id) } } });
       });
-      await Promise.allSettled(entry.images.map((image) => unlink(resolveMediaPath(image.relativePath, overrides.mediaRoot))));
+      await Promise.allSettled(entry.images.map((image) => removeStoredImage(image.relativePath, overrides.mediaRoot)));
       return db.entry.findUniqueOrThrow({ where: { id: entry.id }, include: { tags: true, annotations: true, images: true } });
     }
     return entry;
@@ -266,11 +266,11 @@ export async function localizeEntryImages(
       await transaction.entry.update({ where: { id: entry.id }, data: { content: captured.html, previewPicture: captured.previewPicture } });
     });
   } catch (error) {
-    await Promise.allSettled(captured.images.map((image) => unlink(resolveMediaPath(image.relativePath, overrides.mediaRoot))));
+    await Promise.allSettled(captured.images.map((image) => removeStoredImage(image.relativePath, overrides.mediaRoot)));
     throw error;
   }
   const activePaths = new Set([...retained, ...captured.images].map((image) => image.relativePath));
-  await Promise.allSettled(entry.images.filter((image) => !activePaths.has(image.relativePath)).map((image) => unlink(resolveMediaPath(image.relativePath, overrides.mediaRoot))));
+  await Promise.allSettled(entry.images.filter((image) => !activePaths.has(image.relativePath)).map((image) => removeStoredImage(image.relativePath, overrides.mediaRoot)));
   return db.entry.findUniqueOrThrow({ where: { id: entry.id }, include: { tags: true, annotations: true, images: true } });
 }
 
@@ -354,6 +354,12 @@ export function thumbnailPath(relativePath: string, width: ThumbnailWidth): stri
 }
 
 const thumbnailSuffix = /\.w\d+\.webp$/;
+
+/** Deletes a stored image with the thumbnails made from it. */
+async function removeStoredImage(relativePath: string, mediaRoot?: string): Promise<void> {
+  await Promise.allSettled(thumbnailWidths.map((width) => unlink(resolveMediaPath(thumbnailPath(relativePath, width), mediaRoot))));
+  await unlink(resolveMediaPath(relativePath, mediaRoot));
+}
 
 /** Thumbnails being made, so a page of cards asking at once makes each only once. */
 const makingThumbnails = new Map<string, Promise<Buffer>>();

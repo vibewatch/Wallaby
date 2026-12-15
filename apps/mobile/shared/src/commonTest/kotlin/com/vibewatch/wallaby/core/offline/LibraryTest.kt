@@ -155,7 +155,7 @@ class LibraryTest {
                 parts[0] == "entries" && parts.size == 2 -> {
                     val article = articles[parts[1]] ?: return@HttpTransport HttpResponse(404, """{"error":{"code":"not_found","message":"Entry not found"}}""")
                     when (method) {
-                        "GET" -> HttpResponse(200, entryJson(article, true))
+                        "GET" -> HttpResponse(200, copyJson(article, listOf("content"), null))
                         "PATCH" -> {
                             payload["archived"]?.let { article.archived = it.jsonPrimitive.boolean }
                             payload["starred"]?.let { article.starred = it.jsonPrimitive.boolean }
@@ -874,6 +874,20 @@ class LibraryTest {
         assertEquals(listOf("First paragraph of e1.", "Second paragraph of e1."), library.store.paragraphs("e1"))
         assertEquals("<p>Text of e1</p>", library.keptEntry("e1")!!.content)
         assertEquals(listOf("from the web"), library.store.annotations("e1")!!.map { it.text })
+    }
+
+    @Test fun paragraphsKeptFromOlderTextAreFetchedAgainWithTheNextSave() = runTest {
+        val server = Server()
+        val library = Library(server.api, store())
+        library.prefetch("af_heart", unread = 2, withVoice = false)
+        // The article changed on the instance and was opened online: its new text is kept, and
+        // the paragraphs made from the old text no longer stand for it.
+        server.paragraphs["e2"] = listOf("Rewritten.")
+        library.entry("e2")
+        assertEquals(null, library.store.paragraphs("e2"))
+        clock += 24L * 60 * 60 * 1000
+        library.prefetch("af_heart", unread = 2, withVoice = false)
+        assertEquals(listOf("Rewritten."), library.store.paragraphs("e2"))
     }
 
     @Test fun searchesTheTextAndHighlightsOfKeptArticlesOffline() = runTest {

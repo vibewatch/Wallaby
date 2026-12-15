@@ -34,7 +34,7 @@ describe("SpeechQueue", () => {
     await queue.render(2);
     expect(made).toBe(3);
 
-    queue.forgetBefore(1);
+    queue.keepOnly(1, 3);
     await Promise.resolve();
     await Promise.resolve();
     expect(revoked).toEqual(["blob:item-0"]);
@@ -43,6 +43,11 @@ describe("SpeechQueue", () => {
     expect(made).toBe(3);
     await queue.render(0);
     expect(made).toBe(4);
+    // After a jump back, the ones ahead are let go too.
+    queue.keepOnly(0, 1);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(revoked).toEqual(["blob:item-0", "blob:item-2"]);
     queue.dispose();
   });
 
