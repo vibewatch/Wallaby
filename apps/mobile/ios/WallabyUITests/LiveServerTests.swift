@@ -89,9 +89,13 @@ final class LiveServerTests: XCTestCase {
 
         // Selecting a word offers Highlight; the highlight then takes a note, and both reach the instance.
         let paragraph = app.textViews.matching(NSPredicate(format: "value CONTAINS %@", "The moon pulls on the oceans")).firstMatch
-        paragraph.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.2)).press(forDuration: 1.2)
         let highlight = app.buttons["Highlight"]
-        XCTAssertTrue(highlight.waitForExistence(timeout: 15), "Selecting words offers Highlight")
+        // A press while the text is still being laid out selects nothing: press again.
+        for attempt in 0..<3 where !highlight.exists {
+            paragraph.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.2)).press(forDuration: 1.2)
+            _ = highlight.waitForExistence(timeout: attempt == 2 ? 15 : 5)
+        }
+        XCTAssertTrue(highlight.exists, "Selecting words offers Highlight")
         highlight.tap()
         XCTAssertTrue(highlight.waitForNonExistence(timeout: 15))
         app.buttons["More"].tap()
@@ -214,8 +218,10 @@ final class LiveServerTests: XCTestCase {
         let bees = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Why bees dance")).firstMatch
         let bread = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "A short history of bread")).firstMatch
         XCTAssertTrue(bees.waitForExistence(timeout: 30))
+        reveal(bees)
         bees.swipeLeft()
-        app.buttons["Archive"].firstMatch.tap()
+        // The row's swipe action, not the view picker's Archive.
+        app.collectionViews.buttons["Archive"].firstMatch.tap()
         let undo = app.buttons["Undo"]
         XCTAssertTrue(undo.waitForExistence(timeout: 15), "Archiving from the list offers Undo")
         XCTAssertTrue(bees.waitForNonExistence(timeout: 15), "The archived article leaves Unread")
@@ -224,6 +230,7 @@ final class LiveServerTests: XCTestCase {
 
         app.buttons["More"].tap()
         app.buttons["Select articles"].tap()
+        reveal(bread)
         bees.tap()
         bread.tap()
         XCTAssertTrue(app.staticTexts["2 selected"].waitForExistence(timeout: 10))
@@ -255,7 +262,19 @@ final class LiveServerTests: XCTestCase {
     private func openArticle(_ title: String) {
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 30), "The library lists “\(title)”")
+        reveal(row)
         row.tap()
+    }
+
+    /// Scrolls the library until [row] is clear of the search field floating at the bottom, which
+    /// would take a tap on its middle (Continue reading and the review push the list down).
+    private func reveal(_ row: XCUIElement) {
+        let search = app.searchFields.firstMatch
+        for _ in 0..<4 {
+            let floor = search.exists ? search.frame.minY - 8 : app.windows.firstMatch.frame.maxY - 120
+            if row.frame.maxY <= floor { return }
+            app.collectionViews.firstMatch.swipeUp(velocity: .slow)
+        }
     }
 
     private func element(_ identifier: String) -> XCUIElement {
