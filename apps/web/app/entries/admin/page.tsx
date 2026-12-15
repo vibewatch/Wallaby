@@ -3,12 +3,14 @@ import type { Metadata } from "next";
 
 import { createInstanceOriginRule, createManagedUser, deleteInstanceOriginRule, deleteManagedUser, resetManagedUserPassword, updateImageDownloadSettings, updateInstanceOriginRule, updateManagedUser } from "@/lib/actions";
 import { ActionForm } from "@/components/action-form";
+import { BackgroundWorkCard } from "@/components/admin/background-work-card";
 import { UsageCard } from "@/components/admin/usage-card";
 import { getImageDownloadConfiguration } from "@/lib/article-images";
 import { requireAdmin } from "@/lib/auth-user";
 import { onDeviceVoiceInstalled } from "@/lib/ai/availability";
 import { imageSettings } from "@/lib/ai/images";
 import { describeTextProvider } from "@/lib/ai/llm";
+import { backgroundWorkReport } from "@/lib/background-work";
 import { planIds, plans } from "@/lib/billing/plans";
 import { db } from "@/lib/db";
 import { setUserPlan } from "@/lib/studio-actions";
@@ -20,12 +22,13 @@ export default async function AdminPage() {
   const admin = await requireAdmin();
   // Includes today: the totals are recomputed from the raw events first.
   await aggregateUsage();
-  const [users, instanceRules, imageConfiguration, textProvider, usage] = await Promise.all([
+  const [users, instanceRules, imageConfiguration, textProvider, usage, backgroundWork] = await Promise.all([
     db.user.findMany({ include: { _count: { select: { entries: true, annotations: true, apiTokens: true } }, subscription: { select: { plan: true, source: true, status: true } } }, orderBy: { createdAt: "asc" } }),
     db.ignoreOriginInstanceRule.findMany({ orderBy: { createdAt: "asc" } }),
     getImageDownloadConfiguration(),
     describeTextProvider(),
     usageReport(),
+    backgroundWorkReport(),
   ]);
   const images = imageSettings();
   const providerNames = { anthropic: "Anthropic", "azure-openai": "Azure OpenAI", openai: "OpenAI-compatible" } as const;
@@ -52,6 +55,7 @@ export default async function AdminPage() {
           <dt>Billing</dt><dd>{process.env.STRIPE_SECRET_KEY?.trim() ? "Stripe" : "Plans are assigned here"}</dd>
         </dl>
       </section>
+      <BackgroundWorkCard report={backgroundWork} />
       <UsageCard report={usage} />
       <section className="portability-card">
         <div className="portability-title"><UserPlus size={20} /><div><h2>Create a user</h2><p>New accounts receive an isolated library and default preferences.</p></div></div>

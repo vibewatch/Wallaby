@@ -86,7 +86,7 @@ export class OpenAITextProvider implements TextProvider {
         stream: true,
         stream_options: { include_usage: true },
         ...this.effort(request.effort ?? "low"),
-      });
+      }, { signal: request.signal });
       let text = "";
       let usage: Usage = { input: 0, output: 0 };
       let finish: string | null = null;
@@ -122,7 +122,7 @@ export class OpenAITextProvider implements TextProvider {
         ],
         response_format: zodResponseFormat(request.schema, request.name ?? "document"),
         ...this.effort(request.effort ?? "medium"),
-      });
+      }, { signal: request.signal });
       const choice = completion.choices[0];
       if (choice?.message.refusal || choice?.finish_reason === "content_filter") throw new AiRefusalError();
       if (!choice || choice.finish_reason === "length" || choice.message.parsed == null) throw new AiProviderError("The assistant's document came back incomplete. Try again.");

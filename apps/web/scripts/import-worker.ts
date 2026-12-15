@@ -9,6 +9,7 @@ import { log } from "../lib/log";
 import { pruneExpiredRecords } from "../lib/maintenance";
 import { validateProductionEnvironment } from "../lib/production-config";
 import { storageUsage } from "../lib/storage";
+import { startHeartbeat } from "../lib/worker-heartbeat";
 
 if (process.env.NODE_ENV === "production") {
   const { warnings } = validateProductionEnvironment();
@@ -45,6 +46,8 @@ async function prune(): Promise<void> {
 async function main(): Promise<void> {
   let timer: NodeJS.Timeout | undefined;
   if (!once) {
+    // The container's health check reads the heartbeat file's age.
+    startHeartbeat(controller.signal);
     void prune();
     timer = setInterval(() => void prune(), pruneIntervalMs);
     timer.unref();

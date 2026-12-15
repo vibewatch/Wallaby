@@ -775,3 +775,13 @@ model Briefing {
   @@unique([userId, date])
   @@index([status])
 }
+
+/// The background worker's latest sign of life, one row per worker host, written every 30 seconds.
+model WorkerHeartbeat {
+  /// The worker's host name (its container).
+  id        String   @id
+  pid       Int
+  version   String
+  startedAt DateTime
+  beatAt    DateTime
+}

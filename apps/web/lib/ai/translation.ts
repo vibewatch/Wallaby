@@ -44,7 +44,7 @@ function formatParagraphs(title: string, paragraphs: string[]): string {
  * Translates an article's paragraphs into `language`, keeping them aligned 1:1. Each batch asks
  * for structured output and checks its length; a mismatch is retried once, then fails.
  */
-export async function translateParagraphs(title: string, paragraphs: string[], language: string): Promise<{ content: TranslationContent; usage: Usage }> {
+export async function translateParagraphs(title: string, paragraphs: string[], language: string, { signal }: { signal?: AbortSignal } = {}): Promise<{ content: TranslationContent; usage: Usage }> {
   const name = languageName(language);
   const translated: string[] = [];
   const usage: Usage = { input: 0, output: 0 };
@@ -58,6 +58,7 @@ export async function translateParagraphs(title: string, paragraphs: string[], l
         sources: formatParagraphs(title, batch),
         instruction: translationInstruction(name, batch.length),
         effort: "low",
+        signal,
       });
       usage.input += used.input;
       usage.output += used.output;

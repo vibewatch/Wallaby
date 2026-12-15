@@ -28,6 +28,8 @@ export type AnswerRequest = {
   question: string;
   onText?: (text: string) => void;
   effort?: Effort;
+  /** Stops the call, as when the worker shuts down. */
+  signal?: AbortSignal;
 };
 
 export type StructuredRequest<Schema extends z.ZodType> = {
@@ -38,6 +40,8 @@ export type StructuredRequest<Schema extends z.ZodType> = {
   sources: string;
   instruction: string;
   effort?: Effort;
+  /** Stops the call, as when the worker shuts down. */
+  signal?: AbortSignal;
 };
 
 export interface TextProvider {

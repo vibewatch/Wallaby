@@ -47,10 +47,10 @@ export function imageRequestBody(settings: ImageSettings, prompt: string): Recor
 }
 
 /** Generates one image and returns it as WebP, at most 1,600 pixels wide. */
-export async function generateImage(settings: ImageSettings, prompt: string, fetcher: ImageFetch = fetch): Promise<{ image: Buffer; width: number; height: number }> {
+export async function generateImage(settings: ImageSettings, prompt: string, fetcher: ImageFetch = fetch, { signal }: { signal?: AbortSignal } = {}): Promise<{ image: Buffer; width: number; height: number }> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   Object.assign(headers, await imageAuthorization(settings));
-  const response = await fetcher(settings.endpoint, { method: "POST", headers, body: JSON.stringify(imageRequestBody(settings, prompt)), signal: AbortSignal.timeout(180_000) });
+  const response = await fetcher(settings.endpoint, { method: "POST", headers, body: JSON.stringify(imageRequestBody(settings, prompt)), signal: signal ? AbortSignal.any([AbortSignal.timeout(180_000), signal]) : AbortSignal.timeout(180_000) });
   if (!response.ok) {
     throw new ImageError(response.status === 401 || response.status === 403 ? "The image service refused Wallaby's credentials" : response.status === 400 ? "The image service declined this illustration" : `The image service failed (HTTP ${response.status})`);
   }

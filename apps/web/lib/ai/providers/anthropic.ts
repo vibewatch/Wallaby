@@ -53,7 +53,7 @@ export class AnthropicTextProvider implements TextProvider {
         output_config: { effort: request.effort ?? "low" },
         messages,
         ...fallbackParameters(),
-      });
+      }, { signal: request.signal });
       if (request.onText) stream.on("text", request.onText);
       const message = await stream.finalMessage();
       if (message.stop_reason === "refusal") throw new AiRefusalError();
@@ -75,7 +75,7 @@ export class AnthropicTextProvider implements TextProvider {
         output_config: { effort: request.effort ?? "medium", format: betaZodOutputFormat(request.schema) },
         messages: [{ role: "user", content: [{ type: "text", text: request.sources }, { type: "text", text: request.instruction }] }],
         ...fallbackParameters(),
-      });
+      }, { signal: request.signal });
       if (message.stop_reason === "refusal") throw new AiRefusalError();
       if (message.stop_reason === "max_tokens" || message.parsed_output == null) throw new AiProviderError("The assistant's document came back incomplete. Try again.");
       return { value: message.parsed_output as z.infer<Schema>, usage: usageOf(message.usage) };

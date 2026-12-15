@@ -79,6 +79,8 @@ export async function requestArtifact(userId: string, kind: ArtifactKind, target
 
   const language = kind === "translation" ? await requestedLanguage(userId, options.language) : null;
   const where = { userId, entryId, notebookId, kind, language };
+  // A claim abandoned by a stopped process must not stand in for a new request.
+  await recoverStaleArtifacts(where);
   const pending = await db.aiArtifact.findFirst({ where: { ...where, status: { in: ["queued", "running"] } }, orderBy: { createdAt: "desc" } });
   if (pending) return pending;
   if (entryOnlyKinds.has(kind) && !options.regenerate) {
@@ -97,36 +99,36 @@ export async function requestArtifact(userId: string, kind: ArtifactKind, target
 
 type Generated = { title?: string; content?: Prisma.InputJsonValue; media?: { data: Buffer; extension: "webp"; type: string }; usage?: Usage };
 
-async function generate(artifact: AiArtifact): Promise<Generated> {
+async function generate(artifact: AiArtifact, signal?: AbortSignal): Promise<Generated> {
   const kind = artifact.kind as ArtifactKind;
   const { title, sources } = await loadSources(artifact.userId, { entryId: artifact.entryId, notebookId: artifact.notebookId });
   if (kind === "translation") {
     const language = artifact.language ?? translationLanguage(null);
-    const { content, usage } = await translateParagraphs(title, sources[0]?.paragraphs ?? [], language);
+    const { content, usage } = await translateParagraphs(title, sources[0]?.paragraphs ?? [], language, { signal });
     return { title: `${languageName(language)} translation of ${title}`, content, usage };
   }
   const formatted = formatSources(sources);
 
   if (kind === "summary") {
-    const { value, usage } = await generateStructured({ schema: SummarySchema, name: "summary", system: studioSystemPrompt, sources: formatted, instruction: summaryInstruction, effort: "low" });
+    const { value, usage } = await generateStructured({ schema: SummarySchema, name: "summary", system: studioSystemPrompt, sources: formatted, instruction: summaryInstruction, effort: "low", signal });
     return { title: `Summary of ${title}`, content: value, usage };
   }
   if ((studioKinds as readonly string[]).includes(kind)) {
     const document = studioDocuments[kind as StudioKind];
-    const { value, usage } = await generateStructured({ schema: document.schema, name: kind, system: studioSystemPrompt, sources: formatted, instruction: document.instruction, effort: "medium" });
+    const { value, usage } = await generateStructured({ schema: document.schema, name: kind, system: studioSystemPrompt, sources: formatted, instruction: document.instruction, effort: "medium", signal });
     const named = value as { title?: string };
     return { title: named.title || `${document.label}: ${title}`, content: { ...(value as object), sources: sources.map(({ n, entryId, title: sourceTitle }) => ({ n, entryId, title: sourceTitle })) }, usage };
   }
   if (kind === "audio_overview") {
     // The server writes the two-host script; the reader's browser performs it with the on-device voice.
-    const { value, usage } = await generateStructured({ schema: PodcastSchema, name: "podcast", system: studioSystemPrompt, sources: formatted, instruction: podcastInstruction(sources.reduce((total, source) => total + source.paragraphs.join(" ").length, 0), requestedMinutes(artifact.options), requestedHighlights(artifact.options)), effort: "medium" });
+    const { value, usage } = await generateStructured({ schema: PodcastSchema, name: "podcast", system: studioSystemPrompt, sources: formatted, instruction: podcastInstruction(sources.reduce((total, source) => total + source.paragraphs.join(" ").length, 0), requestedMinutes(artifact.options), requestedHighlights(artifact.options)), effort: "medium", signal });
     return { title: value.title, content: { segments: value.segments }, usage };
   }
   if (kind === "illustration") {
     const settings = imageSettings();
     if (!settings) throw new ImageError("Illustrations are not set up on this instance");
-    const { value, usage } = await generateStructured({ schema: IllustrationSchema, name: "illustration", system: studioSystemPrompt, sources: formatted, instruction: illustrationInstruction, effort: "low" });
-    const picture = await generateImage(settings, value.prompt);
+    const { value, usage } = await generateStructured({ schema: IllustrationSchema, name: "illustration", system: studioSystemPrompt, sources: formatted, instruction: illustrationInstruction, effort: "low", signal });
+    const picture = await generateImage(settings, value.prompt, fetch, { signal });
     return { title: `Illustration for ${title}`, content: { alt: value.alt, prompt: value.prompt, width: picture.width, height: picture.height }, media: { data: picture.image, extension: "webp", type: "image/webp" }, usage };
   }
   throw new ArtifactRequestError("Unknown kind");
@@ -154,13 +156,18 @@ function failureMessage(error: unknown): string {
   return "Something went wrong while generating this. Nothing was charged; try again.";
 }
 
-/** Runs one queued artifact. The claim is atomic, so a worker and the web process never both run it. */
-export async function processArtifact(id: string): Promise<AiArtifact | null> {
+/**
+ * Runs one queued artifact. The claim is atomic, so a worker and the web process never both run
+ * it. When `signal` aborts (the worker is shutting down) the artifact goes back to the queue
+ * without using up an attempt, and null is returned.
+ */
+export async function processArtifact(id: string, { signal }: { signal?: AbortSignal } = {}): Promise<AiArtifact | null> {
+  if (signal?.aborted) return null;
   const claimed = await db.aiArtifact.updateMany({ where: { id, status: "queued" }, data: { status: "running", lockedAt: new Date(), attempts: { increment: 1 } } });
   if (claimed.count !== 1) return null;
   const artifact = await db.aiArtifact.findUniqueOrThrow({ where: { id } });
   try {
-    const generated = await generate(artifact);
+    const generated = await generate(artifact, signal);
     let mediaPath: string | null = null;
     if (generated.media) {
       mediaPath = aiMediaPath(artifact.userId, artifact.id, generated.media.extension);
@@ -180,6 +187,11 @@ export async function processArtifact(id: string): Promise<AiArtifact | null> {
     await chargeCredits(artifact.userId, featureOf(artifact.kind as ArtifactKind), artifact.credits, generated.usage);
     return ready;
   } catch (error) {
+    if (signal?.aborted) {
+      await db.aiArtifact.updateMany({ where: { id, status: "running" }, data: { status: "queued", lockedAt: null, attempts: { decrement: 1 } } });
+      log("info", "ai.artifact.requeued", { artifactId: artifact.id, kind: artifact.kind });
+      return null;
+    }
     log("error", "ai.artifact.failed", { artifactId: artifact.id, kind: artifact.kind, attempts: artifact.attempts }, error);
     await db.aiArtifact.updateMany({ where: { id }, data: { status: "failed", error: failureMessage(error), lockedAt: null } });
     return db.aiArtifact.findUnique({ where: { id } });
@@ -187,16 +199,32 @@ export async function processArtifact(id: string): Promise<AiArtifact | null> {
 }
 
 /** An artifact still "running" this long after its claim belonged to a process that stopped. */
-const staleAfterMs = 20 * 60_000;
+export const staleArtifactAfterMs = 20 * 60_000;
+/** Claims a stale artifact gets before it is failed rather than queued again. */
+export const maximumArtifactAttempts = 3;
+export const interruptedArtifactMessage = "This was interrupted before it finished. Nothing was charged; try again.";
+
+/**
+ * Recovers artifacts whose claim went stale (the process running them stopped): queued again
+ * while they have attempts left, failed as interrupted once they have none. Returns how many of
+ * each. `where` narrows it to one request's artifacts.
+ */
+export async function recoverStaleArtifacts(where: Prisma.AiArtifactWhereInput = {}, now = new Date()): Promise<{ requeued: number; failed: number }> {
+  const stale = { ...where, status: "running", lockedAt: { lt: new Date(now.getTime() - staleArtifactAfterMs) } };
+  const requeued = await db.aiArtifact.updateMany({ where: { ...stale, attempts: { lt: maximumArtifactAttempts } }, data: { status: "queued", lockedAt: null } });
+  const failed = await db.aiArtifact.updateMany({ where: { ...stale, attempts: { gte: maximumArtifactAttempts } }, data: { status: "failed", error: interruptedArtifactMessage, lockedAt: null } });
+  if (requeued.count || failed.count) log("warn", "ai.artifact.stale_recovered", { requeued: requeued.count, failed: failed.count });
+  return { requeued: requeued.count, failed: failed.count };
+}
 
 /** Processes queued artifacts until stopped; with `once`, only what is queued now. Runs inside the import worker. */
 export async function runAiWorker({ once = false, signal }: { once?: boolean; signal?: AbortSignal } = {}): Promise<number> {
   let processed = 0;
   while (!signal?.aborted) {
-    await db.aiArtifact.updateMany({ where: { status: "running", lockedAt: { lt: new Date(Date.now() - staleAfterMs) }, attempts: { lt: 3 } }, data: { status: "queued", lockedAt: null } });
+    await recoverStaleArtifacts();
     const next = await db.aiArtifact.findFirst({ where: { status: "queued" }, orderBy: { createdAt: "asc" }, select: { id: true } });
     if (next) {
-      if (await processArtifact(next.id)) processed += 1;
+      if (await processArtifact(next.id, { signal })) processed += 1;
       continue;
     }
     if (once) break;

@@ -99,7 +99,7 @@ async function finishBriefing(id: string): Promise<Briefing> {
  * Makes one reader's briefing for a local date, unless one exists already. Returns null when this
  * date was already claimed.
  */
-export async function startBriefing(userId: string, date: string, settings: BriefingSettings, now = new Date()): Promise<Briefing | null> {
+export async function startBriefing(userId: string, date: string, settings: BriefingSettings, now = new Date(), { signal }: { signal?: AbortSignal } = {}): Promise<Briefing | null> {
   let briefing: Briefing;
   try {
     briefing = await db.briefing.create({ data: { userId, date, status: "queued", minutes: settings.length, entries: [] } });
@@ -132,8 +132,9 @@ export async function startBriefing(userId: string, date: string, settings: Brie
     const highlights = await briefingHighlights(userId, now);
     const artifact = await requestArtifact(userId, "audio_overview", { notebookId: notebook.id }, { minutes: settings.length, ...(highlights.length ? { highlights } : {}) });
     await db.briefing.update({ where: { id: briefing.id }, data: { status: "running", notebookId: notebook.id, artifactId: artifact.id, entries } });
-    // The Studio worker may claim it first; then `reconcileBriefings` finishes this briefing.
-    await processArtifact(artifact.id);
+    // The Studio worker may claim it first, or a shutdown may put it back in the queue; then
+    // `reconcileBriefings` finishes this briefing.
+    await processArtifact(artifact.id, { signal });
     return finishBriefing(briefing.id);
   } catch (error) {
     const reason = error instanceof AiAccessError ? error.reason : error instanceof Error ? error.message : "Something went wrong";
@@ -145,7 +146,7 @@ export async function startBriefing(userId: string, date: string, settings: Brie
 }
 
 /** Starts the briefings that are due: readers whose local briefing time has passed today and who have none for today. */
-export async function runDueBriefings(now = new Date()): Promise<Briefing[]> {
+export async function runDueBriefings(now = new Date(), { signal }: { signal?: AbortSignal } = {}): Promise<Briefing[]> {
   const preferences = await db.userPreference.findMany({ where: { briefingEnabled: true } });
   const due = preferences.flatMap((preference) => {
     const settings = readBriefing(preference);
@@ -157,17 +158,32 @@ export async function runDueBriefings(now = new Date()): Promise<Briefing[]> {
   const done = new Set(existing.map(({ userId, date }) => `${userId}|${date}`));
   const started: Briefing[] = [];
   for (const { userId, date, settings } of due) {
+    if (signal?.aborted) break;
     if (done.has(`${userId}|${date}`)) continue;
-    const briefing = await startBriefing(userId, date, settings, now);
+    const briefing = await startBriefing(userId, date, settings, now, { signal });
     if (briefing) started.push(briefing);
   }
   return started;
 }
 
-/** Finishes briefings whose audio overview another process generated. */
-export async function reconcileBriefings(): Promise<void> {
-  const open = await db.briefing.findMany({ where: { status: "running", artifactId: { not: null }, artifact: { status: { in: ["ready", "failed"] } } }, select: { id: true } });
+/** A briefing still "queued" this long after it was claimed belonged to a process that stopped before starting it. */
+const staleQueuedBriefingMs = 30 * 60_000;
+
+/**
+ * Finishes briefings whose audio overview another process generated or failed (a stale one is
+ * failed as interrupted by the Studio worker), or that lost it; fails briefings that a stopped
+ * process left queued.
+ */
+export async function reconcileBriefings(now = new Date()): Promise<void> {
+  const open = await db.briefing.findMany({
+    where: { status: "running", OR: [{ artifactId: null }, { artifact: { status: { in: ["ready", "failed"] } } }] },
+    select: { id: true },
+  });
   for (const { id } of open) await finishBriefing(id);
+  await db.briefing.updateMany({
+    where: { status: "queued", createdAt: { lt: new Date(now.getTime() - staleQueuedBriefingMs) } },
+    data: { status: "failed", reason: "The briefing was interrupted before it started" },
+  });
 }
 
 /** Removes briefing notebooks (and their audio overviews and queue items) after a week. */
@@ -183,7 +199,7 @@ export async function runBriefingScheduler({ once = false, signal }: { once?: bo
     try {
       await removeOldBriefingNotebooks();
       await reconcileBriefings();
-      started += (await runDueBriefings()).length;
+      started += (await runDueBriefings(new Date(), { signal })).length;
     } catch (error) {
       log("error", "briefing.scheduler_failed", {}, error);
     }
