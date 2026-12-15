@@ -77,13 +77,14 @@ const maximumFailureBackoffMs = 5 * 60_000;
 
 /**
  * Runs `pass` until `signal` aborts. A pass returns whether there may be more work right away;
- * otherwise the loop waits `idleMs` ("stop" ends the loop). A pass that throws is logged as `worker.loop_failed` and the
+ * otherwise the loop waits `idleMs` ("stop" ends the loop). A pass that throws is logged (as `failureEvent`) and the
  * loop waits (doubling from `failureBackoffMs`, at most five minutes) before trying again, so one
- * database error never ends it. With `once`, it stops when a pass finds nothing more to do.
+ * database error never ends it. With `once`, it stops when a pass finds nothing more to do, and a
+ * failed pass is thrown.
  */
 export async function runWorkerLoop(
   name: string,
-  { once = false, signal, idleMs, failureBackoffMs = 5_000 }: { once?: boolean; signal?: AbortSignal; idleMs: number; failureBackoffMs?: number },
+  { once = false, signal, idleMs, failureBackoffMs = 5_000, failureEvent = "worker.loop_failed" }: { once?: boolean; signal?: AbortSignal; idleMs: number; failureBackoffMs?: number; failureEvent?: string },
   pass: () => Promise<boolean | "stop">,
 ): Promise<void> {
   await currentLoop.run(name, async () => {
@@ -98,8 +99,8 @@ export async function runWorkerLoop(
         } catch (error) {
           failures += 1;
           progress.set(name, Date.now());
-          log("error", "worker.loop_failed", { loop: name, failures }, error);
-          if (once) break;
+          log("error", failureEvent, { loop: name, failures }, error);
+          if (once) throw error;
           await idle(Math.min(maximumFailureBackoffMs, failureBackoffMs * 2 ** (failures - 1)), signal);
           continue;
         }

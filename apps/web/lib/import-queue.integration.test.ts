@@ -243,6 +243,23 @@ describe("durable import queue", () => {
     expect(await queue.processImportJob(job.id)).toMatchObject({ status: "completed", imported: 8 });
   });
 
+  it("counts the article pages it fetches by outcome, and the jobs it finishes", async () => {
+    const { jobsFinished, pageFetches } = await import("./metrics");
+    const before = { ok: pageFetches.get({ outcome: "ok" }), failed: pageFetches.get({ outcome: "failed" }), jobs: jobsFinished.get({ kind: "import", outcome: "succeeded" }) };
+    vi.stubGlobal("fetch", async (input: string | URL) => String(input).includes("/gone-")
+      ? new Response("Not found", { status: 404, headers: { "content-type": "text/html" } })
+      : new Response("<article><p>Fetched for the counter.</p></article>", { headers: { "content-type": "text/html" } }));
+    const job = await queue.enqueueNormalizedImport(userId, "wallabag", [
+      { ...normalized(`https://93.184.216.34/counted-${randomUUID()}`, "Counted"), content: undefined },
+      { ...normalized(`https://93.184.216.34/gone-${randomUUID()}`, "Gone"), content: undefined },
+    ]);
+
+    expect(await queue.processImportJob(job.id)).toMatchObject({ status: "completed", imported: 1, failed: 1 });
+    expect(pageFetches.get({ outcome: "ok" }) - before.ok).toBe(1);
+    expect(pageFetches.get({ outcome: "failed" }) - before.failed).toBe(1);
+    expect(jobsFinished.get({ kind: "import", outcome: "succeeded" }) - before.jobs).toBe(1);
+  });
+
   it("puts a job first in the queue for Run now, without running it in the request", async () => {
     const waiting = await queue.enqueueNormalizedImport(userId, "wallabag", [normalized(`https://example.com/waiting-${randomUUID()}`, "Waiting")]);
     const job = await queue.enqueueNormalizedImport(userId, "wallabag", [normalized(`https://example.com/run-now-${randomUUID()}`, "Run now")]);

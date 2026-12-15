@@ -1,6 +1,5 @@
 import { randomBytes } from "node:crypto";
 import { isIP } from "node:net";
-import { setTimeout as wait } from "node:timers/promises";
 
 import { Prisma, type NewsletterInbox } from "@prisma/client";
 import { ImapFlow } from "imapflow";
@@ -14,7 +13,7 @@ import { parseNewsletter, senderAllowed, type Newsletter } from "@/lib/newslette
 import { decryptSecret, encryptSecret } from "@/lib/secret-box";
 import { escapeHtml, parseTags, stripHtml } from "@/lib/text";
 import { guessTextLanguage } from "@/lib/text-language";
-import { log } from "@/lib/log";
+import { runWorkerLoop, trackJob } from "@/lib/worker-jobs";
 
 const NEWSLETTER_CHECK_INTERVAL_MS = 15 * 60 * 1_000;
 const MAXIMUM_BACKOFF_MS = 6 * 60 * 60 * 1_000;
@@ -240,16 +239,9 @@ async function checkDueNewsletterInboxes(options: { now?: Date; limit?: number }
 
 export async function runNewsletterWorker(options: { once?: boolean; signal?: AbortSignal; pollMs?: number } = {}): Promise<number> {
   let checked = 0;
-  while (!options.signal?.aborted) {
-    try {
-      checked += await checkDueNewsletterInboxes();
-    } catch (error) {
-      log("error", "newsletters.check_failed", {}, error);
-    }
-    if (options.once) break;
-    await wait(options.pollMs ?? 60_000, undefined, { signal: options.signal }).catch((error: unknown) => {
-      if (!options.signal?.aborted) throw error;
-    });
-  }
+  await runWorkerLoop("newsletters", { once: options.once, signal: options.signal, idleMs: options.pollMs ?? 60_000, failureEvent: "newsletters.check_failed" }, async () => {
+    checked += await trackJob("newsletter_check", {}, () => checkDueNewsletterInboxes(), (count) => count ? "succeeded" : null);
+    return false;
+  });
   return checked;
 }

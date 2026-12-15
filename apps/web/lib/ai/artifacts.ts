@@ -15,6 +15,7 @@ import { AiAccessError, chargeCredits, claimAiCall } from "@/lib/billing/entitle
 import { featureCredits, featureLabels, translationCredits, type AiFeature } from "@/lib/billing/plans";
 import { languageName, normalizeLanguage, translationLanguage } from "@/lib/translation-language";
 import { log } from "@/lib/log";
+import { idle, markLoopAlive, runWorkerLoop, trackJob, type JobOutcome } from "@/lib/worker-jobs";
 
 /** Narration is not here: the reader's browser speaks the article with the on-device voice. */
 export const artifactKinds = ["summary", ...studioKinds, "audio_overview", "illustration", "translation"] as const;
@@ -112,24 +113,24 @@ async function generate(artifact: AiArtifact, signal?: AbortSignal): Promise<Gen
   const formatted = formatSources(sources);
 
   if (kind === "summary") {
-    const { value, usage } = await generateStructured({ schema: SummarySchema, name: "summary", system: studioSystemPrompt, sources: formatted, instruction: summaryInstruction, effort: "low", signal });
+    const { value, usage } = await generateStructured({ feature: "summary", schema: SummarySchema, name: "summary", system: studioSystemPrompt, sources: formatted, instruction: summaryInstruction, effort: "low", signal });
     return { title: `Summary of ${title}`, content: value, usage };
   }
   if ((studioKinds as readonly string[]).includes(kind)) {
     const document = studioDocuments[kind as StudioKind];
-    const { value, usage } = await generateStructured({ schema: document.schema, name: kind, system: studioSystemPrompt, sources: formatted, instruction: document.instruction, effort: "medium", signal });
+    const { value, usage } = await generateStructured({ feature: "studio", schema: document.schema, name: kind, system: studioSystemPrompt, sources: formatted, instruction: document.instruction, effort: "medium", signal });
     const named = value as { title?: string };
     return { title: named.title || `${document.label}: ${title}`, content: { ...(value as object), sources: sources.map(({ n, entryId, title: sourceTitle }) => ({ n, entryId, title: sourceTitle })) }, usage };
   }
   if (kind === "audio_overview") {
     // The server writes the two-host script; the reader's browser performs it with the on-device voice.
-    const { value, usage } = await generateStructured({ schema: PodcastSchema, name: "podcast", system: studioSystemPrompt, sources: formatted, instruction: podcastInstruction(sources.reduce((total, source) => total + source.paragraphs.join(" ").length, 0), requestedMinutes(artifact.options), requestedHighlights(artifact.options)), effort: "medium", signal, timeoutMs: providerTimeouts.long });
+    const { value, usage } = await generateStructured({ feature: "audio_overview", schema: PodcastSchema, name: "podcast", system: studioSystemPrompt, sources: formatted, instruction: podcastInstruction(sources.reduce((total, source) => total + source.paragraphs.join(" ").length, 0), requestedMinutes(artifact.options), requestedHighlights(artifact.options)), effort: "medium", signal, timeoutMs: providerTimeouts.long });
     return { title: value.title, content: { segments: value.segments }, usage };
   }
   if (kind === "illustration") {
     const settings = imageSettings();
     if (!settings) throw new ImageError("Illustrations are not set up on this instance");
-    const { value, usage } = await generateStructured({ schema: IllustrationSchema, name: "illustration", system: studioSystemPrompt, sources: formatted, instruction: illustrationInstruction, effort: "low", signal });
+    const { value, usage } = await generateStructured({ feature: "illustration", schema: IllustrationSchema, name: "illustration", system: studioSystemPrompt, sources: formatted, instruction: illustrationInstruction, effort: "low", signal });
     const picture = await generateImage(settings, value.prompt, fetch, { signal });
     return { title: `Illustration for ${title}`, content: { alt: value.alt, prompt: value.prompt, width: picture.width, height: picture.height }, media: { data: picture.image, extension: "webp", type: "image/webp" }, usage };
   }
@@ -161,16 +162,26 @@ function failureMessage(error: unknown): string {
 /**
  * Runs one queued artifact. The claim is atomic, so a worker and the web process never both run
  * it. When `signal` aborts (the worker is shutting down) the artifact goes back to the queue
- * without using up an attempt, and null is returned.
+ * without using up an attempt, and null is returned. With `retryProviderOutages` (the worker), an
+ * artifact whose provider is down or overloaded also goes back to the queue, and the AI loop pauses
+ * (see `aiProviderPauseMs`): it uses no attempt unless the call timed out, which may be the
+ * request's own fault, and it fails as usual once it has waited a day.
  */
-export async function processArtifact(id: string, { signal }: { signal?: AbortSignal } = {}): Promise<AiArtifact | null> {
+export async function processArtifact(id: string, { signal, retryProviderOutages = false }: { signal?: AbortSignal; retryProviderOutages?: boolean } = {}): Promise<AiArtifact | null> {
   if (signal?.aborted) return null;
   const claimed = await db.aiArtifact.updateMany({ where: { id, status: "queued" }, data: { status: "running", lockedAt: new Date(), attempts: { increment: 1 } } });
   if (claimed.count !== 1) return null;
   const artifact = await db.aiArtifact.findUniqueOrThrow({ where: { id } });
+  const outcome = await trackJob("ai_artifact", { artifactId: artifact.id, kind: artifact.kind, attempt: artifact.attempts },
+    () => runClaimedArtifact(artifact, signal, retryProviderOutages), ({ outcome }) => outcome);
+  return outcome.artifact;
+}
+
+async function runClaimedArtifact(artifact: AiArtifact, signal: AbortSignal | undefined, retryProviderOutages: boolean): Promise<{ artifact: AiArtifact | null; outcome: JobOutcome }> {
+  const id = artifact.id;
   // Renew the claim while it runs, so a long item (a translation in many batches) is never taken for stale.
   const renewal = setInterval(() => {
-    void db.aiArtifact.updateMany({ where: { id, status: "running" }, data: { lockedAt: new Date() } }).catch(() => {});
+    void db.aiArtifact.updateMany({ where: { id, status: "running" }, data: { lockedAt: new Date() } }).then(() => markLoopAlive(), () => {});
   }, claimRenewalMs);
   renewal.unref();
   try {
@@ -192,19 +203,59 @@ export async function processArtifact(id: string, { signal }: { signal?: AbortSi
       throw error;
     });
     await chargeCredits(artifact.userId, featureOf(artifact.kind as ArtifactKind), artifact.credits, generated.usage);
-    return ready;
+    providerOutage.failures = 0;
+    providerOutage.until = 0;
+    return { artifact: ready, outcome: "succeeded" };
   } catch (error) {
     if (signal?.aborted) {
       await db.aiArtifact.updateMany({ where: { id, status: "running" }, data: { status: "queued", lockedAt: null, attempts: { decrement: 1 } } });
       log("info", "ai.artifact.requeued", { artifactId: artifact.id, kind: artifact.kind });
-      return null;
+      return { artifact: null, outcome: "retried" };
     }
+    if (retryProviderOutages && await requeueForOutage(artifact, error)) return { artifact: null, outcome: "retried" };
     log("error", "ai.artifact.failed", { artifactId: artifact.id, kind: artifact.kind, attempts: artifact.attempts }, error);
     await db.aiArtifact.updateMany({ where: { id }, data: { status: "failed", error: failureMessage(error), lockedAt: null } });
-    return db.aiArtifact.findUnique({ where: { id } });
+    return { artifact: await db.aiArtifact.findUnique({ where: { id } }), outcome: "failed" };
   } finally {
     clearInterval(renewal);
   }
+}
+
+/** How long an artifact keeps waiting for its provider to come back before it fails. */
+const providerOutageLimitMs = 24 * 60 * 60_000;
+const providerOutage = { failures: 0, until: 0 };
+
+/** How long the AI loop pauses after `failures` provider outages in a row: 15 seconds, doubling, at most five minutes. */
+export function aiProviderPauseMs(failures: number): number {
+  return failures > 0 ? Math.min(5 * 60_000, 15_000 * 2 ** (failures - 1)) : 0;
+}
+
+/** How long until the AI loop takes the next artifact, while the provider is down; 0 when it isn't. */
+export function aiProviderPauseRemainingMs(now = Date.now()): number {
+  return Math.max(0, providerOutage.until - now);
+}
+
+/** For tests. */
+export function resetAiProviderOutage(): void {
+  providerOutage.failures = 0;
+  providerOutage.until = 0;
+}
+
+/** Puts an artifact whose provider is down back in the queue, and pauses the loop; false when it should fail instead. */
+async function requeueForOutage(artifact: AiArtifact, error: unknown): Promise<boolean> {
+  if (!(error instanceof AiProviderError && error.providerDown)) return false;
+  if (Date.now() - artifact.createdAt.getTime() > providerOutageLimitMs) return false;
+  const timedOut = error.reason === "timeout";
+  if (timedOut && artifact.attempts >= maximumArtifactAttempts) return false;
+  providerOutage.failures += 1;
+  const pauseMs = aiProviderPauseMs(providerOutage.failures);
+  providerOutage.until = Date.now() + pauseMs;
+  await db.aiArtifact.updateMany({
+    where: { id: artifact.id, status: "running" },
+    data: { status: "queued", lockedAt: null, ...(timedOut ? {} : { attempts: { decrement: 1 } }) },
+  });
+  log("warn", "ai.provider_unavailable", { artifactId: artifact.id, kind: artifact.kind, reason: error.reason, failures: providerOutage.failures, pauseMs });
+  return true;
 }
 
 /** How often a running artifact's claim is renewed. */
@@ -228,21 +279,24 @@ export async function recoverStaleArtifacts(where: Prisma.AiArtifactWhereInput =
   return { requeued: requeued.count, failed: failed.count };
 }
 
-/** Processes queued artifacts until stopped; with `once`, only what is queued now. Runs inside the import worker. */
+/**
+ * Processes queued artifacts until stopped; with `once`, only what is queued now. Runs inside the
+ * import worker. While the provider is down it pauses between artifacts, rather than failing every
+ * one in the queue.
+ */
 export async function runAiWorker({ once = false, signal }: { once?: boolean; signal?: AbortSignal } = {}): Promise<number> {
   let processed = 0;
-  while (!signal?.aborted) {
+  await runWorkerLoop("ai", { once, signal, idleMs: 3_000 }, async () => {
+    const pause = aiProviderPauseRemainingMs();
+    if (pause > 0) {
+      await idle(pause, signal);
+      return true;
+    }
     await recoverStaleArtifacts();
     const next = await db.aiArtifact.findFirst({ where: { status: "queued" }, orderBy: { createdAt: "asc" }, select: { id: true } });
-    if (next) {
-      if (await processArtifact(next.id, { signal })) processed += 1;
-      continue;
-    }
-    if (once) break;
-    await new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, 3_000);
-      signal?.addEventListener("abort", () => { clearTimeout(timer); resolve(); }, { once: true });
-    });
-  }
+    if (!next) return false;
+    if (await processArtifact(next.id, { signal, retryProviderOutages: !once })) processed += 1;
+    return true;
+  });
   return processed;
 }

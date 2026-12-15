@@ -5,7 +5,7 @@ import type { ChatCompletionMessageParam } from "openai/resources/chat/completio
 import type { z } from "zod";
 
 import { azureAccessToken } from "@/lib/ai/azure-auth";
-import { AiProviderError, AiRefusalError, providerTimeouts, type AnswerRequest, type StructuredRequest, type TextProvider, type Usage } from "@/lib/ai/llm";
+import { AiProviderError, AiRefusalError, providerRetries, providerTimeouts, type AnswerRequest, type StructuredRequest, type TextProvider, type Usage } from "@/lib/ai/llm";
 
 /**
  * OpenAI's Chat Completions API, which also serves Azure OpenAI (through its v1 endpoint) and the
@@ -36,6 +36,8 @@ export function openAIClientOptions(kind: "openai" | "azure-openai", env: Enviro
   };
 }
 
+const requestOptions = (signal: AbortSignal | undefined, timeout: number) => ({ signal, timeout, maxRetries: providerRetries(timeout) });
+
 function usageOf(usage: OpenAI.CompletionUsage | null | undefined): Usage {
   return { input: usage?.prompt_tokens ?? 0, output: usage?.completion_tokens ?? 0 };
 }
@@ -43,13 +45,14 @@ function usageOf(usage: OpenAI.CompletionUsage | null | undefined): Usage {
 function describeFailure(error: unknown): Error {
   if (error instanceof AiProviderError || error instanceof AiRefusalError) return error;
   if (error instanceof ContentFilterFinishReasonError) return new AiRefusalError();
-  if (error instanceof LengthFinishReasonError) return new AiProviderError("The assistant's document came back incomplete. Try again.");
-  if (error instanceof OpenAI.RateLimitError) return new AiProviderError("The assistant is busy right now. Try again in a minute.");
-  if (error instanceof OpenAI.AuthenticationError || error instanceof OpenAI.PermissionDeniedError) return new AiProviderError("The assistant's credentials were refused. Ask your administrator to check the AI settings.");
-  if (error instanceof OpenAI.APIConnectionError) return new AiProviderError("The assistant could not be reached. Try again shortly.");
+  if (error instanceof LengthFinishReasonError) return new AiProviderError("The assistant's document came back incomplete. Try again.", "incomplete");
+  if (error instanceof OpenAI.RateLimitError) return new AiProviderError("The assistant is busy right now. Try again in a minute.", "busy");
+  if (error instanceof OpenAI.AuthenticationError || error instanceof OpenAI.PermissionDeniedError) return new AiProviderError("The assistant's credentials were refused. Ask your administrator to check the AI settings.", "credentials");
+  if (error instanceof OpenAI.APIConnectionTimeoutError) return new AiProviderError("The assistant took too long to answer. Try again shortly.", "timeout");
+  if (error instanceof OpenAI.APIConnectionError) return new AiProviderError("The assistant could not be reached. Try again shortly.", "unreachable");
   // Azure OpenAI rejects prompts its content filter flags with a 400 naming the filter.
   if (error instanceof OpenAI.BadRequestError && /content_filter|content management policy/i.test(error.message)) return new AiRefusalError();
-  if (error instanceof OpenAI.APIError) return new AiProviderError(`The assistant failed (${error.status ?? "error"}). Try again shortly.`);
+  if (error instanceof OpenAI.APIError) return new AiProviderError(`The assistant failed (${error.status ?? "error"}). Try again shortly.`, typeof error.status === "number" && error.status >= 500 ? "server" : "failed");
   return new AiProviderError(error instanceof Error ? error.message : "The assistant failed");
 }
 
@@ -86,7 +89,7 @@ export class OpenAITextProvider implements TextProvider {
         stream: true,
         stream_options: { include_usage: true },
         ...this.effort(request.effort ?? "low"),
-      }, { signal: request.signal, timeout: request.timeoutMs ?? providerTimeouts.answer });
+      }, requestOptions(request.signal, request.timeoutMs ?? providerTimeouts.answer));
       let text = "";
       let usage: Usage = { input: 0, output: 0 };
       let finish: string | null = null;
@@ -105,7 +108,7 @@ export class OpenAITextProvider implements TextProvider {
       }
       if (refused || finish === "content_filter") throw new AiRefusalError();
       const answer = text.trim();
-      if (!answer) throw new AiProviderError("The assistant returned an empty answer. Try asking again.");
+      if (!answer) throw new AiProviderError("The assistant returned an empty answer. Try asking again.", "incomplete");
       return { text: answer, usage };
     } catch (error) {
       throw describeFailure(error);
@@ -122,10 +125,10 @@ export class OpenAITextProvider implements TextProvider {
         ],
         response_format: zodResponseFormat(request.schema, request.name ?? "document"),
         ...this.effort(request.effort ?? "medium"),
-      }, { signal: request.signal, timeout: request.timeoutMs ?? providerTimeouts.document });
+      }, requestOptions(request.signal, request.timeoutMs ?? providerTimeouts.document));
       const choice = completion.choices[0];
       if (choice?.message.refusal || choice?.finish_reason === "content_filter") throw new AiRefusalError();
-      if (!choice || choice.finish_reason === "length" || choice.message.parsed == null) throw new AiProviderError("The assistant's document came back incomplete. Try again.");
+      if (!choice || choice.finish_reason === "length" || choice.message.parsed == null) throw new AiProviderError("The assistant's document came back incomplete. Try again.", "incomplete");
       return { value: choice.message.parsed as z.infer<Schema>, usage: usageOf(completion.usage) };
     } catch (error) {
       throw describeFailure(error);

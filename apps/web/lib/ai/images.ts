@@ -1,6 +1,8 @@
 import sharp from "sharp";
 
 import { azureAccessToken } from "@/lib/ai/azure-auth";
+import { log } from "@/lib/log";
+import { aiCalls } from "@/lib/metrics";
 
 /**
  * Image generation through an OpenAI-style endpoint: Azure AI Foundry's MAI image models
@@ -46,13 +48,32 @@ export function imageRequestBody(settings: ImageSettings, prompt: string): Recor
     : { model: settings.model, prompt, size: `${settings.width}x${settings.height}`, n: 1 };
 }
 
-/** Generates one image and returns it as WebP, at most 1,600 pixels wide. */
+/** Generates one image and returns it as WebP, at most 1,600 pixels wide. Counted as the `illustration_image` feature's AI call. */
 export async function generateImage(settings: ImageSettings, prompt: string, fetcher: ImageFetch = fetch, { signal }: { signal?: AbortSignal } = {}): Promise<{ image: Buffer; width: number; height: number }> {
+  const started = performance.now();
+  const feature = "illustration_image";
+  try {
+    const image = await requestImage(settings, prompt, fetcher, signal);
+    aiCalls.inc({ feature, outcome: "ok" });
+    log("debug", "ai.call", { feature, durationMs: Math.round(performance.now() - started) });
+    return image;
+  } catch (error) {
+    const timedOut = error instanceof Error && error.name === "TimeoutError";
+    const refused = error instanceof ImageError && error.message === declinedMessage;
+    aiCalls.inc({ feature, outcome: timedOut ? "timeout" : refused ? "refused" : "failed" });
+    if (!refused) log("warn", timedOut ? "ai.call_timed_out" : "ai.call_failed", { feature, durationMs: Math.round(performance.now() - started) }, error);
+    throw error;
+  }
+}
+
+const declinedMessage = "The image service declined this illustration";
+
+async function requestImage(settings: ImageSettings, prompt: string, fetcher: ImageFetch, signal: AbortSignal | undefined): Promise<{ image: Buffer; width: number; height: number }> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   Object.assign(headers, await imageAuthorization(settings));
   const response = await fetcher(settings.endpoint, { method: "POST", headers, body: JSON.stringify(imageRequestBody(settings, prompt)), signal: signal ? AbortSignal.any([AbortSignal.timeout(180_000), signal]) : AbortSignal.timeout(180_000) });
   if (!response.ok) {
-    throw new ImageError(response.status === 401 || response.status === 403 ? "The image service refused Wallaby's credentials" : response.status === 400 ? "The image service declined this illustration" : `The image service failed (HTTP ${response.status})`);
+    throw new ImageError(response.status === 401 || response.status === 403 ? "The image service refused Wallaby's credentials" : response.status === 400 ? declinedMessage : `The image service failed (HTTP ${response.status})`);
   }
   const body = await response.json().catch(() => null) as { data?: { b64_json?: string }[] } | null;
   const encoded = body?.data?.[0]?.b64_json;

@@ -8,6 +8,7 @@ import { reanchorAnnotations } from "@/lib/annotations";
 import { db } from "@/lib/db";
 import { parseEntryUrl } from "@wallaby/shared";
 import { getExtractor } from "@/lib/extractor";
+import { pageFetches } from "@/lib/metrics";
 import { resolveEntryRedirect } from "@/lib/ignore-origin";
 import { localSourceOf } from "@/lib/local-sources";
 import { findSiteCredential } from "@/lib/site-credentials";
@@ -88,6 +89,8 @@ export async function createEntryWithResult(
 
   let extracted: Content | undefined;
   let extractionError: string | null = null;
+  // Counted only when Wallaby fetched the page itself, not when the reader supplied its content.
+  const fetched = (outcome: "ok" | "kept_unfetched" | "failed") => { if (!input.content) pageFetches.inc({ outcome }); };
   try {
     const credential = input.content ? undefined : await findSiteCredential(userId, normalized.hostname);
     extracted = await getExtractor().fetchContent(normalized, input.content ?? undefined, credential);
@@ -96,17 +99,25 @@ export async function createEntryWithResult(
     if (error instanceof FetchHttpError) {
       if (input.content) throw new PageUnavailableError(error.status);
       extracted = refused(error.status);
-    } else extractionError = error instanceof Error ? error.message : "Unknown extraction error";
+    } else {
+      extractionError = error instanceof Error ? error.message : "Unknown extraction error";
+      // The link is saved without its article.
+      fetched("kept_unfetched");
+    }
   }
   let httpStatus = extracted?.status;
   // An error page is not the article, even when it parses as one. Supplied content is the reader's own copy.
   if (extracted && !input.content && extracted.status >= 400) {
     const unavailable = new PageUnavailableError(extracted.status);
-    if (!input.keepUnfetched || !unavailable.keepsLink) throw unavailable;
+    if (!input.keepUnfetched || !unavailable.keepsLink) {
+      fetched("failed");
+      throw unavailable;
+    }
+    fetched("kept_unfetched");
     extractionError = unfetchedMessage(extracted.status);
     httpStatus = extracted.status;
     extracted = undefined;
-  }
+  } else if (extracted) fetched("ok");
 
   const effectiveUrl = extracted?.url ?? givenUrl;
   const resolvedUrl = await resolveEntryRedirect(userId, givenUrl, effectiveUrl, input.originUrl ?? null);
@@ -256,7 +267,11 @@ export async function reloadEntry(userId: string, entryId: string) {
   if (localSourceOf(entry.givenUrl) === "book") throw new SavedCopyKeptError("it holds passages from a book, not a web page");
   const url = new URL(entry.givenUrl);
   const credential = await findSiteCredential(userId, url.hostname);
-  const extracted = await getExtractor().fetchContent(url, undefined, credential);
+  const extracted = await getExtractor().fetchContent(url, undefined, credential).catch((error: unknown) => {
+    pageFetches.inc({ outcome: "failed" });
+    throw error;
+  });
+  pageFetches.inc({ outcome: extracted.status >= 400 ? "failed" : "ok" });
   // A readable saved copy is replaced only by another readable one: never by an error page or a
   // placeholder, and never by an archived capture when the copy came from the site itself.
   if (extracted.status >= 400) {
