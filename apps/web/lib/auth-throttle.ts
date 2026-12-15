@@ -64,9 +64,28 @@ export function identityThrottleKey(identifier: string): string {
   return `identity:${digest(identifier.normalize("NFKC").trim().toLowerCase().slice(0, 320))}`;
 }
 
-export function clientAddress(headers?: HeaderSource): string | null {
-  const forwarded = headers?.get("x-forwarded-for")?.split(",", 1)[0].trim();
-  const candidate = forwarded || headers?.get("x-real-ip")?.trim();
+/** Proxies in front of Wallaby that append to `X-Forwarded-For`; one HTTPS reverse proxy unless configured. */
+export const DEFAULT_TRUSTED_PROXY_HOPS = 1;
+
+export function trustedProxyHops(env: Record<string, string | undefined> = process.env): number {
+  const configured = env.WALLABY_TRUSTED_PROXY_HOPS?.trim();
+  if (!configured) return DEFAULT_TRUSTED_PROXY_HOPS;
+  const hops = /^\d{1,2}$/.test(configured) ? Number(configured) : NaN;
+  return Number.isInteger(hops) && hops <= 10 ? hops : DEFAULT_TRUSTED_PROXY_HOPS;
+}
+
+/**
+ * The client's address, as recorded by the trusted proxies. Each proxy appends the address it
+ * received the request from to `X-Forwarded-For`, so with N trusted proxies the client is the Nth
+ * entry from the right; everything left of it was sent by the client and can be anything. With no
+ * trusted proxy (0) the header is ignored. `X-Real-IP` is not used: a proxy that does not set it
+ * passes a client's own value through.
+ */
+export function clientAddress(headers?: HeaderSource, hops = trustedProxyHops()): string | null {
+  if (hops < 1) return null;
+  const entries = (headers?.get("x-forwarded-for") ?? "").split(",").map((entry) => entry.trim());
+  if (entries.length < hops) return null;
+  const candidate = entries[entries.length - hops];
   return candidate && isIP(candidate) ? candidate : null;
 }
 

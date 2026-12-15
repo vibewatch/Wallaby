@@ -41,6 +41,12 @@ describe("production configuration", () => {
     expect(validateProductionEnvironment(valid)).toEqual({ warnings: [] });
   });
 
+  it("checks the number of trusted proxy hops", () => {
+    expect(validateProductionEnvironment({ ...valid, WALLABY_TRUSTED_PROXY_HOPS: "2" })).toEqual({ warnings: [] });
+    expect(() => validateProductionEnvironment({ ...valid, WALLABY_TRUSTED_PROXY_HOPS: "-1" })).toThrow("WALLABY_TRUSTED_PROXY_HOPS");
+    expect(() => validateProductionEnvironment({ ...valid, WALLABY_TRUSTED_PROXY_HOPS: "11" })).toThrow("WALLABY_TRUSTED_PROXY_HOPS");
+  });
+
   it("aggregates unsafe secrets, databases, feature flags, and partial SMTP settings", () => {
     try {
       validateProductionEnvironment({

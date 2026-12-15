@@ -10,7 +10,10 @@ deploy it safely (TLS, secrets, backups) is in
   claimed with a one-time setup code that only the server log shows, and which
   expires after 24 hours.
 - **Passwords** are hashed with bcrypt. Sign-in, two-factor, and reset attempts
-  are throttled in the database (`AuthThrottle`).
+  are throttled in the database (`AuthThrottle`), per account and per client
+  address. The address is the `X-Forwarded-For` entry added by the trusted
+  reverse proxy (`WALLABY_TRUSTED_PROXY_HOPS` from the right), never the
+  client-supplied left-most entry.
 - **Two-factor authentication** uses an authenticator app or email codes, with
   single-use recovery codes and revocable 15-day trusted devices.
 - **Password reset by email** sends a single-use link that lasts 30 minutes,

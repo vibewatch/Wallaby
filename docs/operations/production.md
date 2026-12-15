@@ -82,7 +82,7 @@ Set `AUTH_URL` to the public HTTPS origin. `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` 
 
 ## TLS and reverse proxy
 
-Expose Wallaby only through an HTTPS reverse proxy. Preserve the original `Host` and set `X-Forwarded-Proto: https`; do not accept client-supplied forwarding headers without replacing them at the proxy. The application emits HSTS, a per-request nonce Content Security Policy that runs only its own scripts, clickjacking, MIME-sniffing, referrer, permissions, and no-index headers. Restrict request body size and connection rates at the proxy as an additional outer boundary.
+Expose Wallaby only through an HTTPS reverse proxy. Preserve the original `Host` and set `X-Forwarded-Proto: https`; do not accept client-supplied forwarding headers without replacing them at the proxy. Sign-in throttling limits attempts per client address, which it takes from `X-Forwarded-For`: each proxy appends the address it received the request from, so with `WALLABY_TRUSTED_PROXY_HOPS` proxies in front of Wallaby (default `1`, a single reverse proxy such as the VM deployment's Caddy) the client is that many entries from the right, and anything further left, which the client can forge, is ignored. Set it to `2` behind a CDN or load balancer plus a reverse proxy, or `0` when nothing in front of Wallaby appends the header (the per-address limit is then off; the per-account limit still applies). `X-Real-IP` is not used. The application emits HSTS, a per-request nonce Content Security Policy that runs only its own scripts, clickjacking, MIME-sniffing, referrer, permissions, and no-index headers. Restrict request body size and connection rates at the proxy as an additional outer boundary.
 
 ## Storage and backups
 
