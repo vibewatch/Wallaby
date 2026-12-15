@@ -288,7 +288,8 @@ struct LibraryScreen: View {
         .confirmationDialog("Disconnect from \(URL(string: graph.connection.baseUrl)?.host ?? "this instance")?", isPresented: $confirmDisconnect, titleVisibility: .visible) {
             Button("Disconnect", role: .destructive) { app.disconnect() }
         } message: {
-            Text("The token and the articles kept on this phone are removed from it.")
+            let unsent = Int(graph.library.unsentChanges())
+            Text((unsent > 0 ? (unsent == 1 ? "1 change made offline hasn't" : "\(unsent) changes made offline haven't") + " reached your instance yet and will be lost. " : "") + "The token and the articles kept on this phone are removed from it.")
         }
     }
 

@@ -42,7 +42,7 @@ struct ConnectView: View {
                     .background(RoundedRectangle(cornerRadius: 20).fill(Color(.secondarySystemBackground)))
                 }
 
-                if let notice = error ?? app.linkError ?? (app.rejectedAddress != nil ? "Your API token was rejected or revoked. Connect again with a new token from Settings." : nil) {
+                if let notice = error ?? app.linkError ?? (app.rejectedAddress != nil ? "Your API token was rejected or revoked. Connect again with a new token from Settings; changes made offline are sent once you do." : nil) {
                     Label(notice, systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.red)
                         .accessibilityLabel("Problem: \(notice)")

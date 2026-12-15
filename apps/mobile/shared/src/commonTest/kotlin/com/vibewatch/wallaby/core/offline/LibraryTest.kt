@@ -193,6 +193,34 @@ class LibraryTest {
     private val files = FakeFileSystem()
     private fun store(limit: Long = OfflineStore.DEFAULT_LIMIT) = OfflineStore(files, "/offline".toPath(), Sealer.None, limit) { clock }
 
+    @Test fun changesMadeOfflineSurviveARejectedTokenAndAreSentAfterReconnecting() = runTest {
+        val server = Server()
+        val kept = store()
+        val library = Library(server.api, kept)
+        library.prefetch("af_heart", unread = 3, withVoice = false)
+        server.online = false
+        library.update(library.entry("e1"), starred = true)
+        assertNull(library.save("https://example.com/new1"))
+        assertEquals(2, library.unsentChanges())
+
+        // The password was reset: the token is refused and the phone disconnects, keeping the changes.
+        library.clearKeepingChanges()
+        assertNull(library.keptEntry("e1"))
+        server.online = true
+        val again = Library(server.api, kept)
+        assertEquals(2, again.unsentChanges())
+        assertTrue(again.sync())
+        assertTrue(server.articles.getValue("e1").starred)
+        assertTrue("new1" in server.articles)
+
+        // Kept changes are only for the instance they were made on.
+        server.online = false
+        assertNull(again.save("https://example.com/new2"))
+        again.clearKeepingChanges()
+        val other = Library(WallabyApi(Connection("https://other.example", "t")) { _, _, _, _ -> HttpResponse(500, "") }, kept)
+        assertEquals(0, other.unsentChanges())
+    }
+
     @Test fun readsAndListensToKeptArticlesWithoutAConnection() = runTest {
         val server = Server()
         server.queue += "e2"

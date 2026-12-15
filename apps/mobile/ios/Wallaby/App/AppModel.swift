@@ -77,12 +77,14 @@ final class AppModel {
         open(connection)
     }
 
-    /// Disconnecting forgets the token and everything kept offline.
-    func disconnect() {
+    /// Disconnecting forgets the token and everything kept offline. When the instance refused the
+    /// token (`keepChanges`), changes made offline stay and are sent once the phone connects to that
+    /// instance again.
+    func disconnect(keepChanges: Bool = false) {
         // Closed first, so nothing it runs writes into the store while it is deleted.
         let library = graph?.library
         close()
-        library?.clear()
+        if keepChanges { library?.clearKeepingChanges() } else { library?.clear() }
         ConnectionStore.clear()
         BackgroundRefresh.cancel()
         Spotlight.clear()
@@ -248,7 +250,7 @@ final class AppModel {
 
     private func rejected(_ connection: Connection) {
         rejectedAddress = connection.baseUrl
-        disconnect()
+        disconnect(keepChanges: true)
     }
 
     private func close() {

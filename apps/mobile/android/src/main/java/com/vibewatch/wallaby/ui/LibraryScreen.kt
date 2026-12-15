@@ -613,7 +613,13 @@ fun LibraryScreen(
             onDismissRequest = { confirmDisconnect = false },
             icon = { Icon(Icons.AutoMirrored.Rounded.Logout, null) },
             title = { Text("Disconnect this phone?") },
-            text = { Text("The API token is removed from this device. Your library stays on your instance; revoke the token in Settings to invalidate it there too.") },
+            text = {
+                val unsent = remember { library.unsentChanges() }
+                Text(
+                    (if (unsent > 0) "${if (unsent == 1) "1 change made offline hasn’t" else "$unsent changes made offline haven’t"} reached your instance yet and will be lost. " else "") +
+                        "The API token is removed from this device. Your library stays on your instance; revoke the token in Settings to invalidate it there too.",
+                )
+            },
             confirmButton = { TextButton(onClick = { confirmDisconnect = false; onDisconnect() }) { Text("Disconnect", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton(onClick = { confirmDisconnect = false }) { Text("Cancel") } },
         )

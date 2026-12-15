@@ -351,7 +351,39 @@ class OfflineStore(
     }
 
     /** Forgets everything: on disconnect, or from Settings. */
-    fun clear() {
+    /**
+     * Deletes everything kept, except, with [keepChangesFor], the changes still to send (and what
+     * they need), which wait for the phone to connect to that instance again.
+     */
+    fun clear(keepChangesFor: String? = null) {
+        locked {
+            val changes = if (keepChangesFor != null) changes() else emptyList()
+            val notes = if (changes.isNotEmpty()) syncNotes() else null
+            wipe()
+            if (changes.isNotEmpty()) {
+                putChanges(changes)
+                notes?.let { putSyncNotes(it) }
+                write(root / "changes-owner", String.serializer(), keepChangesFor!!, null)
+            }
+        }
+    }
+
+    /**
+     * Connected to [baseUrl]: changes kept from an earlier connection to another instance are dropped,
+     * and ones kept for this one are sent with the next sync.
+     */
+    fun adoptChanges(baseUrl: String) {
+        locked {
+            val owner = read(root / "changes-owner", String.serializer()) ?: return@locked
+            if (owner != baseUrl) {
+                putChanges(emptyList())
+                putSyncNotes(SyncNotes())
+            }
+            files.delete(root / "changes-owner")
+        }
+    }
+
+    private fun wipe() {
         locked {
             // Background work may still be writing a file: what it adds is deleted on the next try.
             for (attempt in 1..3) {

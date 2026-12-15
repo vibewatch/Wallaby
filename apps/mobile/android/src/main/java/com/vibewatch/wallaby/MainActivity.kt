@@ -344,7 +344,7 @@ class MainActivity : FragmentActivity() {
     }
 }
 
-private const val REJECTED = "Your API token was rejected or revoked. Connect again with a new token from Settings."
+private const val REJECTED = "Your API token was rejected or revoked. Connect again with a new token from Settings; changes made offline are sent once you do."
 
 private inline fun <reified T : ViewModel> factory(crossinline create: () -> T) = object : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")

@@ -34,13 +34,17 @@ class WallabyApplication : Application() {
         open(connection)
     }
 
-    /** Disconnecting forgets the token and everything kept offline. */
-    fun disconnect() {
+    /**
+     * Disconnecting forgets the token and everything kept offline. When the instance refused the token
+     * ([keepChanges]), changes made offline stay, with the key they are sealed with, and are sent once
+     * the phone connects to that instance again.
+     */
+    fun disconnect(keepChanges: Boolean = false) {
         // Closed first, so nothing it runs writes into the store while it is deleted.
-        mutableGraph.value?.let { it.close(); it.library.clear() }
+        mutableGraph.value?.let { it.close(); if (keepChanges) it.library.clearKeepingChanges() else it.library.clear() }
         mutableGraph.value = null
         connections.clear()
-        KeystoreSealer.forget()
+        if (!keepChanges) KeystoreSealer.forget()
         BackgroundWork.cancel(this)
         ListenWidgetUpdates.show(this, ListenWidgets.disconnected)
     }
@@ -49,7 +53,7 @@ class WallabyApplication : Application() {
         mutableGraph.value?.close()
         mutableGraph.value = AppGraph(this, connection) {
             rejected.value = connection.baseUrl
-            disconnect()
+            disconnect(keepChanges = true)
         }
         BackgroundWork.schedule(this)
     }

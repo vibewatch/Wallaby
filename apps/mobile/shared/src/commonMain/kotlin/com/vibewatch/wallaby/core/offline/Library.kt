@@ -51,6 +51,10 @@ data class PrefetchReport(val articles: Int, val plans: Int, val failed: Int)
 class Library(val api: WallabyApi, val store: OfflineStore) {
     private val syncLock = Mutex()
 
+    init {
+        store.adoptChanges(api.baseUrl)
+    }
+
     /**
      * A page of a view or search, of one [tag] or all, from one [site] (a domain) or all. A view's first
      * page is kept to show next time before the instance answers ([keptPage]). Offline: that page, then
@@ -793,6 +797,15 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
 
     /** Disconnecting forgets everything kept offline. */
     fun clear() = store.clear()
+
+    /**
+     * The instance refused the token (revoked, or the password was reset): everything kept goes,
+     * except the changes still to send, which are sent once the phone connects to it again.
+     */
+    fun clearKeepingChanges() = store.clear(keepChangesFor = api.baseUrl)
+
+    /** How many changes made offline haven't reached the instance, to mention before disconnecting. */
+    fun unsentChanges(): Int = store.changes().size
 
     /** Sends [change]; for a highlight made offline, returns the id the instance gave it. */
     private suspend fun apply(change: Change): String? {
