@@ -10,6 +10,16 @@ export function CreateTokenForm() {
     <div className="token-creator">
       <form action={action}>
         <input name="name" required placeholder="Mobile reader" aria-label="Token name" />
+        <select name="scope" defaultValue="write" aria-label="Token access">
+          <option value="write">Read and write</option>
+          <option value="read">Read only</option>
+        </select>
+        <select name="expiresInDays" defaultValue="never" aria-label="Token expiry">
+          <option value="never">Never expires</option>
+          <option value="30">Expires in 30 days</option>
+          <option value="90">Expires in 90 days</option>
+          <option value="365">Expires in 1 year</option>
+        </select>
         <button className="primary-button" disabled={pending}>{pending ? "Creating…" : "Create token"}</button>
       </form>
       {state.error ? <p className="form-error">{state.error}</p> : null}

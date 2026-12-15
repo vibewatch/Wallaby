@@ -9,13 +9,28 @@ deploy it safely (TLS, secrets, backups) is in
 - **No public sign-up.** An administrator creates accounts. A new instance is
   claimed with a one-time setup code that only the server log shows, and which
   expires after 24 hours.
-- **Passwords** are hashed with bcrypt. Sign-in, two-factor, and reset attempts
-  are throttled in the database (`AuthThrottle`), per account and per client
-  address. The address is the `X-Forwarded-For` entry added by the trusted
-  reverse proxy (`WALLABY_TRUSTED_PROXY_HOPS` from the right), never the
-  client-supplied left-most entry.
+- **Passwords** are hashed with bcrypt. Attempts are throttled in the database
+  (`AuthThrottle`), per account and per client address. The address is the
+  `X-Forwarded-For` entry added by the trusted reverse proxy
+  (`WALLABY_TRUSTED_PROXY_HOPS` from the right), never the client-supplied
+  left-most entry.
+  - Wrong passwords count per account, whether the username or the email was
+    typed (per typed name when it matches no account): 8 in 15 minutes block
+    the account's password for 15 minutes. The current password asked for in
+    Settings (profile, password, two-step, account deletion) counts against the
+    same budget. A correct password clears it.
+  - Password reset requests and first-run setup codes have per-address
+    counters of their own. Setup also has an instance-wide ceiling (200 wrong
+    codes in 15 minutes) set high enough that nobody can lock the operator out.
 - **Two-factor authentication** uses an authenticator app or email codes, with
   single-use recovery codes and revocable 15-day trusted devices.
+  - A challenge allows 5 codes, each attempt claimed before the code is
+    checked, so codes sent at once each use one up.
+  - Wrong codes also count per account across challenges: 10 in an hour block
+    two-step sign-in for an hour. A correct password does not reset this, so
+    signing in again gives no new guesses.
+  - Starting challenges (each may email a code) is limited to 10 per 15 minutes
+    per account, and emailed setup codes to 5.
 - **Password reset by email** sends a single-use link that lasts 30 minutes,
   built only from `AUTH_URL`.
   - A reset signs out every device and revokes every API token, because
@@ -26,6 +41,8 @@ deploy it safely (TLS, secrets, backups) is in
 
 ## Tokens and stored secrets
 
+- API tokens are read and write, or read only (`GET` and `HEAD`), and may
+  expire after 30, 90, or 365 days; both are chosen when the token is created.
 - API tokens, private feed tokens, reset links, and recovery codes are stored
   only as SHA-256 hashes, and looked up by hash. A token (and a feed's
   address) is shown once, when it is created.
@@ -69,6 +86,14 @@ mail server on a private network.
   and the browser companion. The reader renders only that sanitized copy.
 - The phone apps render articles with JavaScript off, under a policy that loads
   only images and media.
+- **Stored article images** (`/media/<id>`) are served only to their owner
+  (signed in or with an API token, cached privately), to anyone while their
+  entry is shared (cached publicly for at most an hour), or with a signed link.
+  The API's entries and the private feed carry those links,
+  `/media/<id>?access=<expiry>.<signature>`, because app web views and feed
+  readers load images without credentials. A link is an HMAC under a key
+  derived from `AUTH_SECRET`, stays the same for a week, and works for one to
+  two weeks. Exports keep the plain paths. Anyone else gets `404`.
 - Studio output is rendered as text with citation links, never as HTML.
   Instructions inside an article are treated as part of the article, not as
   commands.

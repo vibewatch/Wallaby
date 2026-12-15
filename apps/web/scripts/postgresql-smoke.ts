@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 
 import { db } from "../lib/db";
-import { checkAuthThrottle, identityThrottleKey, recordAuthFailure } from "../lib/auth-throttle";
+import { checkThrottle, identityThrottleKey, recordThrottleFailure, throttleRules } from "../lib/auth-throttle";
 import { enqueueNormalizedImport, processImportJob } from "../lib/import-queue";
 import { ftsMatchExpression, postgresMatchExpression, rankedEntryIds, searchEngine, tokenizeSearch } from "../lib/search";
 import { confirmEmailSetup, consumeSignInGrant, createEmailSetup, createLoginChallenge, verifyLoginChallenge } from "../lib/two-factor";
@@ -60,9 +60,10 @@ async function main() {
   assert.equal(imported.tags[0].slug, "worker");
   assert.equal(await processImportJob(job.id), null);
   const identifier = "parallel-throttle";
-  await Promise.all(Array.from({ length: 8 }, () => recordAuthFailure(identifier)));
+  const rules = throttleRules.signIn({ identifier });
+  await Promise.all(Array.from({ length: 8 }, () => recordThrottleFailure(rules)));
   assert.equal((await db.authThrottle.findUniqueOrThrow({ where: { key: identityThrottleKey(identifier) } })).failures, 8);
-  assert.equal((await checkAuthThrottle(identifier)).limited, true);
+  assert.equal((await checkThrottle(rules)).limited, true);
   console.log("PostgreSQL seeded data, indexed ranking, ownership/filters, search triggers and one-use authentication passed; concurrent import claims completed once.");
 }
 

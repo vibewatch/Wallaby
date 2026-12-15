@@ -1,25 +1,31 @@
 import type { Annotation, Entry, Tag } from "@prisma/client";
 
 import { parseAnchors } from "@/lib/annotation-anchors";
+import { withMediaAccess } from "@/lib/media-access";
 
 type SerializableEntry = Pick<Entry,
   | "id" | "url" | "originUrl" | "title" | "summary" | "domainName" | "language" | "readingTime"
   | "previewPicture" | "publishedAt" | "publishedBy" | "archived" | "archivedAt" | "starred" | "starredAt"
   | "readingProgress" | "listenParagraph" | "listenedAt" | "isNotParsed" | "snapshotUrl" | "snapshotAt" | "shareToken" | "createdAt" | "updatedAt"> & Partial<Pick<Entry, "originalPath" | "originalName" | "videoId" | "videoSeconds">> & { content?: string; tags: Pick<Tag, "label">[] };
 
-/** The public JSON shape of an entry, shared by the API and library exports. */
-export function serializeEntry(entry: SerializableEntry, { content = false }: { content?: boolean } = {}) {
+/**
+ * The public JSON shape of an entry, shared by the API and library exports. For the API, stored
+ * images (`/media/<id>`) in the content and preview carry signed links, which apps' web views
+ * can load without the token (lib/media-access.ts); exports keep the plain paths.
+ */
+export function serializeEntry(entry: SerializableEntry, { content = false, signMedia = true }: { content?: boolean; signMedia?: boolean } = {}) {
+  const media = (value: string) => signMedia ? withMediaAccess(value) : value;
   return {
     id: entry.id,
     url: entry.url,
     originUrl: entry.originUrl,
     title: entry.title,
     summary: entry.summary,
-    ...(content ? { content: entry.content ?? "" } : {}),
+    ...(content ? { content: media(entry.content ?? "") } : {}),
     domain: entry.domainName,
     language: entry.language,
     readingTime: entry.readingTime,
-    previewImage: entry.previewPicture,
+    previewImage: entry.previewPicture ? media(entry.previewPicture) : entry.previewPicture,
     authors: Array.isArray(entry.publishedBy) ? entry.publishedBy.filter((author): author is string => typeof author === "string") : [],
     publishedAt: entry.publishedAt?.toISOString() ?? null,
     archived: entry.archived,
@@ -58,7 +64,7 @@ export function serializeAnnotation(annotation: Annotation) {
 /** An exported entry carries its content and notes so an import restores it whole. */
 export function serializeExportEntry(entry: SerializableEntry & { content: string; annotations: Annotation[] }) {
   return {
-    ...serializeEntry(entry, { content: true }),
+    ...serializeEntry(entry, { content: true, signMedia: false }),
     annotations: entry.annotations.map(({ text, quote, color, ranges, anchors, createdAt }) => ({ text, quote, color, ranges, anchors: parseAnchors(anchors), createdAt: createdAt.toISOString() })),
   };
 }

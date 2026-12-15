@@ -13,7 +13,7 @@ import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 
-import { SPEECH_MODEL_FILES, type SpeechModelFile } from "./speech-models";
+import { SPEECH_MODEL_FILES, speechModelFile, type SpeechModelFile } from "./speech-models";
 
 /** Where downloaded models live: `WALLABY_SPEECH_MODEL_DIR`, else `storage/speech-models`. */
 function speechModelDirectory(): string {
@@ -72,7 +72,7 @@ export async function speechModelPath(
   name: string,
   { fetcher = fetch, files = SPEECH_MODEL_FILES }: { fetcher?: typeof fetch; files?: typeof SPEECH_MODEL_FILES } = {},
 ): Promise<{ path: string; file: SpeechModelFile } | null> {
-  const file = files[model]?.[name];
+  const file = speechModelFile(model, name, files);
   if (!file) return null;
   const target = path.join(speechModelDirectory(), model, ...file.name.split("/"));
   if (verified.has(target)) return { path: target, file };

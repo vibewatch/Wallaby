@@ -1,4 +1,5 @@
 import { auth } from "@/auth";
+import { loadBinaryExportEntries } from "@/lib/binary-export-entries";
 import { renderBinaryExport, type BinaryExportFormat } from "@/lib/binary-exports";
 import { db } from "@/lib/db";
 import { parseEntryFilters } from "@/lib/entry-filters";
@@ -37,9 +38,12 @@ export async function GET(request: Request, { params }: Context) {
     "x-content-type-options": "nosniff",
   });
   if (binaryFormats.includes(format as BinaryExportFormat)) {
-    // Archives are assembled whole; their formats cannot be emitted incrementally.
-    const entries = await db.entry.findMany({ where, include: { tags: true, annotations: true, images: format === "epub" }, orderBy });
-    const output = await renderBinaryExport(entries, format as BinaryExportFormat);
+    // Archives are assembled whole; their formats cannot be emitted incrementally, so they are
+    // limited in entries and bytes (lib/binary-export-entries.ts). The text formats stream below.
+    const selection = await loadBinaryExportEntries(where, orderBy, format as BinaryExportFormat);
+    // Plain text: the export is a download link, so the browser shows this body as the page.
+    if (!selection.ok) return new Response(selection.message, { status: 413, headers: { "content-type": "text/plain; charset=utf-8", "x-content-type-options": "nosniff" } });
+    const output = await renderBinaryExport(selection.entries, format as BinaryExportFormat);
     return new Response(new Uint8Array(output.body).buffer, { headers: headers(output.contentType) });
   }
   // Order is fixed by one id query up front, so edits during a long download cannot skip or repeat entries.

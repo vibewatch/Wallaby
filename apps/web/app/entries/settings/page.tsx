@@ -195,10 +195,11 @@ export default async function SettingsPage() {
       <section className="settings-section">
         <div className="settings-label"><Braces size={18} /><div><h2>API access</h2><p>Personal tokens for the browser companion and your own scripts.</p></div></div>
         <div className="settings-content">
+          <p className="rule-help">A read-only token can list and read but not change anything. Changing your password keeps tokens working; a password reset by email or by an administrator revokes them all.</p>
           <p className="rule-help">Using Chrome or Firefox? <a href="https://github.com/vibewatch/Wallaby/tree/main/extensions" target="_blank" rel="noreferrer">Install the Wallaby browser companion</a> and create a dedicated token below to connect it.</p>
           <CreateTokenForm />
           <div className="token-list">
-            {tokens.map((token) => <div key={token.id}><KeyRound size={15} /><span><strong>{token.name}</strong><small>Created {token.createdAt.toLocaleDateString()} · {token.lastUsedAt ? `last used ${token.lastUsedAt.toLocaleDateString()}` : "never used"}</small></span><form action={revokeApiToken.bind(null, token.id)}><button aria-label={`Revoke ${token.name}`}><Trash2 size={15} /></button></form></div>)}
+            {tokens.map((token) => <div key={token.id}><KeyRound size={15} /><span><strong>{token.name}</strong><small>{token.scope === "read" ? "Read only" : "Read and write"} · Created {token.createdAt.toLocaleDateString()} · {token.lastUsedAt ? `last used ${token.lastUsedAt.toLocaleDateString()}` : "never used"} · {!token.expiresAt ? "never expires" : token.expiresAt <= new Date() ? `expired ${token.expiresAt.toLocaleDateString()}` : `expires ${token.expiresAt.toLocaleDateString()}`}</small></span><form action={revokeApiToken.bind(null, token.id)}><button aria-label={`Revoke ${token.name}`}><Trash2 size={15} /></button></form></div>)}
             {!tokens.length ? <p className="muted">No API tokens yet.</p> : null}
           </div>
         </div>

@@ -30,3 +30,16 @@ export async function readBodyWithLimit(body: ReadableStream<Uint8Array> | null,
   }
   return bytes;
 }
+
+/**
+ * A request's body, or null when it is larger than `limit` bytes: refused at once when its
+ * `Content-Length` says so, and otherwise as soon as more than that arrives.
+ */
+export async function readRequestWithLimit(request: Request, limit: number): Promise<Uint8Array<ArrayBuffer> | null> {
+  const declared = Number(request.headers.get("content-length") ?? 0);
+  if (Number.isFinite(declared) && declared > limit) {
+    await request.body?.cancel().catch(() => undefined);
+    return null;
+  }
+  return readBodyWithLimit(request.body, limit);
+}

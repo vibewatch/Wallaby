@@ -108,6 +108,15 @@ describe("requestPasswordReset", () => {
     expect(status).toBe("limited");
   });
 
+  it("counts reset requests per address apart from sign-in attempts", async () => {
+    const address = "198.51.100.200";
+    for (let attempt = 0; attempt < 40; attempt += 1) await requestLink(`someone-${attempt}`, address);
+    expect((await requestLink("someone-else", address)).status).toBe("limited");
+    // Sign-in from the same address still has its own budget.
+    const headers = new Headers({ "x-forwarded-for": address });
+    expect((await throttle.checkThrottle(throttle.throttleRules.signIn({ identifier: "a-reader" }, headers))).limited).toBe(false);
+  });
+
   it("refuses to run without a public origin", async () => {
     process.env.AUTH_URL = "";
     try {
@@ -127,7 +136,7 @@ describe("resetPassword", () => {
     await dbModule.db.session.create({ data: { sessionToken: randomUUID(), userId: user.id, expires: new Date(Date.now() + 60_000) } });
     await dbModule.db.trustedDevice.create({ data: { userId: user.id, tokenHash: randomUUID(), expiresAt: new Date(Date.now() + 60_000) } });
     await dbModule.db.apiToken.create({ data: { userId: user.id, name: "Browser extension", tokenHash: randomUUID() } });
-    await throttle.recordAuthFailure(user.username);
+    await throttle.recordThrottleFailure(throttle.throttleRules.signIn({ userId: user.id }));
 
     expect(await reset.isPasswordResetTokenValid(first)).toBe(true);
     expect(await reset.resetPassword(first, "a new passphrase")).toBe("reset");
@@ -140,7 +149,7 @@ describe("resetPassword", () => {
     expect(await dbModule.db.trustedDevice.count({ where: { userId: user.id } })).toBe(0);
     // A recovery assumes compromise, so personal API tokens end with the sessions.
     expect(await dbModule.db.apiToken.count({ where: { userId: user.id } })).toBe(0);
-    expect(await dbModule.db.authThrottle.count({ where: { key: throttle.identityThrottleKey(user.username) } })).toBe(0);
+    expect(await dbModule.db.authThrottle.count({ where: { key: throttle.accountThrottleKey(user.id) } })).toBe(0);
 
     expect(await reset.resetPassword(first, "another passphrase")).toBe("invalid");
     expect(await reset.isPasswordResetTokenValid(second)).toBe(false);

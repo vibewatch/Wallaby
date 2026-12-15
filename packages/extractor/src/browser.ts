@@ -6,6 +6,15 @@
 // routing / SSRF / challenge-wait logic without launching real Chromium.
 //
 // Adapted from the browser-render strategy used in the ReadWise scraper.
+//
+// SSRF defence has three layers. The route handler aborts requests to non-public
+// hosts early. WebSockets, which `context.route` never sees, are closed by
+// `routeWebSocket`, and service workers (whose fetches also skip routing) are
+// blocked. Underneath both, Chromium sends every connection through a local
+// proxy (./browser-proxy.ts) that resolves each host once and connects only to
+// the public address it vetted, so DNS rebinding between our check and
+// Chromium's own lookup cannot reach an internal address.
+import { startPublicProxy, type PublicProxy, type PublicProxyOptions } from "./browser-proxy";
 import { assertPublicUrl } from "./url";
 
 export interface RenderedPage {
@@ -25,13 +34,18 @@ export interface RenderPage {
   content(): Promise<string>;
   waitForTimeout(ms: number): Promise<void>;
 }
+export interface RenderWebSocketRoute {
+  url(): string;
+  close(options?: { code?: number; reason?: string }): Promise<void>;
+}
 export interface RenderContext {
+  routeWebSocket(pattern: RegExp, handler: (socket: RenderWebSocketRoute) => Promise<void> | void): Promise<void>;
   route(pattern: string, handler: (route: RenderRoute) => Promise<void> | void): Promise<void>;
   newPage(): Promise<RenderPage>;
   close(): Promise<void>;
 }
 export interface RenderBrowser {
-  newContext(options: { userAgent: string; locale: string; viewport: { width: number; height: number } }): Promise<RenderContext>;
+  newContext(options: { userAgent: string; locale: string; viewport: { width: number; height: number }; serviceWorkers: "block" }): Promise<RenderContext>;
   close(): Promise<void>;
   on(event: "disconnected", listener: () => void): void;
 }
@@ -46,14 +60,58 @@ const MAX_CHALLENGE_WAIT_MS = 15_000;
 
 let sharedBrowser: Promise<RenderBrowser> | null = null;
 
-async function launchPlaywrightChromium(): Promise<RenderBrowser> {
-  // Lazy, optional dependency: only imported when browser rendering is used.
-  const mod = (await import("playwright").catch(() => {
-    throw new Error("Browser rendering requires the optional 'playwright' dependency and its Chromium browser.");
-  })) as { chromium: { launch(options: { headless: boolean; args: string[] }): Promise<unknown> } };
-  const browser = await mod.chromium.launch({ headless: true, args: ["--no-sandbox", "--disable-dev-shm-usage"] });
-  return browser as RenderBrowser;
+export interface ChromiumLaunchOptions {
+  headless: true;
+  /**
+   * Chromium's own sandbox stays off (Playwright's default, made explicit here). The image runs it
+   * as a non-root user with `no-new-privileges` and every capability dropped, under Docker's default
+   * seccomp profile, which refuses the user namespaces the sandbox needs; Playwright's headless
+   * shell has no setuid helper to fall back on. Chromium therefore starts only without it, and the
+   * container is the isolation boundary. Network reach, the SSRF risk, is confined by the proxy.
+   */
+  chromiumSandbox: false;
+  proxy: { server: string; username: string; password: string };
+  args: string[];
 }
+
+export function chromiumLaunchOptions(proxy: Pick<PublicProxy, "server" | "username" | "password">): ChromiumLaunchOptions {
+  return {
+    headless: true,
+    chromiumSandbox: false,
+    proxy: { server: proxy.server, username: proxy.username, password: proxy.password },
+    args: [
+      "--disable-dev-shm-usage",
+      // Chromium connects to loopback directly, whatever the proxy setting, unless told otherwise.
+      // Playwright adds this too, but an environment variable can turn that off; ours comes last and wins.
+      "--proxy-bypass-list=<-loopback>",
+      // UDP never goes through an HTTP proxy: keep WebRTC from reaching internal hosts with it, and HTTP/3 off.
+      "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+      "--disable-quic",
+    ],
+  };
+}
+
+/** Launches Playwright's Chromium behind its own vetting proxy, which closes with the browser. */
+export function createChromiumFactory(proxyOptions: PublicProxyOptions = {}): BrowserFactory {
+  return async () => {
+    // Lazy, optional dependency: only imported when browser rendering is used.
+    const mod = (await import("playwright").catch(() => {
+      throw new Error("Browser rendering requires the optional 'playwright' dependency and its Chromium browser.");
+    })) as { chromium: { launch(options: ChromiumLaunchOptions): Promise<unknown> } };
+    const proxy = await startPublicProxy(proxyOptions);
+    let browser: RenderBrowser;
+    try {
+      browser = (await mod.chromium.launch(chromiumLaunchOptions(proxy))) as RenderBrowser;
+    } catch (error) {
+      await proxy.close();
+      throw error;
+    }
+    browser.on("disconnected", () => void proxy.close());
+    return browser;
+  };
+}
+
+const launchPlaywrightChromium = createChromiumFactory();
 
 function getSharedBrowser(factory: BrowserFactory): Promise<RenderBrowser> {
   if (!sharedBrowser) {
@@ -82,7 +140,8 @@ function looksLikeBrowserChallenge(html: string): boolean {
 }
 
 // Re-validate every subresource the page tries to load, so a malicious page
-// can't pivot the headless browser to an internal address.
+// can't pivot the headless browser to an internal address. This is the early,
+// cheap check; the proxy enforces the same rule on the connection itself.
 async function handleRoute(route: RenderRoute): Promise<void> {
   const request = route.request();
   try {
@@ -132,9 +191,13 @@ export async function renderViaBrowser(url: string | URL, timeoutMs: number, opt
     userAgent: options.userAgent ?? DESKTOP_CHROME_UA,
     locale: "en-US",
     viewport: { width: 1365, height: 900 },
+    // A service worker's fetches are not seen by `context.route`.
+    serviceWorkers: "block",
   });
 
   try {
+    // Nor are WebSockets: an article never needs one, so every one is closed before it connects.
+    await context.routeWebSocket(/.*/, (socket) => socket.close());
     await context.route("**/*", handleRoute);
     const page = await context.newPage();
     const response = await page.goto(target.toString(), { waitUntil: "domcontentloaded", timeout: timeoutMs });

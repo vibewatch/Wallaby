@@ -12,7 +12,7 @@ import { PrismaClient } from "@prisma/client";
 import sharp from "sharp";
 
 import { getMediaRoot, resolveMediaPath } from "../lib/article-images";
-import { identityThrottleKey } from "../lib/auth-throttle";
+import { accountThrottleKey } from "../lib/auth-throttle";
 import { generateTotp } from "../lib/two-factor";
 import { deleteTags, preservingPreferences, signIn } from "./helpers";
 import { e2eBaseUrl, e2eEnvironment, webRoot } from "./environment";
@@ -299,7 +299,7 @@ test("repeated password failures persistently throttle sign-in", async ({ page }
   } });
   try {
     await prisma.authThrottle.create({ data: {
-      key: identityThrottleKey(username),
+      key: accountThrottleKey(user.id),
       failures: 7,
       windowStartedAt: new Date(),
     } });
@@ -598,7 +598,7 @@ test("administrators manage users, roles, passwords, and instance origin rules",
   }
 });
 
-test("downloaded article media is public, cacheable, and deleted with its entry", async ({ page }, testInfo) => {
+test("downloaded article media is private to its owner, signed for apps, public when shared, and deleted with its entry", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chrome", "Media lifecycle needs one browser profile");
   const prisma = new PrismaClient();
   const anonymousApi = await apiRequest.newContext({ baseURL: e2eBaseUrl });
@@ -636,21 +636,47 @@ test("downloaded article media is public, cacheable, and deleted with its entry"
       relativePath,
     } });
 
-    const media = await anonymousApi.get(`/media/${imageId}`);
+    // Not served to someone who only knows the id.
+    expect((await anonymousApi.get(`/media/${imageId}`)).status()).toBe(404);
+
+    // Served privately to its owner, as the reader loads it with the session.
+    const media = await page.request.get(`/media/${imageId}`);
     expect(media.status()).toBe(200);
     expect(media.headers()["content-type"]).toBe("image/png");
-    expect(media.headers()["cache-control"]).toBe("public, max-age=31536000, immutable");
+    expect(media.headers()["cache-control"]).toBe("private, max-age=31536000, immutable");
     expect(media.headers()["etag"]).toBe(`"${sha256}"`);
     expect(media.headers()["x-content-type-options"]).toBe("nosniff");
     expect(await media.body()).toEqual(imageBytes);
 
-    const conditional = await anonymousApi.get(`/media/${imageId}`, { headers: { "if-none-match": `"${sha256}"` } });
+    const conditional = await page.request.get(`/media/${imageId}`, { headers: { "if-none-match": `"${sha256}"` } });
     expect(conditional.status()).toBe(304);
-    const head = await anonymousApi.head(`/media/${imageId}`);
+    const head = await page.request.head(`/media/${imageId}`);
     expect(head.status()).toBe(200);
     expect(head.headers()["etag"]).toBe(`"${sha256}"`);
     expect(head.headers()["content-type"]).toBe("image/png");
     expect(await head.body()).toHaveLength(0);
+
+    // The API's entries carry signed links that app web views load without the token.
+    await prisma.entry.update({ where: { id: entryId }, data: { content: `<article><p>${"Media lifecycle article. ".repeat(35)}</p><img src="/media/${imageId}" alt=""></article>` } });
+    const apiEntry = await (await page.request.get(`/api/entries/${entryId}?include=content`)).json() as { content: string };
+    const signed = /src="(\/media\/[^"]+\?access=[^"]+)"/.exec(apiEntry.content)?.[1];
+    expect(signed).toBeTruthy();
+    expect((await anonymousApi.get(signed!)).status()).toBe(200);
+
+    // A shared entry's images load on its public page.
+    const shareToken = `media-share-${unique}`;
+    await prisma.entry.update({ where: { id: entryId }, data: { shareToken, sharedAt: new Date() } });
+    const shared = await anonymousApi.get(`/media/${imageId}`);
+    expect(shared.status()).toBe(200);
+    expect(shared.headers()["cache-control"]).toBe("public, max-age=3600");
+    // A new page in its own context: no session cookie.
+    const visitor = await page.context().browser()!.newPage();
+    try {
+      await visitor.goto(`${e2eBaseUrl}/share/${shareToken}`);
+      await expect.poll(() => visitor.locator(".shared-article img").evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth)).toBe(4);
+    } finally {
+      await visitor.close();
+    }
 
     expect((await page.request.delete(`/api/entries/${entryId}`)).status()).toBe(204);
     expect(await prisma.entryImage.findUnique({ where: { id: imageId } })).toBeNull();

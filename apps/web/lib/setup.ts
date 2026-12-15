@@ -2,19 +2,18 @@ import { randomInt, timingSafeEqual } from "node:crypto";
 
 import { hash } from "bcryptjs";
 
-import { checkAuthThrottle, clearIdentityThrottle, recordAuthFailure } from "@/lib/auth-throttle";
+import { checkThrottle, recordThrottleFailure, throttleRules } from "@/lib/auth-throttle";
 import { type AdministratorInput } from "@/lib/administrator";
 import { db } from "@/lib/db";
 import { sha256Hex } from "@/lib/hash";
 import { formatLogLine } from "@/lib/log";
+import { authFailures } from "@/lib/metrics";
 
 type HeaderSource = { get(name: string): string | null } | undefined;
 
 const CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 const CODE_LENGTH = 20;
 export const SETUP_CODE_LIFETIME_MS = 24 * 60 * 60 * 1_000;
-/** Failed setup attempts share one throttle identity, whoever makes them. */
-const THROTTLE_IDENTITY = "first-run-setup";
 
 /**
  * A new instance has no accounts, and its setup page must not be claimable by
@@ -55,7 +54,9 @@ export type SetupResult = "created" | "invalid" | "taken" | "limited" | "complet
  * attempts with the right code only one can succeed.
  */
 export async function completeSetup(code: string, input: AdministratorInput, headers?: HeaderSource, now = new Date()): Promise<SetupResult> {
-  if ((await checkAuthThrottle(THROTTLE_IDENTITY, headers, now)).limited) return "limited";
+  // Per address, with a much higher instance-wide ceiling: a stranger cannot lock the operator out.
+  const rules = throttleRules.setup(headers);
+  if ((await checkThrottle(rules, now)).limited) return "limited";
   if (!await needsSetup()) return "complete";
   // A wrong code is turned away before the password is hashed, so guessing costs the server no bcrypt work.
   // The transaction below claims the code again, so this check cannot let two attempts both succeed.
@@ -63,7 +64,8 @@ export async function completeSetup(code: string, input: AdministratorInput, hea
   const issued = await db.instanceConfiguration.findUnique({ where: { id: "default" }, select: { setupCodeHash: true, setupCodeExpiresAt: true } });
   const expected = Buffer.from(issued?.setupCodeHash ?? "");
   if (!issued?.setupCodeExpiresAt || issued.setupCodeExpiresAt <= now || expected.length !== offered.length || !timingSafeEqual(expected, offered)) {
-    await recordAuthFailure(THROTTLE_IDENTITY, headers, now);
+    authFailures.inc({ kind: "setup_code" });
+    await recordThrottleFailure(rules, now);
     return "invalid";
   }
   const passwordHash = await hash(input.password, 12);
@@ -89,10 +91,10 @@ export async function completeSetup(code: string, input: AdministratorInput, hea
   });
   if (outcome === "taken") return "taken";
   if (outcome === "invalid") {
-    await recordAuthFailure(THROTTLE_IDENTITY, headers, now);
+    authFailures.inc({ kind: "setup_code" });
+    await recordThrottleFailure(rules, now);
     return "invalid";
   }
-  await clearIdentityThrottle(THROTTLE_IDENTITY);
   return "created";
 }
 

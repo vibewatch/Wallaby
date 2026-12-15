@@ -87,8 +87,14 @@ export interface SpeechModelDownload {
   bytes: number;
 }
 
+/** The file [name] of [model] in [files]; own properties only, so `constructor` and the like name nothing. */
+export function speechModelFile(model: string, name: string, files: typeof SPEECH_MODEL_FILES = SPEECH_MODEL_FILES): SpeechModelFile | undefined {
+  const modelFiles = Object.hasOwn(files, model) ? files[model] : undefined;
+  return modelFiles && Object.hasOwn(modelFiles, name) ? modelFiles[name] : undefined;
+}
+
 function speechModelDownload(model: string, name: string): SpeechModelDownload | null {
-  const file = SPEECH_MODEL_FILES[model]?.[name];
+  const file = speechModelFile(model, name);
   return file ? { url: `/api/speech-models/${model}/${file.name}`, sha256: file.sha256, bytes: file.bytes } : null;
 }
 

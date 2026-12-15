@@ -485,7 +485,7 @@ form.dragging .pdf-upload-field, .pdf-upload-field:focus-within { color: var(--f
 .settings-form { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .settings-form label { display: grid; gap: 6px; }
 .settings-form label span { color: var(--muted); font-size: .68rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
-.settings-form input, .settings-form select, .token-creator input { width: 100%; padding: 10px 11px; background: var(--white); border: 1px solid var(--field-line); border-radius: 4px; font-size: .75rem; }
+.settings-form input, .settings-form select, .token-creator input, .token-creator select { width: 100%; padding: 10px 11px; background: var(--white); border: 1px solid var(--field-line); border-radius: 4px; font-size: .75rem; }
 .settings-form .settings-toggle { display: flex; align-items: center; gap: 8px; }
 .settings-form .settings-toggle input { width: 16px; height: 16px; padding: 0; accent-color: var(--forest); }
 .settings-form .custom-css-field { grid-column: 1 / -1; }
@@ -530,7 +530,8 @@ form.dragging .pdf-upload-field, .pdf-upload-field:focus-within { color: var(--f
 .inline-actions form { display: contents; }
 .secondary-button { padding: 8px 12px; color: var(--forest); background: var(--white); border: 1px solid var(--line-strong); border-radius: 4px; font-size: .7rem; font-weight: 700; }
 .text-danger { padding: 0; color: var(--danger); background: none; border: 0; font-size: .7rem; }
-.token-creator form { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+.token-creator form { display: grid; grid-template-columns: 1fr auto auto auto; gap: 8px; }
+@media (max-width: 720px) { .token-creator form { grid-template-columns: 1fr 1fr; } .token-creator input { grid-column: 1 / -1; } .token-creator button { grid-column: 1 / -1; } }
 .token-secret { margin-top: 10px; padding: 12px; display: grid; gap: 8px; background: var(--notice-bg); border: 1px solid var(--notice-line); border-radius: 4px; font-size: .7rem; }
 .token-secret code { overflow-wrap: anywhere; color: var(--notice-ink-strong); user-select: all; }
 .token-qr { margin: 4px 0 0; display: flex; align-items: center; gap: 12px; }

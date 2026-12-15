@@ -1,6 +1,10 @@
-import { apiError, apiRoute } from "@/lib/api";
+import { apiError, apiRoute, bodyTooLarge } from "@/lib/api";
 import { handleStripeEvent, stripeConfiguration, verifyWebhook } from "@/lib/billing/stripe";
 import { log } from "@/lib/log";
+import { readRequestWithLimit } from "@/lib/request-body";
+
+/** Stripe's events are a few kilobytes; anything near this is not from Stripe. */
+const maximumWebhookBytes = 1024 * 1024;
 
 /**
  * Stripe's subscription events. The signature is checked against the raw body before anything is
@@ -8,7 +12,9 @@ import { log } from "@/lib/log";
  */
 async function handlePOST(request: Request) {
   if (!stripeConfiguration()) return apiError(404, "not_found", "Billing is not set up on this instance");
-  const payload = await request.text();
+  const bytes = await readRequestWithLimit(request, maximumWebhookBytes);
+  if (!bytes) return bodyTooLarge(maximumWebhookBytes);
+  const payload = new TextDecoder().decode(bytes);
   let event;
   try {
     event = verifyWebhook(payload, request.headers.get("stripe-signature"));

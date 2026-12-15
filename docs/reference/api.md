@@ -10,7 +10,14 @@ Create a personal token under **Settings → API access** and send it as a beare
 curl -H "Authorization: Bearer wby_…" https://wallaby.example/api/entries
 ```
 
-Tokens are shown once and stored only as hashes. Revoke them in Settings; an emailed or administrator password reset revokes all of them. Requests from the signed-in app also work with its session, but a write that the browser marks as coming from another site is refused.
+Tokens are shown once and stored only as hashes. Revoke them in Settings; an emailed or administrator password reset revokes all of them, while changing the password with the current one keeps them. Requests from the signed-in app also work with its session, but a write that the browser marks as coming from another site is refused.
+
+When you create a token in Settings you choose:
+
+- **Access**: *Read and write* (the default, and what every token made before this choice existed has), or *Read only*. A read-only token may make `GET` and `HEAD` requests; any other method answers `403 insufficient_scope`. Use it for dashboards, backups, and scripts that only export.
+- **Expiry**: never, 30 days, 90 days, or 1 year. An expired token answers `401 access_denied` like a revoked one.
+
+The token list shows each token's access, when it was created and last used, and when it expires. Tokens issued by [`POST /api/tokens`](#post-apitokens) to the phone apps are read and write and never expire.
 
 ### `POST /api/tokens`
 
@@ -29,6 +36,7 @@ Unlike the rest of the API, this endpoint reads the body as JSON whatever its `C
 ## Conventions
 
 - Bodies are JSON only (`Content-Type: application/json`); anything else returns `415`. Unknown fields are rejected, not ignored. The exceptions are file uploads (a PDF to `POST /api/entries` and an OPML file to `POST /api/feeds/opml`) and [`POST /api/tokens`](#post-apitokens).
+- JSON bodies are limited to 64 KB, except saving an entry (`POST /api/entries`, 16 MB, room for captured page HTML) and annotations and book passages (512 KB). OPML uploads are limited to 2 MB and PDFs to the instance's PDF limit. A larger body answers `413 body_too_large` (or `opml_too_large`, `pdf_too_large`), with or without a `Content-Length`.
 - Fields are camelCase; times are ISO 8601 strings; IDs are opaque strings.
 - Every error has one shape, with a stable `code`:
 
@@ -43,9 +51,10 @@ Unlike the rest of the API, this endpoint reads the body as JSON whatever its `C
 | 400 | `invalid_request`, `invalid_json`, `invalid_url`, `too_many_ids` |
 | 401 | `access_denied`, `invalid_credentials`, `invalid_code` |
 | 402 | `plan_required`, `credits_exhausted` |
+| 403 | `insufficient_scope` |
 | 404 | `not_found` |
 | 409 | `not_ready` |
-| 413 | `pdf_too_large`, `opml_too_large`, `plan_too_large` |
+| 413 | `body_too_large`, `pdf_too_large`, `opml_too_large`, `plan_too_large` |
 | 415 | `unsupported_media_type`, `pdf_invalid` |
 | 422 | `page_unavailable`, `pdf_scanned`, `pdf_invalid`, `feed_not_found`, `feed_unavailable`, `invalid_opml`, `quote_not_found`, `unsupported_language`, `declined` |
 | 429 | `rate_limited`, `too_many_ai_requests` |
@@ -92,6 +101,8 @@ An entry:
 
 
 `listenParagraph` is the paragraph (an index into the speech paragraphs, from 0) that listening last reached on any device, and `listenedAt` when; both are `null` until the entry is listened to.
+
+Images Wallaby downloaded with an article are on this instance, at `/media/<id>`, and are served only to their owner or for a shared entry. In `content` and `previewImage` they carry a signed link, `/media/<id>?access=…`, that loads without the token (a web view or offline download can use it as is) for one to two weeks; fetch the entry again for fresh links.
 
 Add `include=content` to any entry request to receive the sanitized article HTML as `content`. With `include=content&highlights=1` on `GET /api/entries/:id` (or on `GET /api/entries` with `ids`), the HTML is ready for a reader without JavaScript: each highlight is wrapped in `<mark class="wallaby-highlight" data-annotation-id="…" data-color="yellow">` (one mark per text run where a highlight crosses elements, such as into an `<em>`), and each readable block carries `data-paragraph="<index>"`, its index in `GET /api/entries/:id/paragraphs`. Only these marks and attributes are added; the article sanitizer keeps them.
 

@@ -4,8 +4,10 @@ import { compare, hash } from "bcryptjs";
 import type { Prisma } from "@prisma/client";
 import QRCode from "qrcode";
 
+import { checkThrottle, clearThrottle, recordThrottleFailure, throttleRules, twoFactorThrottleKey } from "@/lib/auth-throttle";
 import { db } from "@/lib/db";
 import { isInstanceEmailConfigured, sendInstanceEmail } from "@/lib/mail";
+import { authFailures } from "@/lib/metrics";
 
 export const TWO_FACTOR_CHALLENGE_COOKIE = "wallaby.two-factor";
 export const TRUSTED_DEVICE_COOKIE = "wallaby.trusted-device";
@@ -15,12 +17,26 @@ const setupLifetimeMs = 15 * 60 * 1_000;
 const signInGrantLifetimeMs = 2 * 60 * 1_000;
 const trustedDeviceLifetimeMs = 15 * 24 * 60 * 60 * 1_000;
 const maximumAttempts = 5;
+const tooManyCodes = "Too many invalid codes for this account. Wait an hour and try again.";
 const base32Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 const recoveryAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+/** A recovery code with its dashes removed: 12 characters of the alphabet above. */
+const recoveryCodePattern = /^[A-HJ-NP-Z2-9]{12}$/;
 
 export type TwoFactorMethod = "NONE" | "TOTP" | "EMAIL";
 export type EmailCodePurpose = "setup" | "sign-in";
 export type EmailCodeSender = (input: { to: string; code: string; purpose: EmailCodePurpose }) => Promise<void>;
+
+/** Thrown when an account has started too many challenges or setup emails; try again later. */
+export class TwoFactorRateLimitedError extends Error {
+  constructor() { super("Too many two-step verification codes were requested. Wait 15 minutes and try again."); }
+}
+
+/** Counts one use against [rules], or throws when they are already used up. */
+async function takeRateLimit(rules: ReturnType<typeof throttleRules.twoFactorChallenge>): Promise<void> {
+  if ((await checkThrottle(rules)).limited) throw new TwoFactorRateLimitedError();
+  await recordThrottleFailure(rules);
+}
 
 export function isTwoFactorMethod(value: string): value is TwoFactorMethod {
   return value === "NONE" || value === "TOTP" || value === "EMAIL";
@@ -118,10 +134,11 @@ export async function confirmTotpSetup(userId: string, code: string): Promise<{ 
     if (setup) await db.twoFactorSetup.deleteMany({ where: { id: setup.id } });
     return { ok: false, error: "The authenticator setup expired. Start again." };
   }
+  if (!(await claimSetupAttempt(setup.id))) return { ok: false, error: "Too many invalid codes. Start again." };
   const step = totpStep(decryptTwoFactorSecret(setup.encryptedSecret), code);
   if (step === null) {
-    await recordSetupFailure(setup.id, setup.attempts);
-    return { ok: false, error: setup.attempts + 1 >= maximumAttempts ? "Too many invalid codes. Start again." : "That authenticator code is invalid." };
+    const exhausted = await recordSetupFailure(setup.id);
+    return { ok: false, error: exhausted ? "Too many invalid codes. Start again." : "That authenticator code is invalid." };
   }
   const recoveryCodeHashes = jsonStringArray(setup.recoveryCodeHashes);
   const operations: Prisma.PrismaPromise<unknown>[] = [
@@ -143,6 +160,8 @@ export async function createEmailSetup(userId: string, sender: EmailCodeSender =
   if (!isTwoFactorEmailConfigured() && sender === sendEmailCode) throw new Error("Email two-factor delivery is not configured");
   const user = await db.user.findUniqueOrThrow({ where: { id: userId }, select: { email: true } });
   if (!user.email) throw new Error("Add an email address before enabling email two-factor authentication");
+  // Each new code resets the attempts, so sending codes is limited per account.
+  await takeRateLimit(throttleRules.twoFactorSetupEmail(userId));
   const code = generateEmailCode();
   const setup = await db.twoFactorSetup.upsert({
     where: { userId },
@@ -171,9 +190,10 @@ export async function confirmEmailSetup(userId: string, code: string): Promise<{
     if (setup) await db.twoFactorSetup.deleteMany({ where: { id: setup.id } });
     return { ok: false, error: "The email verification code expired. Send a new one." };
   }
+  if (!(await claimSetupAttempt(setup.id))) return { ok: false, error: "Too many invalid codes. Send a new one." };
   if (!/^\d{6}$/.test(code.trim()) || !(await compare(code.trim(), setup.emailCodeHash))) {
-    await recordSetupFailure(setup.id, setup.attempts);
-    return { ok: false, error: setup.attempts + 1 >= maximumAttempts ? "Too many invalid codes. Send a new one." : "That email verification code is invalid." };
+    const exhausted = await recordSetupFailure(setup.id);
+    return { ok: false, error: exhausted ? "Too many invalid codes. Send a new one." : "That email verification code is invalid." };
   }
   await db.$transaction([
     db.user.update({ where: { id: userId }, data: { twoFactorMethod: "EMAIL", twoFactorSecret: null, sessionVersion: { increment: 1 } } }),
@@ -222,6 +242,8 @@ export async function createLoginChallenge(userId: string, method: Exclude<TwoFa
   let emailCode: string | null = null;
   const user = await db.user.findUniqueOrThrow({ where: { id: userId }, select: { email: true, twoFactorMethod: true } });
   if (user.twoFactorMethod !== method) throw new Error("Two-factor method changed");
+  // Each challenge allows a few guesses and may send an email, so starting them is limited per account.
+  await takeRateLimit(throttleRules.twoFactorChallenge(userId));
   if (method === "EMAIL") {
     if (!user.email) throw new Error("The account has no email address for two-factor delivery");
     if (!isTwoFactorEmailConfigured() && sender === sendEmailCode) throw new Error("Email two-factor delivery is not configured");
@@ -258,7 +280,11 @@ export async function getLoginChallenge(token: string | undefined): Promise<{ me
   return { method: challenge.method, destination: challenge.method === "EMAIL" ? maskEmail(challenge.user.email) : undefined };
 }
 
-export async function verifyLoginChallenge(token: string, code: string): Promise<{ ok: true; grant: string; userId: string } | { ok: false; error: string }> {
+export type LoginChallengeVerification =
+  | { ok: true; grant: string; userId: string }
+  | { ok: false; error: string; limited?: true };
+
+export async function verifyLoginChallenge(token: string, code: string): Promise<LoginChallengeVerification> {
   const challenge = await db.twoFactorChallenge.findUnique({
     where: { tokenHash: hashToken(token) },
     include: { user: { include: { recoveryCodes: true } } },
@@ -266,6 +292,20 @@ export async function verifyLoginChallenge(token: string, code: string): Promise
   if (!challenge || challenge.expiresAt <= new Date() || challenge.attempts >= maximumAttempts || challenge.user.twoFactorMethod !== challenge.method) {
     if (challenge) await db.twoFactorChallenge.deleteMany({ where: { id: challenge.id } });
     return { ok: false, error: "This sign-in challenge expired. Start again." };
+  }
+  // Wrong codes count per account across challenges: a correct password starts a new challenge
+  // but does not clear this, so signing in again gives no new guesses.
+  const accountRules = throttleRules.twoFactor(challenge.userId);
+  if ((await checkThrottle(accountRules)).limited) return { ok: false, error: tooManyCodes, limited: true };
+  // The attempt is claimed before the code is checked, in one conditional update, so guesses
+  // sent at the same time each use one up.
+  const claimed = await db.twoFactorChallenge.updateMany({
+    where: { id: challenge.id, attempts: { lt: maximumAttempts }, expiresAt: { gt: new Date() } },
+    data: { attempts: { increment: 1 } },
+  });
+  if (claimed.count !== 1) {
+    await db.twoFactorChallenge.deleteMany({ where: { id: challenge.id } });
+    return { ok: false, error: "Too many invalid codes. Start sign-in again." };
   }
 
   let valid = false;
@@ -275,8 +315,9 @@ export async function verifyLoginChallenge(token: string, code: string): Promise
     step = totpStep(decryptTwoFactorSecret(challenge.user.twoFactorSecret), code);
     // A code already used, or older than the last one used, is not accepted again (RFC 6238 §5.2).
     valid = step !== null && (challenge.user.twoFactorLastStep === null || step > challenge.user.twoFactorLastStep);
-    if (!valid) {
-      const normalized = normalizeRecoveryCode(code);
+    const normalized = normalizeRecoveryCode(code);
+    // Only something shaped like a recovery code is compared with the (bcrypt) recovery hashes.
+    if (!valid && recoveryCodePattern.test(normalized)) {
       for (const recoveryCode of challenge.user.recoveryCodes) {
         if (await compare(normalized, recoveryCode.codeHash)) {
           valid = true;
@@ -290,10 +331,14 @@ export async function verifyLoginChallenge(token: string, code: string): Promise
   }
 
   if (!valid) {
-    const nextAttempts = challenge.attempts + 1;
-    if (nextAttempts >= maximumAttempts) await db.twoFactorChallenge.deleteMany({ where: { id: challenge.id } });
-    else await db.twoFactorChallenge.updateMany({ where: { id: challenge.id, attempts: challenge.attempts }, data: { attempts: { increment: 1 } } });
-    return { ok: false, error: nextAttempts >= maximumAttempts ? "Too many invalid codes. Start sign-in again." : "That authentication code is invalid." };
+    authFailures.inc({ kind: "two_factor" });
+    const limited = (await recordThrottleFailure(accountRules)).limited;
+    const exhausted = (await db.twoFactorChallenge.deleteMany({ where: { id: challenge.id, attempts: { gte: maximumAttempts } } })).count > 0;
+    if (limited) {
+      await db.twoFactorChallenge.deleteMany({ where: { id: challenge.id } });
+      return { ok: false, error: tooManyCodes, limited: true };
+    }
+    return { ok: false, error: exhausted ? "Too many invalid codes. Start sign-in again." : "That authentication code is invalid." };
   }
 
   const grant = randomToken();
@@ -321,6 +366,7 @@ export async function verifyLoginChallenge(token: string, code: string): Promise
   } catch {
     return { ok: false, error: "This authentication code has already been used. Start again." };
   }
+  await clearThrottle(twoFactorThrottleKey(challenge.userId));
   return { ok: true, grant, userId: challenge.userId };
 }
 
@@ -476,9 +522,18 @@ function jsonStringArray(value: Prisma.JsonValue | null): string[] {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 }
 
-async function recordSetupFailure(setupId: string, attempts: number): Promise<void> {
-  if (attempts + 1 >= maximumAttempts) await db.twoFactorSetup.deleteMany({ where: { id: setupId } });
-  else await db.twoFactorSetup.updateMany({ where: { id: setupId, attempts }, data: { attempts: { increment: 1 } } });
+/** Uses one of a setup's attempts, in one conditional update; false when none are left. */
+async function claimSetupAttempt(setupId: string): Promise<boolean> {
+  const claimed = await db.twoFactorSetup.updateMany({ where: { id: setupId, attempts: { lt: maximumAttempts } }, data: { attempts: { increment: 1 } } });
+  if (claimed.count === 1) return true;
+  await db.twoFactorSetup.deleteMany({ where: { id: setupId } });
+  return false;
+}
+
+/** After a wrong setup code: ends the setup once its attempts are used up, and says whether it did. */
+async function recordSetupFailure(setupId: string): Promise<boolean> {
+  authFailures.inc({ kind: "two_factor" });
+  return (await db.twoFactorSetup.deleteMany({ where: { id: setupId, attempts: { gte: maximumAttempts } } })).count > 0;
 }
 
 function maskEmail(email: string | null): string | undefined {

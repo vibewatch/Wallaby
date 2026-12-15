@@ -1,5 +1,5 @@
 import { authenticateApiRequest, unauthorized } from "@/lib/api-auth";
-import { apiRoute, invalidRequest, notFound, readJson } from "@/lib/api";
+import { apiRoute, invalidRequest, notFound, jsonBodyLimits, readJson } from "@/lib/api";
 import { annotationChanges } from "@/lib/annotation-input";
 import { deleteAnnotations } from "@/lib/annotation-sync";
 import { db } from "@/lib/db";
@@ -11,7 +11,7 @@ async function handlePATCH(request: Request, context: RouteContext) {
   const userId = await authenticateApiRequest(request);
   if (!userId) return unauthorized();
   const { id } = await context.params;
-  const body = await readJson(request);
+  const body = await readJson(request, jsonBodyLimits.annotation);
   if (!body.ok) return body.response;
   const parsed = annotationChanges.safeParse(body.value);
   if (!parsed.success) return invalidRequest(parsed.error);

@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { authenticateApiRequest, unauthorized } from "@/lib/api-auth";
-import { apiError, apiRoute, invalidRequest, readJson } from "@/lib/api";
+import { apiError, apiRoute, invalidRequest, jsonBodyLimits, readJson } from "@/lib/api";
 import { db } from "@/lib/db";
 import { createEntryWithResult, hashUrl, mergeIntoExistingEntry, PageUnavailableError, parseTags } from "@/lib/entries";
 import { entryApiSelect, serializeEntry } from "@/lib/entry-serializer";
@@ -109,7 +109,7 @@ async function handlePOST(request: Request) {
   const userId = await authenticateApiRequest(request);
   if (!userId) return unauthorized();
   if (isMultipart(request)) return uploadPdf(request, userId);
-  const body = await readJson(request);
+  const body = await readJson(request, jsonBodyLimits.entry);
   if (!body.ok) return body.response;
   const parsed = createEntry.safeParse(body.value);
   if (!parsed.success) return invalidRequest(parsed.error);

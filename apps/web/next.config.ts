@@ -61,7 +61,6 @@ export default function nextConfig(phase: string): NextConfig {
           .map((source) => ({ source, headers: [{ key: "Content-Security-Policy", value: contentSecurityPolicy() }] })),
         { source: "/api/:path*", headers: [{ key: "Cache-Control", value: "no-store" }] },
         { source: "/auth/:path*", headers: [{ key: "Cache-Control", value: "no-store" }] },
-        { source: "/oauth/:path*", headers: [{ key: "Cache-Control", value: "no-store" }] },
         { source: "/feed/:path*", headers: [{ key: "Cache-Control", value: "private, no-store" }] },
       ];
     },

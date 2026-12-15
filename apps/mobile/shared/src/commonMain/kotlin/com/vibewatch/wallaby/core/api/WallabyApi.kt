@@ -403,8 +403,9 @@ class WallabyApi(private val connection: Connection, private val transport: Http
 
     /**
      * An image an article shows, as a `data:` URI, for reading offline; null when it isn't an image,
-     * can't be fetched, or is larger than [maxBytes]. A path is on this instance (`/media/…`, served
-     * without signing in); the token is never sent, to the instance or to the sites images come from.
+     * can't be fetched, or is larger than [maxBytes]. A path is on this instance (`/media/…?access=…`,
+     * a signed link the API's entries carry, so it loads without signing in); the token is never sent,
+     * to the instance or to the sites images come from.
      */
     suspend fun image(address: String, maxBytes: Int): String? {
         var url = when {

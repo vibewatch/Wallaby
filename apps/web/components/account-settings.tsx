@@ -26,7 +26,7 @@ export function AccountSettings({ profile }: { profile: Profile }) {
         </form>
       </section>
       <section className="settings-section">
-        <div className="settings-label"><span className="settings-glyph" aria-hidden="true">••</span><div><h2>Password</h2><p>Changing it signs out every browser session.</p></div></div>
+        <div className="settings-label"><span className="settings-glyph" aria-hidden="true">••</span><div><h2>Password</h2><p>Changing it signs out every browser session. API tokens keep working; a password reset revokes them.</p></div></div>
         <form action={passwordAction} className="settings-form account-form">
           <label><span>Current password</span><input name="currentPassword" required type="password" maxLength={200} autoComplete="current-password" /></label>
           <label><span>New password</span><input name="newPassword" required type="password" minLength={8} maxLength={200} autoComplete="new-password" /></label>

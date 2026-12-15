@@ -1,0 +1,55 @@
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+
+/**
+ * Stored article images (`/media/<id>`) are served only to their owner, for a shared entry, or
+ * with a signed link. The phone apps show articles in web views that load images without the
+ * API token, and download them for offline reading without it, so the API's entries carry
+ * signed links: `/media/<id>?access=<expires>.<signature>`.
+ *
+ * A link stays the same for a week (so clients can cache it) and works for one to two weeks.
+ * The signature is an HMAC of the image id and expiry under a key derived from `AUTH_SECRET`.
+ */
+
+const bucketSeconds = 7 * 24 * 60 * 60;
+const mediaId = "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}";
+/** A path on this instance (not a URL elsewhere that happens to contain `/media/`), not yet signed. */
+const unsignedMediaPath = new RegExp(`(?<=^|["'\\s,(=])/media/(${mediaId})(?![\\w?-])`, "gi");
+
+export const mediaIdPattern = new RegExp(`^${mediaId}$`, "i");
+
+function signingKey(): Buffer | null {
+  const secret = process.env.AUTH_SECRET;
+  if (!secret || secret.length < 16) return null;
+  return createHash("sha256").update("wallaby:media:v1\0").update(secret).digest();
+}
+
+function signature(key: Buffer, imageId: string, expires: number): string {
+  return createHmac("sha256", key).update(`${imageId.toLowerCase()}:${expires}`).digest("base64url").slice(0, 32);
+}
+
+/** The `access` value for [imageId], or null without a signing secret. */
+export function mediaAccessToken(imageId: string, now = Date.now()): string | null {
+  const key = signingKey();
+  if (!key) return null;
+  const expires = (Math.floor(now / 1_000 / bucketSeconds) + 2) * bucketSeconds;
+  return `${expires}.${signature(key, imageId, expires)}`;
+}
+
+export function verifyMediaAccess(imageId: string, token: string | null | undefined, now = Date.now()): boolean {
+  const key = signingKey();
+  const match = /^(\d{1,12})\.([\w-]{32})$/.exec(token ?? "");
+  if (!key || !match) return false;
+  const expires = Number(match[1]);
+  if (expires * 1_000 <= now) return false;
+  const expected = Buffer.from(signature(key, imageId, expires));
+  const offered = Buffer.from(match[2]);
+  return expected.length === offered.length && timingSafeEqual(expected, offered);
+}
+
+/** [html] (or an image path) with each stored image's path signed. */
+export function withMediaAccess(html: string, now = Date.now()): string {
+  return html.replace(unsignedMediaPath, (path, imageId: string) => {
+    const token = mediaAccessToken(imageId, now);
+    return token ? `${path}?access=${token}` : path;
+  });
+}

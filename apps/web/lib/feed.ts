@@ -3,6 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 
 import { db } from "@/lib/db";
+import { withMediaAccess } from "@/lib/media-access";
 import { pageNumber } from "@/lib/pagination";
 import { escapeXml, xmlCdata } from "@/lib/text";
 
@@ -71,12 +72,12 @@ function atomResponse(entries: FeedEntry[], title: string, url: URL, page: numbe
     page > 1 ? `<link href="${escapeXml(pageUrl(page - 1))}" rel="previous" />` : "",
     page < pages ? `<link href="${escapeXml(pageUrl(page + 1))}" rel="next" />` : "",
   ].join("");
-  const items = entries.map((entry) => `<entry><id>${escapeXml(entry.uid ?? entry.id)}</id><title>${escapeXml(entry.title)}</title><link href="${escapeXml(entry.url)}" rel="alternate" /><published>${entry.createdAt.toISOString()}</published><updated>${entry.updatedAt.toISOString()}</updated><summary>${escapeXml(entry.summary ?? "")}</summary><content type="html"><![CDATA[${xmlCdata(entry.content)}]]></content></entry>`).join("");
+  const items = entries.map((entry) => `<entry><id>${escapeXml(entry.uid ?? entry.id)}</id><title>${escapeXml(entry.title)}</title><link href="${escapeXml(entry.url)}" rel="alternate" /><published>${entry.createdAt.toISOString()}</published><updated>${entry.updatedAt.toISOString()}</updated><summary>${escapeXml(entry.summary ?? "")}</summary><content type="html"><![CDATA[${xmlCdata(withMediaAccess(entry.content))}]]></content></entry>`).join("");
   return xmlResponse(`<?xml version="1.0" encoding="utf-8"?><feed xmlns="http://www.w3.org/2005/Atom"><id>${escapeXml(pageUrl(1))}</id><title>${escapeXml(title)}</title><updated>${updated.toISOString()}</updated><generator>Wallaby</generator>${links}${items}</feed>`, "application/atom+xml");
 }
 
 function rssResponse(entries: FeedEntry[], title: string, url: URL): Response {
-  const items = entries.map((entry) => `<item><guid isPermaLink="false">${escapeXml(entry.uid ?? entry.id)}</guid><title>${escapeXml(entry.title)}</title><link>${escapeXml(entry.url)}</link><pubDate>${entry.createdAt.toUTCString()}</pubDate><description><![CDATA[${xmlCdata(entry.content)}]]></description></item>`).join("");
+  const items = entries.map((entry) => `<item><guid isPermaLink="false">${escapeXml(entry.uid ?? entry.id)}</guid><title>${escapeXml(entry.title)}</title><link>${escapeXml(entry.url)}</link><pubDate>${entry.createdAt.toUTCString()}</pubDate><description><![CDATA[${xmlCdata(withMediaAccess(entry.content))}]]></description></item>`).join("");
   return xmlResponse(`<?xml version="1.0" encoding="utf-8"?><rss version="2.0"><channel><title>${escapeXml(title)}</title><link>${escapeXml(url.toString())}</link><description>${escapeXml(title)} private reading feed</description>${items}</channel></rss>`, "application/rss+xml");
 }
 

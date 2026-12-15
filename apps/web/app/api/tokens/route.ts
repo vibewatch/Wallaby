@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { apiError, apiRoute } from "@/lib/api";
+import { apiError, apiRoute, bodyTooLarge, jsonBodyLimits, readJsonBody } from "@/lib/api";
 import { confirmTokenSignIn, signInForToken, type TokenSignIn } from "@/lib/api-tokens";
 
 const deviceName = z.string().trim().min(1).max(100);
@@ -13,7 +13,10 @@ const codeStep = z.object({ challenge: z.string().min(1).max(200), code: z.strin
  * with two-step verification answers `202` with a `challenge`, to send back with the `code`.
  */
 async function handlePOST(request: Request) {
-  const body = await request.json().catch(() => null);
+  // Read before anyone is signed in, so bounded like every other JSON body.
+  const read = await readJsonBody(request, jsonBodyLimits.default);
+  if (!read.ok && read.tooLarge) return bodyTooLarge(jsonBodyLimits.default);
+  const body = read.ok ? read.value : null;
   const code = codeStep.safeParse(body);
   if (code.success) return respond(await confirmTokenSignIn(code.data));
   const password = passwordStep.safeParse(body);
@@ -28,7 +31,7 @@ function respond(result: TokenSignIn): Response {
     case "two_factor":
       return Response.json({ challenge: result.challenge, method: result.method, destination: result.destination ?? null }, { status: 202, headers: { "Cache-Control": "no-store" } });
     case "limited":
-      return apiError(429, "rate_limited", "Too many sign-in attempts. Wait 15 minutes and try again.");
+      return apiError(429, "rate_limited", result.message ?? "Too many sign-in attempts. Wait 15 minutes and try again.");
     case "invalid":
       return apiError(401, "invalid_credentials", "The username or password is incorrect.");
     case "code_invalid":
