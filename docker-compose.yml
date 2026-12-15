@@ -19,6 +19,17 @@ x-wallaby-environment: &wallaby-environment
   TWO_FACTOR_SMTP_USER: "${TWO_FACTOR_SMTP_USER:-}"
   TWO_FACTOR_SMTP_PASSWORD: "${TWO_FACTOR_SMTP_PASSWORD:-}"
   TWO_FACTOR_EMAIL_FROM: "${TWO_FACTOR_EMAIL_FROM:-}"
+  # Prometheus metrics (docs/operations/production.md): off without a token; the worker serves them
+  # on its own port only when WALLABY_WORKER_METRICS_PORT is set.
+  WALLABY_METRICS_TOKEN: "${WALLABY_METRICS_TOKEN:-}"
+  WALLABY_WORKER_METRICS_PORT: "${WALLABY_WORKER_METRICS_PORT:-}"
+
+# Docker's json-file driver keeps every line forever by default; keep 3 files of 10 MB per container.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
 
 services:
   wallaby:
@@ -38,6 +49,7 @@ services:
       - no-new-privileges:true
     stop_grace_period: 30s
     restart: unless-stopped
+    logging: *logging
 
   wallaby-worker:
     image: wallaby
@@ -61,6 +73,7 @@ services:
       - no-new-privileges:true
     stop_grace_period: 30s
     restart: unless-stopped
+    logging: *logging
 
 volumes:
   wallaby-storage:

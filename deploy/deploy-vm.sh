@@ -213,8 +213,9 @@ test -n "$(compose ps --status running --quiet worker)"
 cat > "$payload/wallaby.caddy" <<'CADDY'
 wallaby.genisisiq.com {
     encode zstd gzip
+    # Above the app's 50 MB PDF limit (WALLABY_PDF_MAX_BYTES), so the app answers 413 pdf_too_large itself.
     request_body {
-        max_size 25MB
+        max_size 55MB
     }
     reverse_proxy 127.0.0.1:10002
 }
