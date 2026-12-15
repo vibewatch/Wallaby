@@ -206,6 +206,33 @@ final class LiveServerTests: XCTestCase {
         app.navigationBars["Ask your library"].buttons["Close"].tap()
     }
 
+    /// Archiving with a swipe offers Undo; Select archives several articles together, and Undo brings them all back.
+    func testSelectsSeveralAndUndoes() throws {
+        let bees = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Why bees dance")).firstMatch
+        let bread = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "A short history of bread")).firstMatch
+        XCTAssertTrue(bees.waitForExistence(timeout: 30))
+        bees.swipeLeft()
+        app.buttons["Archive"].firstMatch.tap()
+        let undo = app.buttons["Undo"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 15), "Archiving from the list offers Undo")
+        XCTAssertTrue(bees.waitForNonExistence(timeout: 15), "The archived article leaves Unread")
+        undo.tap()
+        XCTAssertTrue(bees.waitForExistence(timeout: 30), "Undo moves it back to Unread")
+
+        app.buttons["More"].tap()
+        app.buttons["Select articles"].tap()
+        bees.tap()
+        bread.tap()
+        XCTAssertTrue(app.staticTexts["2 selected"].waitForExistence(timeout: 10))
+        app.buttons["select-archive"].tap()
+        XCTAssertTrue(containing("Archived 2 articles").waitForExistence(timeout: 15))
+        XCTAssertTrue(bread.waitForNonExistence(timeout: 15), "Both leave Unread")
+        XCTAssertFalse(bees.exists)
+        undo.tap()
+        XCTAssertTrue(bees.waitForExistence(timeout: 30), "Undo brings both back")
+        XCTAssertTrue(bread.waitForExistence(timeout: 30))
+    }
+
     /// The library row is one button whose label holds the title (and the excerpt); tapping the title text
     /// inside it doesn't always open it.
     /// Today's review shows the seeded month-old highlight; it opens its article, and "Remembered" schedules it.

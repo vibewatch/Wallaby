@@ -101,7 +101,10 @@ Android uses the core's JVM build. iOS links it as the static framework
   `sync()` sends article updates, progress and review answers for different
   articles four at a time; highlights, queue edits and deletions go alone and
   in order. The queue file is written once at the end, and right after each
-  highlight, since sending one twice would make two. Android uses WorkManager, on an unmetered network with enough battery.
+  highlight, since sending one twice would make two. Selecting several
+  articles goes through `Library.updateAll`, `tagAll`, `enqueueAll` and
+  `deleteAll`: the same per-article calls, four at a time, inside one store
+  batch, so offline each still folds into its own change. Android uses WorkManager, on an unmetered network with enough battery.
   iOS uses background app refresh, and `NetworkCost` skips voice downloads on
   costly networks.
 

@@ -39,6 +39,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.text.TextRange
@@ -331,6 +332,35 @@ class LiveServerTest {
         } finally {
             // The other tests read it from the unread list.
             runBlocking { graph.api.update(bees.id, archived = false) }
+        }
+    }
+
+    /** Long-press, select several, archive them together, and undo it all. */
+    @Test fun archivesSeveralArticlesAtOnceAndUndoesIt() {
+        connectWithToken()
+        waitFor(hasText("A short history of bread"))
+        val graph = InstrumentationRegistry.getInstrumentation().targetContext.wallaby.graph!!
+        val titles = listOf("How tides work", "Why bees dance", "A short history of bread")
+        val ids = runBlocking { graph.api.entries(LibraryView.Unread) }.items.filter { it.title in titles }.map { it.id }
+        assertEquals(3, ids.size)
+        fun archived() = runBlocking { ids.map { graph.api.entry(it).archived } }
+        try {
+            compose.onNodeWithText(titles[0]).performTouchInput { longClick() }
+            waitFor(hasText("Select several"))
+            compose.onNodeWithText("Select several").performClick()
+            waitFor(hasText("1 selected"))
+            compose.onNodeWithText(titles[1]).performClick()
+            compose.onNodeWithText(titles[2]).performClick()
+            waitFor(hasText("3 selected"))
+            compose.onNodeWithTag("select-archive").performClick()
+            waitFor(hasText("Archived 3 articles"))
+            assertEquals(listOf(true, true, true), archived())
+            assertEquals(0, compose.onAllNodesWithText(titles[1]).fetchSemanticsNodes().size)
+            compose.onNodeWithText("Undo").performClick()
+            compose.waitUntil(30_000) { archived().none { it } }
+            waitFor(hasText(titles[1]))
+        } finally {
+            runBlocking { ids.forEach { graph.api.update(it, archived = false) } }
         }
     }
 

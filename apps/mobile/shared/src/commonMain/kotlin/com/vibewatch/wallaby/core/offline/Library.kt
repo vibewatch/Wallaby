@@ -197,6 +197,37 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
         }
     }
 
+    // Several at once
+
+    /**
+     * Archives or stars several articles, [SYNC_PARALLEL] at a time, writing the store's index once.
+     * Offline each is queued as for one, and they go together with the next sync.
+     */
+    @Throws(Exception::class)
+    suspend fun updateAll(entries: List<Entry>, archived: Boolean? = null, starred: Boolean? = null): List<Entry> =
+        store.batch { inParallel(entries) { update(it, archived, starred) } }
+
+    /** Adds [tags] to each of [entries], keeping the tags each has. */
+    @Throws(Exception::class)
+    suspend fun tagAll(entries: List<Entry>, tags: List<String>): List<Entry> =
+        store.batch { inParallel(entries) { setTags(it, it.tags + tags) } }
+
+    /** Adds [entries] to the end of the listen queue in the order given; the queue that results. */
+    @Throws(Exception::class)
+    suspend fun enqueueAll(entries: List<Entry>): List<QueueItem> {
+        val listed = queue().mapNotNullTo(HashSet()) { it.entry?.id }
+        for (entry in entries) if (entry.id !in listed) enqueue(entry)
+        return queue()
+    }
+
+    @Throws(Exception::class)
+    suspend fun deleteAll(ids: List<String>) {
+        store.batch { for (id in ids) delete(id) }
+    }
+
+    private suspend fun <T> inParallel(entries: List<Entry>, change: suspend (Entry) -> T): List<T> =
+        entries.chunked(SYNC_PARALLEL).flatMap { chunk -> coroutineScope { chunk.map { async { change(it) } }.awaitAll() } }
+
     /** Archives an article known only by its id (when a listened article finishes). */
     @Throws(Exception::class)
     suspend fun archive(id: String) {

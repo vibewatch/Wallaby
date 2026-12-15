@@ -5,6 +5,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.selected as selectedState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,20 +47,30 @@ import com.vibewatch.wallaby.core.api.Entry
 /** One saved article in the library: source, title, a line of summary, and a thumbnail when it has one. */
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
-fun ArticleCard(entry: Entry, baseUrl: String, onClick: () -> Unit, modifier: Modifier = Modifier, offline: Boolean = false, onLongClick: (() -> Unit)? = null) {
+fun ArticleCard(entry: Entry, baseUrl: String, onClick: () -> Unit, modifier: Modifier = Modifier, offline: Boolean = false, onLongClick: (() -> Unit)? = null, selected: Boolean? = null) {
     val image = previewAddress(baseUrl, entry.previewImage)
     Surface(
         shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = if (selected == true) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+        border = if (selected == true) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
         tonalElevation = 0.dp,
         shadowElevation = 1.dp,
         modifier = modifier.fillMaxWidth().clip(MaterialTheme.shapes.large)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = if (onLongClick != null) "More actions" else null)
-            .semantics { if (offline) stateDescription = "Saved for offline" }
+            .combinedClickable(
+                onClick = onClick,
+                onClickLabel = when (selected) { null -> null; true -> "Deselect"; false -> "Select" },
+                onLongClick = onLongClick,
+                onLongClickLabel = if (onLongClick != null && selected == null) "More actions" else null,
+            )
+            .semantics {
+                if (offline) stateDescription = "Saved for offline"
+                if (selected != null) selectedState = selected
+            }
             .testTag("entry"),
     ) {
         Column(Modifier.padding(16.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                if (selected == true) Icon(Icons.Rounded.CheckCircle, null, tint = MaterialTheme.colorScheme.primary)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     SourceLine(entry, offline)
                     Text(

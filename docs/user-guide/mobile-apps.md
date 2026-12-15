@@ -50,8 +50,15 @@ revoking the token on the web also disconnects the app.
   **Longer** to read; tap the chip again to show every length. Both work
   offline, on the articles kept on the phone.
 - Swipe an article to act on it: on Android, right to star and left to
-  archive, with **Undo**; on iOS, left to archive and right to queue, and a
-  long press shows every action.
+  archive; on iOS, left to archive and right to queue. Archiving, starring or
+  moving back to Unread offers **Undo** for a few seconds. A long press shows
+  every action.
+- **Several at once**: long-press an article and choose **Select several**
+  (on iOS also **More → Select articles**), then tap others, or select every
+  listed one. Archive (or move back to Unread), star, tag, add to the listen
+  queue, or delete them together; archiving and starring offer one **Undo**
+  for all of them, and deleting asks first. It works offline too: the
+  changes are sent once the instance is back.
 - **Save a link** saves an address, with tags.
 - **Tags**: long-press an article, or open the reader's menu, and choose
   **Add tags** (or **Tags**). Pick from your tags, most used first, or type a

@@ -19,9 +19,15 @@ struct LibraryScreen: View {
     @State private var filtering = false
     @State private var asking = false
     @State private var review: [ReviewItem] = []
+    /// Undoes what a notice reports, offered beside that notice only.
+    @State private var undo: Undo?
+    @State private var editMode: EditMode = .inactive
+    @State private var selection = Set<String>()
+    @State private var taggingMany: [Entry]?
+    @State private var deletingMany: [Entry]?
 
     var body: some View {
-        List {
+        List(selection: $selection) {
             if let state, state.offline {
                 Label("Offline: showing articles kept on this phone.", systemImage: "icloud.slash")
                     .font(.callout)
@@ -65,6 +71,7 @@ struct LibraryScreen: View {
                     NavigationLink(value: Route.entry(entry.id)) {
                         ArticleRow(entry: entry, baseUrl: graph.connection.baseUrl, offline: graph.library.isOffline(id: entry.id))
                     }
+                    .tag(entry.id)
                     .contextMenu { actions(for: entry) }
                     .swipeActions(edge: .trailing) {
                         Button { change(entry, archived: !entry.archived) } label: {
@@ -96,6 +103,8 @@ struct LibraryScreen: View {
             }
         }
         .listStyle(.plain)
+        .environment(\.editMode, $editMode)
+        .onChange(of: state?.view) { stopSelecting() }
         .navigationTitle(state?.view.label ?? "Unread")
         // Inline: a large title would sit under the view picker's bar and show only as a blur.
         .navigationBarTitleDisplayMode(.inline)
@@ -138,6 +147,40 @@ struct LibraryScreen: View {
             .background(.bar)
         }
         .toolbar {
+            if selecting {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Done") { stopSelecting() }
+                }
+                ToolbarItem(placement: .principal) {
+                    Text(selection.count == 1 ? "1 selected" : "\(selection.count) selected").font(.headline)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Select All") { selection = Set(state?.items.map(\.id) ?? []) }
+                }
+                ToolbarItemGroup(placement: .bottomBar) {
+                    let inArchive = state?.view == .archive
+                    let allStarred = !picked.isEmpty && picked.allSatisfy(\.starred)
+                    Button { changeSelected(archive: true) } label: { Label(inArchive ? "Move to Unread" : "Archive", systemImage: inArchive ? "tray.and.arrow.up" : "archivebox") }
+                        .accessibilityIdentifier("select-archive")
+                        .disabled(selection.isEmpty)
+                    Spacer()
+                    Button { changeSelected(archive: false) } label: { Label(allStarred ? "Remove star" : "Star", systemImage: allStarred ? "star.slash" : "star") }
+                        .accessibilityIdentifier("select-star")
+                        .disabled(selection.isEmpty)
+                    Spacer()
+                    Button { taggingMany = picked } label: { Label("Tag", systemImage: "tag") }
+                        .accessibilityIdentifier("select-tag")
+                        .disabled(selection.isEmpty)
+                    Spacer()
+                    Button { queueSelected() } label: { Label("Add to listen queue", systemImage: "text.badge.plus") }
+                        .accessibilityIdentifier("select-queue")
+                        .disabled(selection.isEmpty)
+                    Spacer()
+                    Button(role: .destructive) { deletingMany = picked } label: { Label("Delete", systemImage: "trash") }
+                        .accessibilityIdentifier("select-delete")
+                        .disabled(selection.isEmpty)
+                }
+            } else {
             ToolbarItemGroup(placement: .topBarLeading) {
                 Button { asking = true } label: { Label("Ask your library", systemImage: "sparkles") }
                 Button { filtering = true } label: { Label("Filter by tag", systemImage: state?.tag == nil ? "tag" : "tag.fill") }
@@ -146,10 +189,12 @@ struct LibraryScreen: View {
                 Button { path.append(.queue) } label: { Label("Listen queue", systemImage: "list.bullet.below.rectangle") }
                 Button { adding = true } label: { Label("Save a link", systemImage: "plus") }
                 Menu {
+                    Button { withAnimation { editMode = .active } } label: { Label("Select articles", systemImage: "checkmark.circle") }
                     Button { path.append(.passage) } label: { Label("Add a book passage", systemImage: "camera.viewfinder") }
                     Button { path.append(.settings) } label: { Label("Settings", systemImage: "gearshape") }
                     Button(role: .destructive) { confirmDisconnect = true } label: { Label("Disconnect", systemImage: "rectangle.portrait.and.arrow.right") }
                 } label: { Label("More", systemImage: "ellipsis.circle") }
+            }
             }
         }
         .alert("Save a link", isPresented: $adding) {
@@ -161,6 +206,16 @@ struct LibraryScreen: View {
             if let entry = tagging {
                 TagEditorSheet(graph: graph, title: entry.displayTitle, current: entry.tags) { tags in retag(entry, tags) }
             }
+        }
+        .sheet(isPresented: Binding(get: { taggingMany != nil }, set: { if !$0 { taggingMany = nil } })) {
+            if let entries = taggingMany {
+                TagEditorSheet(graph: graph, title: articles(entries.count).capitalized, current: []) { tags in tagSelected(entries, tags) }
+            }
+        }
+        .confirmationDialog(deletingMany.map { "Delete \(articles($0.count))?" } ?? "", isPresented: Binding(get: { deletingMany != nil }, set: { if !$0 { deletingMany = nil } }), titleVisibility: .visible) {
+            Button("Delete", role: .destructive) { if let entries = deletingMany { deleteSelected(entries) } }
+        } message: {
+            Text("They are removed from your library with their highlights and notes. This can’t be undone.")
         }
         .sheet(isPresented: $asking) {
             LibraryAskSheet(graph: graph, tag: state?.tag?.label, offline: state?.offline ?? false) { source in
@@ -178,12 +233,20 @@ struct LibraryScreen: View {
         }
         .overlay(alignment: .bottom) {
             if let notice {
-                Text(notice)
-                    .padding(12)
-                    .background(Capsule().fill(.regularMaterial))
-                    .padding(.bottom, 12)
-                    .task(id: notice) { try? await Task.sleep(for: .seconds(3)); self.notice = nil }
-                    .accessibilityAddTraits(.isStaticText)
+                HStack(spacing: 14) {
+                    Text(notice).accessibilityAddTraits(.isStaticText)
+                    if let undo, undo.notice == notice {
+                        Button("Undo") { self.notice = nil; self.undo = nil; undo.run() }
+                            .fontWeight(.semibold)
+                    }
+                }
+                .padding(12)
+                .background(Capsule().fill(.regularMaterial))
+                .padding(.bottom, 12)
+                .task(id: notice) {
+                    try? await Task.sleep(for: .seconds(undo?.notice == notice ? 6 : 3))
+                    if !Task.isCancelled { self.notice = nil; self.undo = nil }
+                }
             }
         }
         .task {
@@ -223,6 +286,7 @@ struct LibraryScreen: View {
         Button { change(entry, starred: !entry.starred) } label: { Label(entry.starred ? "Remove star" : "Star", systemImage: entry.starred ? "star.slash" : "star") }
         Button { change(entry, archived: !entry.archived) } label: { Label(entry.archived ? "Move to Unread" : "Archive", systemImage: "archivebox") }
         Button { tagging = entry } label: { Label(entry.tags.isEmpty ? "Add tags" : "Tags", systemImage: "tag") }
+        Button { selection = [entry.id]; withAnimation { editMode = .active } } label: { Label("Select several", systemImage: "checkmark.circle") }
         if let domain = entry.domain {
             Button { model?.filterSite(site: domain) } label: { Label("More from \(domain.replacingOccurrences(of: "www.", with: ""))", systemImage: "globe") }
         }
@@ -241,12 +305,108 @@ struct LibraryScreen: View {
         }
     }
 
-    private func change(_ entry: Entry, archived: Bool? = nil, starred: Bool? = nil) {
+    /// Archives, stars or moves back to Unread, with an undo since the row may leave the view.
+    private func change(_ entry: Entry, archived: Bool? = nil, starred: Bool? = nil, undoable: Bool = true) {
         Task {
             do {
                 let updated = try await graph.library.update(entry: entry, archived: archived.map { KotlinBoolean(bool: $0) }, starred: starred.map { KotlinBoolean(bool: $0) }, tags: nil)
-                if archived != nil { model?.remove(id: entry.id) } else { model?.replace(entry: updated) }
-                notice = archived == true ? "Archived" : archived == false ? "Moved to Unread" : (starred == true ? "Starred" : "Star removed")
+                model?.replace(entry: updated)
+                guard undoable else { model?.refresh(); return }
+                let said = archived == true ? "Archived" : archived == false ? "Moved to Unread" : (starred == true ? "Starred" : "Star removed")
+                undo = Undo(notice: said) {
+                    change(updated, archived: archived.map { _ in entry.archived }, starred: starred.map { _ in entry.starred }, undoable: false)
+                }
+                notice = said
+            } catch {
+                notice = error.message
+            }
+        }
+    }
+
+    private var selecting: Bool { editMode.isEditing }
+
+    /// The selected articles, in the order listed.
+    private var picked: [Entry] { state?.items.filter { selection.contains($0.id) } ?? [] }
+
+    private func stopSelecting() {
+        withAnimation { editMode = .inactive }
+        selection = []
+    }
+
+    private func articles(_ count: Int) -> String { count == 1 ? "1 article" : "\(count) articles" }
+
+    /// Archives (or stars) the selected articles together, with one undo for all of them.
+    private func changeSelected(archive: Bool) {
+        let entries = picked
+        let on = archive ? state?.view != .archive : !entries.allSatisfy(\.starred)
+        let changing = entries.filter { (archive ? $0.archived : $0.starred) != on }
+        stopSelecting()
+        guard !changing.isEmpty else { return }
+        Task {
+            do {
+                let updated = try await update(changing, archive: archive, to: on)
+                updated.forEach { model?.replace(entry: $0) }
+                let count = articles(updated.count)
+                let said = archive ? (on ? "Archived \(count)" : "Moved \(count) to Unread") : (on ? "Starred \(count)" : "Removed the star from \(count)")
+                undo = Undo(notice: said) {
+                    Task {
+                        do {
+                            let restored = try await update(updated, archive: archive, to: !on)
+                            restored.forEach { model?.replace(entry: $0) }
+                            model?.refresh()
+                        } catch {
+                            notice = error.message
+                        }
+                    }
+                }
+                notice = said
+            } catch {
+                notice = error.message
+            }
+        }
+    }
+
+    private func update(_ entries: [Entry], archive: Bool, to on: Bool) async throws -> [Entry] {
+        let value = KotlinBoolean(bool: on)
+        return try await graph.library.updateAll(entries: entries, archived: archive ? value : nil, starred: archive ? nil : value)
+    }
+
+    private func tagSelected(_ entries: [Entry], _ tags: [String]) {
+        taggingMany = nil
+        stopSelecting()
+        guard !tags.isEmpty else { return }
+        Task {
+            do {
+                let updated = try await graph.library.tagAll(entries: entries, tags: tags)
+                updated.forEach { model?.replace(entry: $0) }
+                notice = "Tagged \(articles(updated.count)) " + tags.map { "#\($0)" }.joined(separator: " ")
+            } catch {
+                notice = error.message
+            }
+        }
+    }
+
+    private func queueSelected() {
+        let entries = picked
+        stopSelecting()
+        Task {
+            do {
+                graph.listen.setQueue(items: try await graph.library.enqueueAll(entries: entries))
+                notice = "Added \(articles(entries.count)) to the listen queue"
+            } catch {
+                notice = error.message
+            }
+        }
+    }
+
+    private func deleteSelected(_ entries: [Entry]) {
+        deletingMany = nil
+        stopSelecting()
+        Task {
+            do {
+                try await graph.library.deleteAll(ids: entries.map(\.id))
+                entries.forEach { model?.remove(id: $0.id) }
+                notice = "Deleted \(articles(entries.count))"
             } catch {
                 notice = error.message
             }
@@ -410,4 +570,10 @@ private struct RefineRow: View {
             .padding(.horizontal)
         }
     }
+}
+
+/// An undo offered beside the notice that reports what it undoes.
+private struct Undo {
+    let notice: String
+    let run: () -> Void
 }

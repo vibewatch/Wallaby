@@ -84,6 +84,11 @@ import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Unarchive
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.SelectAll
+import androidx.compose.material3.BottomAppBar
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
@@ -206,6 +211,53 @@ fun LibraryScreen(
     fun closeSearch() { searching = false; query = ""; if (state.query.isNotEmpty()) model.search("") }
     BackHandler(enabled = searching) { closeSearch() }
 
+    // Selecting several articles at once: null when not selecting.
+    var selection by remember { mutableStateOf<Set<String>?>(null) }
+    var taggingMany by remember { mutableStateOf<List<Entry>?>(null) }
+    var deletingMany by remember { mutableStateOf<List<Entry>?>(null) }
+    BackHandler(enabled = selection != null) { selection = null }
+    LaunchedEffect(state.view, state.query, state.tag, state.site) { selection = null }
+    fun pick(entry: Entry) {
+        val now = selection.orEmpty().let { if (entry.id in it) it - entry.id else it + entry.id }
+        selection = now.takeIf { it.isNotEmpty() }
+    }
+    fun picked(): List<Entry> = state.items.filter { it.id in selection.orEmpty() }.also { selection = null }
+
+    /** Archives (or stars) the selected articles together, with one undo for all of them. */
+    fun changeSelected(archive: Boolean) {
+        val entries = picked()
+        val on = if (archive) state.view != LibraryView.Archive else !entries.all { it.starred }
+        val changing = entries.filter { (if (archive) it.archived else it.starred) != on }
+        if (changing.isEmpty()) return
+        scope.launch {
+            val updated = runCatching {
+                if (archive) library.updateAll(changing, archived = on) else library.updateAll(changing, starred = on)
+            }.getOrElse { snackbar.showSnackbar(it.message ?: "The changes could not be saved."); return@launch }
+            updated.forEach(model::replace)
+            val count = articles(updated.size)
+            val message = when {
+                archive && on -> "Archived $count"
+                archive -> "Moved $count back to Unread"
+                on -> "Starred $count"
+                else -> "Removed the star from $count"
+            }
+            if (snackbar.showSnackbar(message, actionLabel = "Undo", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) {
+                runCatching { if (archive) library.updateAll(updated, archived = !on) else library.updateAll(updated, starred = !on) }
+                    .onSuccess { it.forEach(model::replace); model.refresh() }
+                    .onFailure { snackbar.showSnackbar(it.message ?: "The changes could not be undone.") }
+            }
+        }
+    }
+
+    fun queueSelected() {
+        val entries = picked()
+        scope.launch {
+            runCatching { library.enqueueAll(entries) }
+                .onSuccess { graph.listen.setQueue(it); snackbar.showSnackbar("Added ${articles(entries.size)} to the listen queue") }
+                .onFailure { snackbar.showSnackbar(it.message ?: "The queue could not be changed.") }
+        }
+    }
+
     /** Stars or archives from the list, with an undo for archiving since the card leaves the view. */
     fun toggle(entry: Entry, archive: Boolean) {
         scope.launch {
@@ -229,8 +281,18 @@ fun LibraryScreen(
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            AnimatedContent(searching, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "top bar") { isSearching ->
-                if (isSearching) {
+            val selected = selection
+            AnimatedContent(if (selected != null) 2 else if (searching) 1 else 0, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "top bar") { bar ->
+                if (bar == 2) {
+                    TopAppBar(
+                        title = { Text("${selection?.size ?: 0} selected") },
+                        navigationIcon = { IconButton(onClick = { selection = null }) { Icon(Icons.Rounded.Close, "Stop selecting") } },
+                        actions = {
+                            IconButton(onClick = { selection = state.items.map { it.id }.toSet() }) { Icon(Icons.Rounded.SelectAll, "Select all ${state.items.size} listed") }
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                    )
+                } else if (bar == 1) {
                     SearchBar(query, onQuery = { query = it }, onSearch = { model.search(query) }, onClose = ::closeSearch)
                 } else {
                     LargeTopAppBar(
@@ -272,7 +334,17 @@ fun LibraryScreen(
             }
         },
         bottomBar = {
-            if (state.query.isEmpty()) {
+            if (selection != null) {
+                BottomAppBar(modifier = Modifier.padding(bottom = bottomInset), containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+                    val inArchive = state.view == LibraryView.Archive
+                    val allStarred = state.items.filter { it.id in selection.orEmpty() }.all { it.starred }
+                    SelectionAction(if (inArchive) Icons.Rounded.Unarchive else Icons.Rounded.Archive, if (inArchive) "Unread" else "Archive", "select-archive") { changeSelected(archive = true) }
+                    SelectionAction(if (allStarred) Icons.Rounded.StarBorder else Icons.Rounded.Star, if (allStarred) "Unstar" else "Star", "select-star") { changeSelected(archive = false) }
+                    SelectionAction(Icons.Rounded.Sell, "Tag", "select-tag") { taggingMany = picked() }
+                    SelectionAction(Icons.AutoMirrored.Rounded.PlaylistAdd, "Queue", "select-queue") { queueSelected() }
+                    SelectionAction(Icons.Rounded.Delete, "Delete", "select-delete") { deletingMany = picked() }
+                }
+            } else if (state.query.isEmpty()) {
                 NavigationBar(modifier = Modifier.padding(bottom = bottomInset), containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                     LibraryView.entries.forEach { view ->
                         NavigationBarItem(
@@ -291,7 +363,7 @@ fun LibraryScreen(
             }
         },
         floatingActionButton = {
-            if (!searching) {
+            if (!searching && selection == null) {
                 ExtendedFloatingActionButton(
                     onClick = { adding = true },
                     expanded = atTop,
@@ -395,7 +467,10 @@ fun LibraryScreen(
                             )
                         }
                     }
-                    items(state.items, key = { it.id }) { entry ->
+                    val picking = selection
+                    if (picking != null) items(state.items, key = { it.id }) { entry ->
+                        ArticleCard(entry, api.baseUrl, onClick = { pick(entry) }, offline = library.isOffline(entry.id), onLongClick = { pick(entry) }, selected = entry.id in picking, modifier = Modifier.animateItem())
+                    } else items(state.items, key = { it.id }) { entry ->
                         SwipeableCard(entry, onStar = { toggle(entry, archive = false) }, onArchive = { toggle(entry, archive = true) }, modifier = Modifier.animateItem()) {
                             ArticleCard(entry, api.baseUrl, onClick = { onOpen(entry) }, offline = library.isOffline(entry.id), onLongClick = { menuFor = entry })
                         }
@@ -432,6 +507,39 @@ fun LibraryScreen(
             onArchive = { menuFor = null; toggle(entry, archive = true) },
             onTags = { menuFor = null; tagging = entry },
             onSite = { menuFor = null; model.filterSite(entry.domain); scope.launch { list.scrollToItem(0) } },
+            onSelect = { menuFor = null; selection = setOf(entry.id) },
+        )
+    }
+
+    taggingMany?.let { entries ->
+        TagEditorSheet(articles(entries.size).replaceFirstChar { it.uppercase() }, emptyList(), library, onDismiss = { taggingMany = null }) { tags ->
+            taggingMany = null
+            if (tags.isEmpty()) return@TagEditorSheet
+            scope.launch {
+                runCatching { library.tagAll(entries, tags) }
+                    .onSuccess { it.forEach(model::replace); snackbar.showSnackbar("Tagged ${articles(it.size)} ${tags.joinToString(" ") { tag -> "#$tag" }}") }
+                    .onFailure { snackbar.showSnackbar(it.message ?: "The tags could not be saved.") }
+            }
+        }
+    }
+
+    deletingMany?.let { entries ->
+        AlertDialog(
+            onDismissRequest = { deletingMany = null },
+            icon = { Icon(Icons.Rounded.Delete, null) },
+            title = { Text("Delete ${articles(entries.size)}?") },
+            text = { Text("They are removed from your library with their highlights and notes. This can’t be undone.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    deletingMany = null
+                    scope.launch {
+                        runCatching { library.deleteAll(entries.map { it.id }) }
+                            .onSuccess { entries.forEach { model.remove(it.id) }; snackbar.showSnackbar("Deleted ${articles(entries.size)}") }
+                            .onFailure { snackbar.showSnackbar(it.message ?: "The articles could not be deleted.") }
+                    }
+                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { deletingMany = null }) { Text("Cancel") } },
         )
     }
 
@@ -752,7 +860,7 @@ private fun BriefingCard(briefing: Briefing, onPlay: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun EntryActionsSheet(entry: Entry, onDismiss: () -> Unit, onQueue: (next: Boolean) -> Unit, onListen: () -> Unit, onStar: () -> Unit, onArchive: () -> Unit, onTags: () -> Unit, onSite: () -> Unit) {
+private fun EntryActionsSheet(entry: Entry, onDismiss: () -> Unit, onQueue: (next: Boolean) -> Unit, onListen: () -> Unit, onStar: () -> Unit, onArchive: () -> Unit, onTags: () -> Unit, onSite: () -> Unit, onSelect: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.padding(bottom = 24.dp).navigationBarsPadding()) {
             Text(entry.displayTitle, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
@@ -763,6 +871,7 @@ private fun EntryActionsSheet(entry: Entry, onDismiss: () -> Unit, onQueue: (nex
             SheetAction(if (entry.archived) Icons.Rounded.Unarchive else Icons.Rounded.Archive, if (entry.archived) "Move to Unread" else "Archive", onArchive)
             SheetAction(Icons.Rounded.Sell, if (entry.tags.isEmpty()) "Add tags" else "Tags", onTags)
             entry.domain?.let { domain -> SheetAction(Icons.Rounded.Language, "More from ${domain.removePrefix("www.")}", onSite) }
+            SheetAction(Icons.Rounded.CheckCircle, "Select several", onSelect)
         }
     }
 }
@@ -776,5 +885,18 @@ fun SheetAction(icon: ImageVector, label: String, onClick: () -> Unit) {
     ) {
         Icon(icon, null)
         Text(label, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+private fun articles(count: Int) = if (count == 1) "1 article" else "$count articles"
+
+@Composable
+private fun RowScope.SelectionAction(icon: ImageVector, label: String, tag: String, onClick: () -> Unit) {
+    Column(
+        Modifier.weight(1f).clip(MaterialTheme.shapes.medium).clickable(onClick = onClick).padding(vertical = 6.dp).testTag(tag),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(icon, null)
+        Text(label, style = MaterialTheme.typography.labelMedium)
     }
 }

@@ -472,6 +472,34 @@ class LibraryTest {
         assertEquals("e1", library.entries(LibraryView.Unread, order = LibraryOrder.Oldest).items.first().id)
     }
 
+    @Test fun archivesStarsAndTagsSeveralArticlesAtOnceOnlineOrOffline() = runTest {
+        val server = Server()
+        (6..12).forEach { server.articles["e$it"] = Server.Article("e$it") }
+        val library = Library(server.api, store())
+        val shown = library.entries(LibraryView.Unread).items
+        val picked = shown.filter { it.id in setOf("e1", "e2", "e6", "e7", "e8") }
+        val archived = library.updateAll(picked, archived = true)
+        assertTrue(archived.all { it.archived })
+        assertTrue(picked.all { server.articles.getValue(it.id).archived })
+        assertEquals(picked.size, server.requests.count { it.startsWith("PATCH") })
+
+        val tagged = library.tagAll(picked.take(2), listOf("later"))
+        assertEquals(listOf(listOf("later"), listOf("later")), tagged.map { it.tags })
+
+        // Offline: each is kept to send, and one sync sends them all.
+        server.online = false
+        library.updateAll(picked, starred = true)
+        assertEquals(picked.size, library.store.changes().size)
+        server.online = true
+        assertTrue(library.sync())
+        assertTrue(picked.all { server.articles.getValue(it.id).starred })
+
+        val queue = library.enqueueAll(shown.filter { it.id in setOf("e3", "e4") })
+        assertEquals(listOf("e3", "e4"), queue.mapNotNull { it.entry?.id }.takeLast(2))
+        library.deleteAll(listOf("e9", "e10"))
+        assertFalse("e9" in server.articles || "e10" in server.articles)
+    }
+
     @Test fun keepsWhatCouldNotBeSentWhenTheConnectionDropsHalfway() = runTest {
         val server = Server()
         val library = Library(server.api, store())
