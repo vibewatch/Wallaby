@@ -31,23 +31,12 @@ function refused(error: unknown): error is ApiError {
   return error instanceof ApiError && error.status !== null && !error.retryable && error.status !== 401 && error.status !== 403;
 }
 
-/**
- * The waiting saves. Ones queued by an earlier version, before saves recorded their instance and
- * attempts, have an empty `instance` (sent to whichever instance is connected, as they were then)
- * and no attempts yet.
- */
+/** The waiting saves. */
 export async function pendingSaves(): Promise<PendingSave[]> {
   const stored = (await api.storage.local.get(PENDING_KEY))[PENDING_KEY];
   if (!Array.isArray(stored)) return [];
-  return stored
-    .filter((item): item is Partial<PendingSave> & { url: string; queuedAt: number } =>
-      Boolean(item) && typeof item === "object" && typeof item.url === "string" && typeof item.queuedAt === "number")
-    .map((item) => ({ ...item, instance: typeof item.instance === "string" ? item.instance : "", attempts: typeof item.attempts === "number" ? item.attempts : 0 }));
-}
-
-/** Whether a waiting save goes to `instance`. */
-function madeFor(item: PendingSave, instance: string): boolean {
-  return item.instance === instance || item.instance === "";
+  return stored.filter((item): item is PendingSave => Boolean(item) && typeof item === "object" && typeof item.url === "string" &&
+    typeof item.instance === "string" && typeof item.queuedAt === "number" && typeof item.attempts === "number");
 }
 
 export async function failedSaves(now = Date.now()): Promise<FailedSave[]> {
@@ -91,7 +80,7 @@ export function enqueueSave(save: Omit<PendingSave, "queuedAt" | "attempts">, no
  */
 export function retryPendingSaves(client: WallabyClient, now = () => Date.now()): Promise<{ saved: number; remaining: number }> {
   return serially(async () => {
-    const queue = (await pendingSaves()).filter((item) => madeFor(item, client.baseUrl)).map((item) => ({ ...item, instance: client.baseUrl }));
+    const queue = (await pendingSaves()).filter((item) => item.instance === client.baseUrl);
     const kept: PendingSave[] = [];
     const note = async (item: PendingSave, message: string) => {
       const notes = [{ url: item.url, title: item.changes?.title.trim() || item.url, message, at: now() }, ...await failedSaves(now())].slice(0, FAILED_LIMIT);
@@ -123,14 +112,10 @@ export function retryPendingSaves(client: WallabyClient, now = () => Date.now())
   });
 }
 
-/**
- * Drops the waiting saves made for another instance, when the reader connects to `instance`. Saves
- * an earlier version queued count as made for `previous`, the instance connected before, if known.
- */
-export function forgetOtherInstances(instance: string, previous?: string): Promise<void> {
+/** Drops the waiting saves made for another instance, when the reader connects to `instance`. */
+export function forgetOtherInstances(instance: string): Promise<void> {
   return serially(async () => {
-    const queue = (await pendingSaves())
-      .filter((item) => item.instance === instance || (item.instance === "" && (previous === undefined || previous === instance)));
+    const queue = (await pendingSaves()).filter((item) => item.instance === instance);
     if (queue.length) {
       await api.storage.local.set({ [PENDING_KEY]: queue });
       return;

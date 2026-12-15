@@ -182,7 +182,7 @@ final class NowPlaying {
 
 /// Preview images may be stored by the instance (a path under /media/) or remote. Stored ones are
 /// asked for as a thumbnail [width] pixels wide (160, 320 or 640), a fraction of the original's
-/// bytes to download and decode; an instance that doesn't make thumbnails sends the original.
+/// bytes to download and decode.
 enum ImageAddress {
     static func url(base: String, image: String?, width: Int = 320) -> URL? {
         guard let image, !image.isEmpty else { return nil }

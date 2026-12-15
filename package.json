@@ -51,7 +51,6 @@
     "export:library": "npm run export:library -w @wallaby/web --",
     "entries:reload": "npm run entries:reload -w @wallaby/web --",
     "entries:dedupe": "npm run entries:dedupe -w @wallaby/web --",
-    "entries:remove-error-pages": "npm run entries:remove-error-pages -w @wallaby/web --",
     "tag:all": "npm run tag:all -w @wallaby/web --",
     "db:migrate": "npm run db:migrate -w @wallaby/web --",
     "db:push": "npm run db:push -w @wallaby/web --",

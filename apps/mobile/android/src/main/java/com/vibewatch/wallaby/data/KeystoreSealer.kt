@@ -17,8 +17,8 @@ import javax.crypto.spec.SecretKeySpec
  * what was saved. The files are sealed with a data key kept in [directory] wrapped by a key that
  * never leaves the Android Keystore, as the API token is: the Keystore (secure hardware, through
  * a system service) is asked once per process to unwrap it, not for every file read or written,
- * which would cost far more time and battery. Files sealed with the Keystore key itself, as
- * earlier versions did, are still read.
+ * which would cost far more time and battery. A file that does not open (its key was forgotten)
+ * is treated by the store as missing.
  */
 class KeystoreSealer(directory: File) : Sealer {
     private val keyFile = File(directory, KEY_FILE)
@@ -26,15 +26,10 @@ class KeystoreSealer(directory: File) : Sealer {
 
     override fun seal(bytes: ByteArray): ByteArray {
         val cipher = Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, dataKey()) }
-        return MAGIC + cipher.iv + cipher.doFinal(bytes)
+        return cipher.iv + cipher.doFinal(bytes)
     }
 
-    override fun open(bytes: ByteArray): ByteArray {
-        if (bytes.size > MAGIC.size + IV_BYTES && MAGIC.indices.all { bytes[it] == MAGIC[it] }) {
-            runCatching { decrypt(dataKey(), bytes, MAGIC.size) }.getOrNull()?.let { return it }
-        }
-        return decrypt(keystoreKey(), bytes, 0)
-    }
+    override fun open(bytes: ByteArray): ByteArray = decrypt(dataKey(), bytes)
 
     // One lock for every sealer, so two never make a data key each.
     private fun dataKey(): SecretKey = dataKey ?: synchronized(Companion) {
@@ -42,7 +37,7 @@ class KeystoreSealer(directory: File) : Sealer {
     }
 
     private fun makeOrUnwrap(): SecretKey {
-        val kept = keyFile.takeIf { it.isFile }?.let { file -> runCatching { decrypt(keystoreKey(), file.readBytes(), 0) }.getOrNull() }
+        val kept = keyFile.takeIf { it.isFile }?.let { file -> runCatching { decrypt(keystoreKey(), file.readBytes()) }.getOrNull() }
         val raw = kept ?: ByteArray(32).also { fresh ->
             SecureRandom().nextBytes(fresh)
             val cipher = Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, keystoreKey()) }
@@ -59,14 +54,6 @@ class KeystoreSealer(directory: File) : Sealer {
         private const val KEY_FILE = "offline-key"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
         private const val IV_BYTES = 12
-        /** Marks a file sealed with the data key. */
-        private val MAGIC = byteArrayOf(0x57, 0x53, 0x4b, 0x02)
-
-        /** Seals [bytes] the way earlier versions did, with the Keystore key itself; for tests. */
-        internal fun sealedTheOldWay(bytes: ByteArray): ByteArray {
-            val cipher = Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, keystoreKey()) }
-            return cipher.iv + cipher.doFinal(bytes)
-        }
 
         /** Forgets the keys, so anything sealed with them can no longer be read. */
         fun forget(directory: File) = synchronized(Companion) {
@@ -74,9 +61,9 @@ class KeystoreSealer(directory: File) : Sealer {
             File(directory, KEY_FILE).delete()
         }
 
-        private fun decrypt(key: SecretKey, bytes: ByteArray, offset: Int): ByteArray {
-            val cipher = Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, bytes, offset, IV_BYTES)) }
-            return cipher.doFinal(bytes, offset + IV_BYTES, bytes.size - offset - IV_BYTES)
+        private fun decrypt(key: SecretKey, bytes: ByteArray): ByteArray {
+            val cipher = Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, bytes, 0, IV_BYTES)) }
+            return cipher.doFinal(bytes, IV_BYTES, bytes.size - IV_BYTES)
         }
 
         @Synchronized

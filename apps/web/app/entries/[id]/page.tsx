@@ -42,7 +42,6 @@ import { parseReaderTint, readerFontFamily } from "@/lib/preferences";
 import { originalHref } from "@/lib/original-link";
 import { recordUsageEvent } from "@/lib/usage";
 import { languageName, translationLanguage } from "@/lib/translation-language";
-import { lazyMedia } from "@/lib/text";
 
 type PageProps = { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
 
@@ -149,7 +148,7 @@ export default async function EntryPage({ params, searchParams }: PageProps) {
           {entry.previewPicture ? <img className="reader-hero" src={entry.previewPicture} alt="" decoding="async" fetchPriority="high" /> : null}
           <ArticleAnnotator
             entryId={entry.id}
-            html={lazyMedia(entry.content)}
+            html={entry.content}
             annotations={entry.annotations.map((annotation) => ({
               id: annotation.id,
               quote: annotation.quote,

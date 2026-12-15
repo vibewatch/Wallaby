@@ -288,13 +288,6 @@ describe("saves that wait for an unreachable instance", () => {
     expect(fetch).toHaveBeenCalledTimes(3);
   });
 
-  it("sends saves an earlier version queued, before saves recorded their instance", async () => {
-    store.pendingSaves = [{ url: "https://news.example.test/legacy", changes, queuedAt: Date.now() - 60_000 }];
-    started();
-    await vi.waitFor(() => expect(store.pendingSaves).toBeUndefined());
-    expect(saved("https://news.example.test/legacy")).toBe(true);
-  });
-
   it("drops a waiting save the instance refuses for good, with a note the popup shows", async () => {
     offline();
     await dispatch({ type: "save", url: "https://news.example.test/tides", changes });
@@ -395,8 +388,6 @@ describe("saves that wait for an unreachable instance", () => {
   it("drops the waiting saves of another instance when connecting to a new one", async () => {
     offline();
     await dispatch({ type: "save", url: "https://news.example.test/tides", changes });
-    // One queued by an earlier version, which didn't record the instance: made for the one connected then.
-    store.pendingSaves = [...store.pendingSaves as object[], { url: "https://news.example.test/legacy", queuedAt: Date.now() }];
     const other = { baseUrl: "https://other.example.test", token: "other-token" };
     vi.mocked(fetch).mockResolvedValueOnce(Response.json({ items: [], page: 1, perPage: 1, total: 0 }));
     expect(await dispatch({ type: "connect", ...other })).toMatchObject({ ok: true });

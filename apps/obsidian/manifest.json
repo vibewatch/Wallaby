@@ -2,7 +2,7 @@
   "id": "wallaby",
   "name": "Wallaby",
   "version": "0.1.0",
-  "minAppVersion": "1.5.0",
+  "minAppVersion": "1.11.4",
   "description": "Sync your Wallaby highlights into your vault, one note per article, keeping what you write around them.",
   "author": "Wallaby",
   "isDesktopOnly": false

@@ -62,7 +62,7 @@ async function handle(message: Message): Promise<Result> {
     await api.storage.local.set({ [CONFIG_KEY]: config });
     await api.storage.local.remove(STATUS_KEY);
     // Saves queued for another instance would otherwise go to this one.
-    await forgetOtherInstances(config.baseUrl, previous ? storedAddress(previous) : undefined);
+    await forgetOtherInstances(config.baseUrl);
     const revoked = !previous || hostPermission(instanceAddress(previous)) === hostPermission(config.baseUrl) ||
       await revokeHost(instanceAddress(previous));
     return { baseUrl: config.baseUrl, ...(!revoked ? { warning: "The old instance still has site access. Remove it in your browser's extension settings." } : {}) };
@@ -227,9 +227,4 @@ api.contextMenus.onClicked.addListener((info, tab) => {
 if (api.storage.local.setAccessLevel) {
   void api.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" })
     .catch(() => console.error("Wallaby could not restrict local storage access."));
-}
-
-/** The stored connection's address, or undefined when it is unreadable. */
-function storedAddress(value: unknown): string | undefined {
-  try { return instanceAddress(value); } catch { return undefined; }
 }

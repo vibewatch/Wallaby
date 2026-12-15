@@ -92,7 +92,7 @@ internal object PreviewImages {
 /**
  * Resolves a preview address against the instance, for images Wallaby stored itself under /media/;
  * those are asked for as a [width]-pixel thumbnail (`w`), a small fraction of the original's bytes
- * to download and decode. (An instance that doesn't make thumbnails sends the original.)
+ * to download and decode.
  */
 internal fun previewAddress(baseUrl: String, image: String?, width: Int = 320): String? {
     if (image.isNullOrBlank()) return null

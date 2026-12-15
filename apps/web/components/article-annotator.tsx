@@ -30,8 +30,8 @@ export function ArticleAnnotator({ entryId, html, annotations }: { entryId: stri
     if (drawn.current) root.innerHTML = html;
     drawn.current = annotations.length > 0;
     const blocks = readableBlocks(root);
-    // Anchors are the server's location in the readable paragraphs, shared with the apps; older
-    // highlights fall back to the browser's own selector. Either is used only while it still covers
+    // Anchors are the server's location in the readable paragraphs, shared with the apps; highlights
+    // the server could not anchor keep the browser's own selector. Either is used only while it still covers
     // the quote, otherwise the quote is found in the text again; detached highlights are not drawn.
     const highlights = annotations.flatMap((annotation) => highlightRanges(document, root, blocks, annotation)
       .map((range, index) => ({ annotation, range, first: index === 0 })));

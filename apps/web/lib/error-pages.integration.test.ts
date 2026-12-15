@@ -36,7 +36,6 @@ let userId: string;
 let dbModule: typeof import("./db");
 let entries: typeof import("./entries");
 let imports: typeof import("./import-queue");
-let operations: typeof import("./cli-operations");
 let unfetched: typeof import("./unfetched");
 
 beforeAll(async () => {
@@ -49,7 +48,6 @@ beforeAll(async () => {
   dbModule = await import("./db");
   entries = await import("./entries");
   imports = await import("./import-queue");
-  operations = await import("./cli-operations");
   unfetched = await import("./unfetched");
   userId = (await dbModule.db.user.create({ data: { username: `error-pages-${Date.now()}`, preference: { create: {} } } })).id;
 }, 60_000);
@@ -160,20 +158,5 @@ describe("importing a page that answers with an HTTP error", () => {
     await imports.processImportJob(failingJob.id);
     expect(await dbModule.db.importJobItem.findFirstOrThrow({ where: { jobId: failingJob.id } })).toMatchObject({ status: "pending", entryId: null });
     expect(await stored(gone) + await stored(failing)).toBe(0);
-  });
-});
-
-describe("removing error pages saved before they were refused", () => {
-  it("lists them by default and deletes only them with --write", async () => {
-    const errorPage = await dbModule.db.entry.create({ data: { userId, title: "404 Not Found", url: address(), givenUrl: address(), urlHash: randomUUID(), content: "<p>Not found</p>", httpStatus: 404 } });
-    const article = await dbModule.db.entry.create({ data: { userId, title: "An article", url: address(), givenUrl: address(), urlHash: randomUUID(), content: "<p>Kept</p>", httpStatus: 200 } });
-
-    const listed = await operations.removeErrorPageEntries({ userId });
-    expect(listed).toMatchObject({ found: 1, deleted: 0, entries: [{ id: errorPage.id, status: 404, title: "404 Not Found" }] });
-    expect(await dbModule.db.entry.count({ where: { id: errorPage.id } })).toBe(1);
-
-    expect(await operations.removeErrorPageEntries({ userId, write: true })).toMatchObject({ found: 1, deleted: 1 });
-    expect(await dbModule.db.entry.count({ where: { id: { in: [errorPage.id, article.id] } } })).toBe(1);
-    expect(await dbModule.db.entry.count({ where: { id: article.id } })).toBe(1);
   });
 });

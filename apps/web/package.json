@@ -25,7 +25,6 @@
     "export:library": "tsx scripts/export-library.ts",
     "entries:reload": "tsx scripts/reload-entries.ts",
     "entries:dedupe": "tsx scripts/clean-duplicates.ts",
-    "entries:remove-error-pages": "tsx scripts/remove-error-pages.ts",
     "tag:all": "tsx scripts/tag-all.ts",
     "db:generate": "node scripts/database.mjs generate",
     "db:validate": "node scripts/database.mjs validate",

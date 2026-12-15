@@ -13,14 +13,12 @@ import java.io.File
 class KeystoreSealerTest {
     private val directory = File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "sealer-test").apply { deleteRecursively(); mkdirs() }
 
-    @Test fun sealsWithAKeptDataKeyAndStillReadsFilesSealedTheOldWay() {
+    @Test fun sealsWithAKeptDataKey() {
         val text = "An article kept offline".encodeToByteArray()
-        val old = KeystoreSealer.sealedTheOldWay(text)
         val sealer = KeystoreSealer(directory)
         val sealed = sealer.seal(text)
         assertFalse(sealed.toList().windowed(text.size).any { it == text.toList() })
         assertArrayEquals(text, sealer.open(sealed))
-        assertArrayEquals(text, sealer.open(old))
         // Another process (a new sealer) unwraps the same data key.
         assertArrayEquals(text, KeystoreSealer(directory).open(sealed))
         assertTrue(File(directory, "offline-key").isFile)

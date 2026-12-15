@@ -1,0 +1,5 @@
+# Wallaby's own code, compiled ahead of time when the app is installed (through ProfileInstaller)
+# rather than interpreted and compiled while the app runs: startup, scrolling, and listening then
+# spend less CPU, and so less battery, from the first launch. The libraries bring their own rules.
+HSPLcom/vibewatch/wallaby/**;->**(**)**
+Lcom/vibewatch/wallaby/**;

@@ -91,7 +91,7 @@ describe("signing an app in for a personal API token", () => {
 describe("personal API tokens", () => {
   const request = (method: string, token: string) => new Request("https://wallaby.example/api/entries", { method, headers: { authorization: `Bearer ${token}` } });
 
-  it("default to write access and no expiry, as tokens made before scopes existed", async () => {
+  it("default to write access and no expiry", async () => {
     const user = await dbModule.db.user.create({ data: { username: "scripting-reader" } });
     const token = await tokens.issueApiToken(user.id, "Browser companion");
     expect(await dbModule.db.apiToken.findUniqueOrThrow({ where: { tokenHash: hashOf(token) } })).toMatchObject({ scope: "write", expiresAt: null });

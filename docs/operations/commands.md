@@ -37,7 +37,6 @@ npm run import:url -- admin https://example.com/story --tags=research,web
 npm run export:library -- admin ./library.json
 npm run entries:reload -- admin --only-not-parsed --yes
 npm run entries:dedupe -- admin
-npm run entries:remove-error-pages -- --write
 npm run tag:all -- admin
 ```
 
@@ -49,9 +48,6 @@ npm run tag:all -- admin
 - **Exports** refuse to overwrite a file unless `--force` is given.
 - **`entries:dedupe`** keeps the oldest entry, and merges the status, tags, and
   annotations of the others into it.
-- **`entries:remove-error-pages`** lists entries saved from pages that answered
-  with an HTTP error (status 400 or above), for one user or everyone. With
-  `--write`, it deletes them and their images.
 - **`tag:all`** applies the user's automatic tagging rules to every entry.
 
 ## Maintenance

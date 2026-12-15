@@ -3,16 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { cssUrl, escapeHtml, escapeXml, lazyMedia, xmlCdata } from "./text";
-
-describe("lazyMedia", () => {
-  it("lets older articles' pictures and embeds load as they near the screen", () => {
-    expect(lazyMedia('<p>a</p><img src="/media/x" alt="b"><IFRAME src="https://www.youtube.com/embed/y"></IFRAME>'))
-      .toBe('<p>a</p><img loading="lazy" decoding="async" src="/media/x" alt="b"><IFRAME loading="lazy" src="https://www.youtube.com/embed/y"></IFRAME>');
-    expect(lazyMedia('<img src="a" loading="eager" decoding="sync">')).toBe('<img src="a" loading="eager" decoding="sync">');
-    expect(lazyMedia("<imgx><p>image</p>")).toBe("<imgx><p>image</p>");
-  });
-});
+import { cssUrl, escapeHtml, escapeXml, xmlCdata } from "./text";
 
 describe("cssUrl", () => {
   it("keeps a hostile image address inside a single background-image declaration", () => {
