@@ -14,7 +14,7 @@ export function extensionManifest(target: "chrome" | "firefox") {
     background: target === "chrome"
       ? { service_worker: "background.js" }
       : { scripts: ["background.js"] },
-    permissions: ["activeTab", "storage", "contextMenus", "scripting"],
+    permissions: ["activeTab", "storage", "contextMenus", "scripting", "alarms"],
     optional_host_permissions: ["https://*/*", "http://*/*"],
     options_ui: { page: "options.html", open_in_tab: true },
     commands: { _execute_action: { suggested_key: { default: "Alt+Shift+W" }, description: "Save to Wallaby" } },

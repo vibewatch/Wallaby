@@ -1,4 +1,5 @@
 import { articleUrl, connectionInput, hostPermission, readerUrl, WallabyClient, type Connection } from "./api";
+import { clearPendingSaves, enqueueSave, failedSaves, pendingSaves, retryPendingSaves, RETRY_ALARM, shouldQueue } from "./pending";
 import { captureVideo, videoPage, youtubeVideoId } from "./youtube";
 import { api } from "./browser";
 import type { Message, Reply, Result } from "./messages";
@@ -37,11 +38,13 @@ async function handle(message: Message): Promise<Result> {
       ...(stored ? { baseUrl: instanceAddress(stored) } : {}),
       ...(status && typeof status === "object" && "at" in status && typeof status.at === "number" &&
         "message" in status && typeof status.message === "string" && Date.now() - status.at < 300_000 ? { notice: status.message } : {}),
+      ...await queueStatus(),
     };
   }
   if (message.type === "disconnect") {
     const stored = (await api.storage.local.get(CONFIG_KEY))[CONFIG_KEY];
     await api.storage.local.remove([CONFIG_KEY, STATUS_KEY]);
+    await clearPendingSaves();
     const revoked = !stored || await revokeHost(instanceAddress(stored));
     await api.action.setBadgeText({ text: "" });
     return revoked ? {} : { warning: "Site access could not be removed. Remove it in your browser's extension settings." };
@@ -84,7 +87,16 @@ async function handle(message: Message): Promise<Result> {
     }
     const videoId = message.videoTabId !== undefined && content === undefined ? youtubeVideoId(message.url) : null;
     if (videoId) content = await videoContent(message.videoTabId!, videoId);
-    return { entry: await client.save(message.url, message.changes, content) };
+    let entry;
+    try { entry = await client.save(message.url, message.changes, content); }
+    catch (error) {
+      if (!shouldQueue(error)) throw error;
+      // The instance is unreachable or briefly down: the save waits and is retried.
+      const pending = await enqueueSave({ url: message.url, changes: message.changes, ...(content === undefined ? {} : { content }) });
+      return { queued: true, pending };
+    }
+    retrySoon(client);
+    return { entry };
   }
   if (message.type === "update") return { entry: await client.update(message.id, message.changes) };
   if (message.type === "delete") { await client.remove(message.id); return {}; }
@@ -106,6 +118,28 @@ async function videoContent(tabId: number, id: string): Promise<string | undefin
   }
 }
 
+async function queueStatus(): Promise<Pick<Result, "pending" | "failed">> {
+  const pending = (await pendingSaves()).length;
+  const failed = (await failedSaves()).map(({ title, message }) => ({ title, message }));
+  return { ...(pending ? { pending } : {}), ...(failed.length ? { failed } : {}) };
+}
+
+/** Sends the waiting saves when the instance is connected; failures are kept for the next try. */
+async function retryPending(client?: WallabyClient): Promise<void> {
+  if (!(await pendingSaves()).length) return;
+  let active = client;
+  if (!active) {
+    try { active = new WallabyClient(await connection()); }
+    catch { return; }
+  }
+  await retryPendingSaves(active);
+}
+
+/** After a save goes through, the instance is back: the waiting saves follow it. */
+function retrySoon(client?: WallabyClient) {
+  void keepWorkerAlive(() => retryPending(client)).catch(() => console.warn("Wallaby could not retry the saves waiting for your instance."));
+}
+
 function instanceAddress(value: unknown): string {
   if (!value || typeof value !== "object" || !("baseUrl" in value) || typeof value.baseUrl !== "string") {
     throw new Error("The stored connection is invalid. Reconnect in extension settings.");
@@ -115,6 +149,10 @@ function instanceAddress(value: unknown): string {
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "The extension could not complete this action. Please retry.";
+}
+
+function waitingLabel(count: number): string {
+  return `${count} ${count === 1 ? "page" : "pages"} waiting to be saved`;
 }
 
 async function keepWorkerAlive<T>(operation: () => Promise<T>): Promise<T> {
@@ -142,7 +180,11 @@ async function createMenus() {
 }
 
 api.runtime.onInstalled.addListener(() => { void createMenus().catch(() => console.error("Wallaby could not install its context menus.")); });
-api.runtime.onStartup.addListener(() => { void createMenus().catch(() => console.error("Wallaby could not restore its context menus.")); });
+api.runtime.onStartup.addListener(() => {
+  void createMenus().catch(() => console.error("Wallaby could not restore its context menus."));
+  retrySoon();
+});
+api.alarms.onAlarm.addListener((alarm) => { if (alarm.name === RETRY_ALARM) retrySoon(); });
 api.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId !== "wallaby-save-page" && info.menuItemId !== "wallaby-save-link") return;
   const url = info.menuItemId === "wallaby-save-link" ? info.linkUrl : info.pageUrl;
@@ -152,10 +194,18 @@ api.contextMenus.onClicked.addListener((info, tab) => {
     let badge: string;
     try {
       const client = new WallabyClient(await connection());
-      const existing = await client.find(url);
-      const entry = existing ?? await client.save(url);
-      notice = `${existing ? "Already saved" : "Saved"}: ${entry.title}${entry.incomplete ? ". Extraction was incomplete; open the reader to retry." : ""}`;
-      badge = entry.incomplete ? "!" : "✓";
+      try {
+        const existing = await client.find(url);
+        const entry = existing ?? await client.save(url);
+        notice = `${existing ? "Already saved" : "Saved"}: ${entry.title}${entry.incomplete ? ". Extraction was incomplete; open the reader to retry." : ""}`;
+        badge = entry.incomplete ? "!" : "✓";
+        retrySoon(client);
+      } catch (error) {
+        if (!shouldQueue(error)) throw error;
+        const pending = await enqueueSave({ url: articleUrl(url) });
+        notice = `Your instance could not be reached; the page will be saved when it is back (${waitingLabel(pending)}).`;
+        badge = "…";
+      }
     } catch (error) {
       notice = errorMessage(error);
       badge = "!";

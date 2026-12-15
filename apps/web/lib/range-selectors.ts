@@ -1,4 +1,5 @@
-import type { RangeSelector } from "@/lib/annotation-anchors";
+import { blockText, rangeForTextOffsets } from "@/lib/ai/blocks";
+import { locateQuote, sameQuote, type Anchor, type RangeSelector } from "@/lib/quote-locator";
 
 /**
  * The web reader's DOM selectors: a range as child-index paths from the article root plus offsets.
@@ -39,6 +40,37 @@ export function rangeSelectors(value: unknown): RangeSelector[] {
   if (!Array.isArray(value)) return [];
   return value.filter((selector): selector is RangeSelector => Boolean(selector) && typeof selector === "object"
     && typeof selector.start === "string" && typeof selector.end === "string" && Number.isInteger(selector.startOffset) && Number.isInteger(selector.endOffset));
+}
+
+/** What drawing a highlight needs: its quote and where it was last found. */
+export type DrawableHighlight = { quote: string; anchors: Anchor[]; ranges: RangeSelector[]; detached?: boolean };
+
+/**
+ * The DOM ranges to draw a highlight over in `root`, whose readable blocks are `blocks`. The stored
+ * anchors win, then the browser's selectors, but only while the text they cover still reads as the
+ * quote: offsets left over from an older copy of the article would otherwise paint the wrong words,
+ * so the quote is then found in the text again. A detached highlight, whose quote is gone from the
+ * article, is not drawn.
+ */
+export function highlightRanges(document: Document, root: Node, blocks: Element[], highlight: DrawableHighlight): Range[] {
+  if (highlight.detached) return [];
+  const quote = highlight.quote.trim();
+  const fits = (ranges: Range[]) => ranges.length > 0 && (!quote || sameQuote(ranges.map((range) => range.toString()).join(""), quote));
+  const fromAnchors = (anchors: Anchor[]) => anchors.flatMap(({ paragraph, start, end }) => {
+    const block = blocks[paragraph];
+    const range = block ? rangeForTextOffsets(block, start, end) : null;
+    return range ? [range] : [];
+  });
+  const anchored = fromAnchors(highlight.anchors);
+  if (fits(anchored)) return anchored;
+  const selected = highlight.ranges.flatMap((selector) => {
+    const range = rangeFromSelector(document, root, selector);
+    return range ? [range] : [];
+  });
+  if (fits(selected)) return selected;
+  if (!quote) return anchored.length ? anchored : selected;
+  const located = locateQuote(blocks.map(blockText), quote);
+  return located ? fromAnchors(located) : [];
 }
 
 function pathForNode(root: Node, node: Node): string {

@@ -22,6 +22,7 @@ export function ReviewCard({ items }: { items: ReviewItem[] }) {
           <li key={item.annotation.id}>
             <div className="review-quote">
               <blockquote>{item.annotation.quote}</blockquote>
+              {item.annotation.detached ? <p className="annotation-detached">Not found in the article&apos;s current text</p> : null}
               {item.annotation.text ? <p className="review-note">{item.annotation.text}</p> : null}
               <Link href={`/entries/${item.entry.id}#annotation-${item.annotation.id}`} className="review-source" aria-label={`Open the highlight in ${item.entry.title}`}>
                 {item.entry.title}{item.entry.domain ? ` · ${item.entry.domain}` : ""}

@@ -111,4 +111,52 @@ describe("refetching a saved entry", () => {
     await expect(entries.reloadEntry(userId, failed.id)).rejects.toBeInstanceOf(entries.PageUnavailableError);
     expect(await contentOf(failed.id)).toBe("<p>The copy the reader saved.</p>");
   });
+
+  it("finds each highlight in the new text, and keeps the ones it can't find as detached", async () => {
+    const { createAnnotation } = await import("./annotations");
+    const { highlightedContent } = await import("./highlighted-content");
+    const { serializeAnnotation } = await import("./entry-serializer");
+    const entry = await dbModule.db.entry.create({ data: { userId, title: "Tides", url: "https://93.184.216.34/tides", givenUrl: "https://93.184.216.34/tides", urlHash: randomUUID(),
+      content: "<p>The moon pulls the sea.</p><p>Twice a day the water rises. The moon pulls the sea again.</p><p>Spring tides follow the full moon.</p>" } });
+    // The second "moon pulls the sea" is told apart by the text around it.
+    const repeated = await createAnnotation(userId, entry, { text: "", quote: "The moon pulls the sea", prefix: "the water rises. ", suffix: " again.", color: "yellow" });
+    const kept = await createAnnotation(userId, entry, { text: "", quote: "Twice a day", color: "green" });
+    const gone = await createAnnotation(userId, entry, { text: "Remember this", quote: "Spring tides", color: "blue" });
+    const note = await createAnnotation(userId, entry, { text: "Just a thought", quote: "", color: "yellow" });
+    expect(repeated.anchors).toEqual([{ paragraph: 1, start: 29, end: 51 }]);
+
+    next = { html: "<h2>Tides</h2><p>A new opening line.</p><p>The moon pulls the sea.</p><p>Twice a day the water rises. The moon pulls the sea again.</p><p>Neap tides come at the half moon.</p>" };
+    const reloaded = await entries.reloadEntry(userId, entry.id);
+    const byId = new Map(reloaded.annotations.map((annotation) => [annotation.id, annotation]));
+
+    expect(byId.get(repeated.id)).toMatchObject({ detached: false, anchors: [{ paragraph: 3, start: 29, end: 51 }] });
+    expect(byId.get(kept.id)).toMatchObject({ detached: false, anchors: [{ paragraph: 3, start: 0, end: 11 }] });
+    expect((byId.get(kept.id)!.ranges as unknown[]).length).toBe(1);
+    expect(byId.get(gone.id)).toMatchObject({ detached: true, anchors: [], ranges: [], text: "Remember this", quote: "Spring tides" });
+    expect(byId.get(note.id)).toMatchObject({ detached: false, updatedAt: note.updatedAt });
+    expect(serializeAnnotation(byId.get(gone.id)!)).toMatchObject({ detached: true, anchors: [] });
+
+    // Marks land on the re-found words, and the detached highlight is not drawn.
+    const html = highlightedContent(reloaded.content, reloaded.annotations);
+    expect(html).toContain(`<mark class="wallaby-highlight" data-annotation-id="${kept.id}" data-color="green">Twice a day</mark>`);
+    expect(html).toContain(`rises. <mark class="wallaby-highlight" data-annotation-id="${repeated.id}" data-color="yellow">The moon pulls the sea</mark> again.`);
+    expect(html).not.toContain(gone.id);
+
+    // When the quote comes back on a later fetch, the highlight is attached again.
+    next = { html: "<p>Spring tides follow the full moon.</p>" };
+    const again = await entries.reloadEntry(userId, entry.id);
+    expect(again.annotations.find(({ id }) => id === gone.id)).toMatchObject({ detached: false, anchors: [{ paragraph: 0, start: 0, end: 12 }] });
+    next = {};
+  });
+
+  it("draws a highlight by its quote when its stored offsets point at other words", async () => {
+    const { highlightedContent } = await import("./highlighted-content");
+    const html = highlightedContent("<p>The moon pulls the sea.</p><p>Twice a day the water rises.</p>", [
+      { id: "stale", color: "yellow", quote: "the water rises", detached: false, anchors: [{ paragraph: 0, start: 0, end: 8 }], ranges: [{ start: "0/0", startOffset: 0, end: "0/0", endOffset: 8 }] },
+      { id: "lost", color: "yellow", quote: "not in the article", detached: false, anchors: [{ paragraph: 0, start: 0, end: 8 }], ranges: [] },
+    ]);
+    expect(html).toContain('<p data-paragraph="0">The moon pulls the sea.</p>');
+    expect(html).toContain('Twice a day <mark class="wallaby-highlight" data-annotation-id="stale" data-color="yellow">the water rises</mark>.');
+    expect(html).not.toContain("lost");
+  });
 });

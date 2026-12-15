@@ -8,6 +8,10 @@ type MessageHandler = (message: Message, sender: chrome.runtime.MessageSender, r
 let listener: MessageHandler;
 let contextClick: (info: chrome.contextMenus.OnClickData, tab?: chrome.tabs.Tab) => void;
 let installed: () => void;
+let started: () => void;
+type TestAlarm = { name: string; scheduledTime: number; periodInMinutes?: number };
+let alarmFired: (alarm: TestAlarm) => void;
+let alarms: Map<string, TestAlarm>;
 let store: Record<string, unknown>;
 let granted: boolean;
 
@@ -18,7 +22,7 @@ const mock = {
     getPlatformInfo: vi.fn().mockResolvedValue({}),
     onMessage: { addListener: vi.fn((handler: MessageHandler) => { listener = handler; }) },
     onInstalled: { addListener: vi.fn((handler: () => void) => { installed = handler; }) },
-    onStartup: { addListener: vi.fn() },
+    onStartup: { addListener: vi.fn((handler: () => void) => { started = handler; }) },
   },
   storage: { local: {
     get: vi.fn(async (key: string) => ({ [key]: store[key] })),
@@ -42,6 +46,12 @@ const mock = {
     onClicked: { addListener: vi.fn((handler: typeof contextClick) => { contextClick = handler; }) },
   },
   scripting: { executeScript: vi.fn() },
+  alarms: {
+    get: vi.fn(async (name: string) => alarms.get(name)),
+    create: vi.fn(async (name: string, info: chrome.alarms.AlarmCreateInfo) => { alarms.set(name, { name, scheduledTime: Date.now(), periodInMinutes: info.periodInMinutes }); }),
+    clear: vi.fn(async (name: string) => alarms.delete(name)),
+    onAlarm: { addListener: vi.fn((handler: typeof alarmFired) => { alarmFired = handler; }) },
+  },
 };
 
 function dispatch(message: Message, sender: chrome.runtime.MessageSender = { id: mock.runtime.id, url: `${root}popup.html` }): Promise<Reply> {
@@ -55,7 +65,10 @@ beforeEach(async () => {
   vi.resetModules();
   vi.clearAllMocks();
   store = {};
+  alarms = new Map();
   granted = true;
+  // A test may leave a one-time answer unused (a script it expects never to run).
+  mock.scripting.executeScript.mockReset();
   mock.permissions.remove.mockImplementation(async () => { granted = false; return true; });
   vi.stubGlobal("chrome", mock);
   vi.stubGlobal("fetch", vi.fn<typeof fetch>().mockImplementation(async () => Response.json(article)));
@@ -196,5 +209,110 @@ describe("extension capture and context-menu saving", () => {
     contextClick({ menuItemId: "wallaby-save-page", pageUrl: "https://news.example.test/story", editable: false });
     await vi.waitFor(() => expect(mock.action.setBadgeText).toHaveBeenCalledWith({ text: "!" }));
     expect(store.lastContextSave).toMatchObject({ message: expect.stringContaining("rejected or revoked") });
+  });
+});
+
+describe("saves that wait for an unreachable instance", () => {
+  const changes = { title: "Tides", tags: ["Sea"], archived: false, starred: false };
+  const offline = () => vi.mocked(fetch).mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  const saved = (url: string) => vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === "POST").some(([, init]) => JSON.parse(String(init?.body)).url === url);
+
+  beforeEach(() => { store.connection = configuration; });
+
+  it("keeps a save the instance could not receive, and reports how many wait", async () => {
+    offline();
+    expect(await dispatch({ type: "save", url: "https://news.example.test/tides", changes })).toMatchObject({ ok: true, result: { queued: true, pending: 1 } });
+    expect(store.pendingSaves).toEqual([{ url: "https://news.example.test/tides", changes, queuedAt: expect.any(Number) }]);
+    expect(alarms.get("wallaby-retry-saves")).toMatchObject({ periodInMinutes: 15 });
+    expect(await dispatch({ type: "connection" })).toMatchObject({ ok: true, result: { pending: 1 } });
+  });
+
+  it.each([429, 500, 503])("keeps a save the instance answered with HTTP %s", async (status) => {
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status }));
+    expect(await dispatch({ type: "save", url: "https://news.example.test/tides", changes })).toMatchObject({ ok: true, result: { queued: true } });
+  });
+
+  it("does not keep a save the instance refused", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ error: { code: "invalid_request", message: "no" } }, { status: 400 }));
+    expect(await dispatch({ type: "save", url: "https://news.example.test/tides", changes })).toMatchObject({ ok: false });
+    expect(store.pendingSaves).toBeUndefined();
+  });
+
+  it("sends the waiting saves after the next save goes through, and stops the alarm", async () => {
+    offline();
+    await dispatch({ type: "save", url: "https://news.example.test/first", changes });
+    vi.mocked(fetch).mockClear();
+    expect(await dispatch({ type: "save", url: "https://news.example.test/second", changes })).toMatchObject({ ok: true, result: { entry: { id: article.id } } });
+    await vi.waitFor(() => expect(store.pendingSaves).toBeUndefined());
+    expect(saved("https://news.example.test/first")).toBe(true);
+    expect(alarms.size).toBe(0);
+  });
+
+  it("retries on the alarm and on browser start, keeping saves while the instance is still down", async () => {
+    offline();
+    await dispatch({ type: "save", url: "https://news.example.test/tides", changes });
+    offline();
+    alarmFired({ name: "wallaby-retry-saves", scheduledTime: Date.now() });
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(store.pendingSaves).toHaveLength(1);
+    started();
+    await vi.waitFor(() => expect(store.pendingSaves).toBeUndefined());
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it("drops a waiting save the instance refuses for good, with a note the popup shows", async () => {
+    offline();
+    await dispatch({ type: "save", url: "https://news.example.test/tides", changes });
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ error: { code: "invalid_request", message: "Bad URL", requestId: "5d0c6f3e-1111-2222-3333-444455556666" } }, { status: 400 }));
+    alarmFired({ name: "wallaby-retry-saves", scheduledTime: Date.now() });
+    await vi.waitFor(() => expect(store.pendingSaves).toBeUndefined());
+    expect(await dispatch({ type: "connection" })).toMatchObject({ ok: true, result: {
+      failed: [{ title: "Tides", message: expect.stringContaining("(request 5d0c6f3e-1111-2222-3333-444455556666)") }],
+    } });
+  });
+
+  it("keeps a waiting save when the token is rejected, so reconnecting sends it", async () => {
+    offline();
+    await dispatch({ type: "save", url: "https://news.example.test/tides", changes });
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 401 }));
+    alarmFired({ name: "wallaby-retry-saves", scheduledTime: Date.now() });
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(store.pendingSaves).toHaveLength(1);
+  });
+
+  it("keeps at most 50 saves, replaces a page saved again, and leaves out large captured content", async () => {
+    vi.mocked(fetch).mockRejectedValue(new TypeError("Failed to fetch"));
+    for (let index = 0; index < 52; index++) await dispatch({ type: "save", url: `https://news.example.test/${index}`, changes });
+    await dispatch({ type: "save", url: "https://news.example.test/51", changes: { ...changes, title: "Again" } });
+    const queue = store.pendingSaves as { url: string; changes: { title: string }; content?: string }[];
+    expect(queue).toHaveLength(50);
+    expect(queue[0]!.url).toBe("https://news.example.test/2");
+    expect(queue.at(-1)).toMatchObject({ url: "https://news.example.test/51", changes: { title: "Again" } });
+
+    mock.scripting.executeScript.mockResolvedValueOnce([]).mockResolvedValueOnce([{ result: { url: "https://news.example.test/big", content: "x".repeat(60_000) } }]);
+    await dispatch({ type: "save", url: "https://news.example.test/big", changes, captureTabId: 3 });
+    mock.scripting.executeScript.mockResolvedValueOnce([]).mockResolvedValueOnce([{ result: { url: "https://news.example.test/small", content: "<p>Small</p>" } }]);
+    await dispatch({ type: "save", url: "https://news.example.test/small", changes, captureTabId: 3 });
+    const latest = store.pendingSaves as { url: string; content?: string }[];
+    expect(latest.find(({ url }) => url.endsWith("/big"))?.content).toBeUndefined();
+    expect(latest.find(({ url }) => url.endsWith("/small"))?.content).toBe("<p>Small</p>");
+  });
+
+  it("keeps a context-menu save made while offline", async () => {
+    offline();
+    contextClick({ menuItemId: "wallaby-save-link", linkUrl: "https://news.example.test/story", editable: false });
+    await vi.waitFor(() => expect(mock.action.setBadgeText).toHaveBeenCalled());
+    expect(store.pendingSaves).toEqual([{ url: "https://news.example.test/story", queuedAt: expect.any(Number) }]);
+    expect(store.lastContextSave).toMatchObject({ message: expect.stringContaining("1 page waiting to be saved") });
+  });
+
+  it("forgets the waiting saves on disconnect", async () => {
+    offline();
+    await dispatch({ type: "save", url: "https://news.example.test/tides", changes });
+    await dispatch({ type: "disconnect" });
+    expect(store.pendingSaves).toBeUndefined();
+    expect(alarms.size).toBe(0);
   });
 });

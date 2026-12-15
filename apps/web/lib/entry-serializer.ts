@@ -49,6 +49,7 @@ export function serializeAnnotation(annotation: Annotation) {
     color: annotation.color,
     ranges: annotation.ranges,
     anchors: parseAnchors(annotation.anchors),
+    detached: annotation.detached,
     createdAt: annotation.createdAt.toISOString(),
     updatedAt: annotation.updatedAt.toISOString(),
   };

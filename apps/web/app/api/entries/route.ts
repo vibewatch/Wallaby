@@ -81,7 +81,7 @@ async function loadEntries(userId: string, ids: string[], content: boolean, high
   }
   const rows = await db.entry.findMany({
     where,
-    select: { ...entryApiSelect, content: true, annotations: { select: { id: true, color: true, anchors: true, ranges: true }, orderBy: { createdAt: "asc" } } },
+    select: { ...entryApiSelect, content: true, annotations: { select: { id: true, color: true, quote: true, detached: true, anchors: true, ranges: true }, orderBy: { createdAt: "asc" } } },
   });
   const byId = new Map(rows.map((row) => [row.id, row]));
   return ids.flatMap((id) => {

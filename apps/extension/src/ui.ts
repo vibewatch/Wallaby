@@ -49,3 +49,11 @@ export function showStatus(message: string, tone: Tone | boolean = "info") {
 export function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : "Something went wrong. Please try again.";
 }
+
+/** The popup's line about saves waiting for the instance, and queued saves it refused. */
+export function waitingText(pending = 0, failed: { title: string; message: string }[] = []): string {
+  return [
+    ...(pending ? [`${pending} ${pending === 1 ? "page" : "pages"} waiting to be saved.`] : []),
+    ...failed.slice(0, 3).map(({ title, message }) => `Couldn't save “${title}”: ${message}`),
+  ].join(" ");
+}

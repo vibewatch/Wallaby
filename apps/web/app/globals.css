@@ -463,6 +463,7 @@ form.dragging .pdf-upload-field, .pdf-upload-field:focus-within { color: var(--f
 .annotation-list footer form { display: contents; }
 .annotation-list footer button { padding: 0; color: var(--quiet); background: none; border: 0; font-size: .7rem; }
 .annotation-empty { color: var(--quiet); font-family: var(--serif); font-size: .73rem; font-style: italic; line-height: 1.5; text-align: center; }
+.annotation-detached { color: var(--quiet); font-size: .72rem; font-style: italic; margin: .3rem 0 0; }
 
 /* Shared reader */
 .shared-page { min-height: 100vh; background: var(--white); }

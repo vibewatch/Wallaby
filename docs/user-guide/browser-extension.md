@@ -54,6 +54,16 @@ the result. Saving this way never overwrites an article you already saved.
   save it with **Save content from this page**.
 - If a save times out, reopen the popup to see whether it completed before
   trying again.
+- If your instance can't be reached, or answers that it is busy or briefly
+  down, the save waits in the browser (up to 50 pages) and is sent again when
+  the browser starts, every 15 minutes, and after your next save goes through.
+  The popup shows how many pages are waiting. A page your instance refuses
+  when it is retried is dropped, with a short "Couldn't save" note in the
+  popup. Content captured with **Save content from this page** is kept for the
+  retry only when the page is small; a larger page is retried by its address.
+  Disconnecting the browser forgets the waiting pages.
+- Error messages end with the request's id, such as `(request 5d0c6f3e-…)`.
+  Quote it when reporting a problem: your instance's logs carry the same id.
 
 ## Privacy
 
