@@ -53,6 +53,16 @@ describe("private feed tokens", () => {
     expect(await response.text()).toContain("How tides work");
   });
 
+  it("gives stored images signed links, as feed readers load them without signing in", async () => {
+    vi.stubEnv("AUTH_SECRET", "a feed test secret that is long enough");
+    const imageId = randomUUID();
+    await db.entry.create({ data: { userId, url: "https://example.com/moon", givenUrl: "https://example.com/moon", urlHash: "moon", title: "The moon", content: `<p><img src="/media/${imageId}"></p>` } });
+    const token = await feed.issueFeedToken(userId);
+    const body = await (await feed.renderPrivateFeed(request(`/feed/${username}/${token}/all`), { username, token, view: "all" })).text();
+    expect(body).toMatch(new RegExp(`/media/${imageId}\\?access=\\d+\\.[\\w-]{32}`));
+    vi.unstubAllEnvs();
+  });
+
   it("refuses a wrong token, another reader's name, and a token that was rotated or revoked", async () => {
     const old = await feed.issueFeedToken(userId);
     const current = await feed.issueFeedToken(userId);

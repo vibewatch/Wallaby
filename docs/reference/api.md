@@ -102,6 +102,8 @@ An entry:
 
 `listenParagraph` is the paragraph (an index into the speech paragraphs, from 0) that listening last reached on any device, and `listenedAt` when; both are `null` until the entry is listened to.
 
+Images Wallaby downloaded with an article are on this instance, at `/media/<id>`, and are served only to their owner or for a shared entry. In `content` and `previewImage` they carry a signed link, `/media/<id>?access=…`, that loads without the token (a web view or offline download can use it as is) for one to two weeks; fetch the entry again for fresh links.
+
 Add `include=content` to any entry request to receive the sanitized article HTML as `content`. With `include=content&highlights=1` on `GET /api/entries/:id` (or on `GET /api/entries` with `ids`), the HTML is ready for a reader without JavaScript: each highlight is wrapped in `<mark class="wallaby-highlight" data-annotation-id="…" data-color="yellow">` (one mark per text run where a highlight crosses elements, such as into an `<em>`), and each readable block carries `data-paragraph="<index>"`, its index in `GET /api/entries/:id/paragraphs`. Only these marks and attributes are added; the article sanitizer keeps them.
 
 ### `GET /api/entries/:id/paragraphs`

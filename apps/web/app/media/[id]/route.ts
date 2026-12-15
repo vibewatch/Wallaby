@@ -1,24 +1,34 @@
 import { readEntryImage } from "@/lib/article-images";
+import { authenticateApiRequest } from "@/lib/api-auth";
 import { db } from "@/lib/db";
+import { mediaIdPattern, verifyMediaAccess } from "@/lib/media-access";
 
 export const runtime = "nodejs";
 
 type MediaRouteContext = { params: Promise<{ id: string }> };
+type Access = "owner" | "signed" | "shared";
 
+/**
+ * A stored article image. It is served to its owner (signed in, or with an API token), to anyone
+ * with a signed link from the API (lib/media-access.ts), or to anyone when its entry is shared;
+ * otherwise it is not found, so an image id alone reveals nothing.
+ */
 export async function GET(request: Request, { params }: MediaRouteContext) {
   const { id } = await params;
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) return new Response("Not found", { status: 404 });
-  const image = await db.entryImage.findUnique({ where: { id } });
-  if (!image) return new Response("Not found", { status: 404 });
+  if (!mediaIdPattern.test(id)) return notFound();
+  const image = await db.entryImage.findUnique({ where: { id }, include: { entry: { select: { shareToken: true } } } });
+  if (!image) return notFound();
+  const access = await accessTo(request, image.id, image.userId, Boolean(image.entry.shareToken));
+  if (!access) return notFound();
   const etag = `"${image.sha256}"`;
   if (request.headers.get("if-none-match") === etag) {
-    return new Response(null, { status: 304, headers: mediaHeaders(image.contentType, etag) });
+    return new Response(null, { status: 304, headers: mediaHeaders(image.contentType, etag, access) });
   }
   try {
     const bytes = await readEntryImage(image.relativePath);
-    return new Response(new Uint8Array(bytes), { status: 200, headers: mediaHeaders(image.contentType, etag) });
+    return new Response(new Uint8Array(bytes), { status: 200, headers: mediaHeaders(image.contentType, etag, access) });
   } catch {
-    return new Response("Not found", { status: 404 });
+    return notFound();
   }
 }
 
@@ -27,13 +37,27 @@ export async function HEAD(request: Request, context: MediaRouteContext) {
   return new Response(null, { status: response.status, headers: response.headers });
 }
 
+async function accessTo(request: Request, imageId: string, ownerId: string, shared: boolean): Promise<Access | null> {
+  if (verifyMediaAccess(imageId, new URL(request.url).searchParams.get("access"))) return "signed";
+  if (await authenticateApiRequest(request).catch(() => null) === ownerId) return "owner";
+  return shared ? "shared" : null;
+}
+
+function notFound(): Response {
+  // Not cached: the same address may be found once its owner signs in.
+  return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
+}
+
 // Next.js sets Content-Length itself and drops one supplied by a route.
-function mediaHeaders(contentType: string, etag: string): HeadersInit {
+function mediaHeaders(contentType: string, etag: string, access: Access): HeadersInit {
   return {
-    "cache-control": "public, max-age=31536000, immutable",
+    // An image's bytes never change under its id. Only a shared entry's images may sit in shared
+    // caches, and only for an hour, so turning sharing off takes effect.
+    "cache-control": access === "shared" ? "public, max-age=3600" : "private, max-age=31536000, immutable",
     "content-security-policy": "default-src 'none'; sandbox",
     "content-type": contentType,
     etag,
+    vary: "Cookie, Authorization",
     "x-content-type-options": "nosniff",
   };
 }

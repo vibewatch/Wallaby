@@ -41,6 +41,8 @@ deploy it safely (TLS, secrets, backups) is in
 
 ## Tokens and stored secrets
 
+- API tokens are read and write, or read only (`GET` and `HEAD`), and may
+  expire after 30, 90, or 365 days; both are chosen when the token is created.
 - API tokens, private feed tokens, reset links, and recovery codes are stored
   only as SHA-256 hashes, and looked up by hash. A token (and a feed's
   address) is shown once, when it is created.
@@ -84,6 +86,14 @@ mail server on a private network.
   and the browser companion. The reader renders only that sanitized copy.
 - The phone apps render articles with JavaScript off, under a policy that loads
   only images and media.
+- **Stored article images** (`/media/<id>`) are served only to their owner
+  (signed in or with an API token, cached privately), to anyone while their
+  entry is shared (cached publicly for at most an hour), or with a signed link.
+  The API's entries and the private feed carry those links,
+  `/media/<id>?access=<expiry>.<signature>`, because app web views and feed
+  readers load images without credentials. A link is an HMAC under a key
+  derived from `AUTH_SECRET`, stays the same for a week, and works for one to
+  two weeks. Exports keep the plain paths. Anyone else gets `404`.
 - Studio output is rendered as text with citation links, never as HTML.
   Instructions inside an article are treated as part of the article, not as
   commands.
