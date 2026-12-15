@@ -232,6 +232,7 @@ describe("preferences", () => {
     expect(initial).toEqual({
       autoArchiveListened: false,
       briefing: { enabled: false, time: "07:00", timezone: "UTC", source: { kind: "recent" }, length: 10 },
+      keyboardShortcuts: true,
       review: { enabled: true, perDay: 5, inBriefing: false },
       translationLanguage: "zh-CN",
       usageMetrics: true,
@@ -240,8 +241,10 @@ describe("preferences", () => {
     expect(await changed.json()).toMatchObject({ autoArchiveListened: false, briefing: { enabled: true, time: "06:30", timezone: "Asia/Shanghai", source: { kind: "recent" }, length: 10 } });
     const archive = await preferencesRoute.PATCH(json("/api/preferences", "PATCH", { autoArchiveListened: true, briefing: { source: { kind: "tag", tag: "news", limit: 5 }, length: 15 } }));
     expect(await archive.json()).toMatchObject({ autoArchiveListened: true, briefing: { enabled: true, time: "06:30", source: { kind: "tag", tag: "news", limit: 5 }, length: 15 } });
+    const keys = await preferencesRoute.PATCH(json("/api/preferences", "PATCH", { keyboardShortcuts: false }));
+    expect(await keys.json()).toMatchObject({ keyboardShortcuts: false, autoArchiveListened: true });
 
-    for (const body of [{ briefing: { time: "25:00" } }, { briefing: { timezone: "Mars/Olympus" } }, { briefing: { length: 7 } }, { briefing: { source: { kind: "tag" } } }, { unknown: true }]) {
+    for (const body of [{ briefing: { time: "25:00" } }, { briefing: { timezone: "Mars/Olympus" } }, { briefing: { length: 7 } }, { briefing: { source: { kind: "tag" } } }, { keyboardShortcuts: "off" }, { unknown: true }]) {
       expect((await preferencesRoute.PATCH(json("/api/preferences", "PATCH", body))).status).toBe(400);
     }
   });

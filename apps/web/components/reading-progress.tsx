@@ -4,6 +4,7 @@ import { ArrowUp, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useToast } from "@/components/toast";
+import { scrollBehavior } from "@/lib/motion";
 import { clampProgress, progressPercent, shouldResume, stillAway } from "@/lib/reading-progress";
 
 /** How often an actively scrolling reader writes progress back to the server. */
@@ -125,7 +126,7 @@ export function ReadingProgress({ entryId, initialProgress, archiveOnFinish }: P
       {resuming ? (
         <div className="resume-notice" role="status">
           <span>Picked up where you left off.</span>
-          <button type="button" onClick={() => { window.scrollTo({ top: 0, behavior: "smooth" }); setDismissed(true); }}>
+          <button type="button" onClick={() => { window.scrollTo({ top: 0, behavior: scrollBehavior() }); setDismissed(true); }}>
             <ArrowUp size={13} /> Start from the top
           </button>
           <button type="button" className="resume-dismiss" aria-label="Dismiss" onClick={() => setDismissed(true)}><X size={13} /></button>

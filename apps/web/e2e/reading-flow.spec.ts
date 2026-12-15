@@ -1179,7 +1179,7 @@ test("bulk entry and tag actions share one ownership-checked workflow", async ({
   await page.locator(".bulk-toolbar").getByRole("button", { name: "Apply" }).click();
   const toggleReadResponse = await toggleReadResponsePromise;
   expect(toggleReadResponse.ok()).toBe(true);
-  await expect(page.locator(".entry-list").getByRole("button", { name: "Mark unread" })).toHaveCount(entries.length);
+  await expect(page.locator(".entry-list").getByRole("button", { name: "Archive entry", pressed: true })).toHaveCount(entries.length);
   for (const entry of entries) {
     const response = await page.request.get(`/api/entries/${entry.id}`);
     expect((await response.json() as { archived: boolean }).archived).toBe(true);
@@ -1252,6 +1252,51 @@ test("destructive entry actions require inline confirmation", async ({ page }, t
     expect(dialogs).toEqual([]);
   } finally {
     for (const entry of entries) await page.request.delete(`/api/entries/${entry.id}`);
+  }
+});
+
+test("unsubscribing from a feed and clearing the listen queue ask on the page first", async ({ page }) => {
+  await signIn(page);
+  const unique = randomUUID().slice(0, 8);
+  const dialogs: string[] = [];
+  page.on("dialog", (dialog) => { dialogs.push(dialog.message()); void dialog.dismiss(); });
+  const prisma = new PrismaClient();
+  const reader = await prisma.user.findUniqueOrThrow({ where: { username: "test-reader" }, select: { id: true } });
+  const feed = await prisma.feedSubscription.create({ data: { userId: reader.id, url: `https://confirm-feed.example/${unique}.xml`, title: `Confirm feed ${unique}`, tags: [], nextCheckAt: new Date(Date.now() + 86_400_000) } });
+  const entry = await page.request.post("/api/entries", { data: { url: `https://confirm-queue.example/${unique}`, title: `Queue confirmation ${unique}`, content: "<article><p>Queued.</p></article>" } });
+  const entryId = (await entry.json() as { id: string }).id;
+  try {
+    await page.goto("/entries/settings#subscriptions");
+    const unsubscribe = page.getByRole("button", { name: `Unsubscribe from Confirm feed ${unique}` });
+    await unsubscribe.click();
+    const feedConfirmation = page.locator(".feed-list .inline-confirmation");
+    await expect(feedConfirmation).toContainText(`Confirm feed ${unique}`);
+    await feedConfirmation.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(feedConfirmation).toHaveCount(0);
+    expect(await prisma.feedSubscription.count({ where: { id: feed.id } })).toBe(1);
+    await unsubscribe.click();
+    await feedConfirmation.getByRole("button", { name: "Confirm unsubscribe", exact: true }).click();
+    await expect(unsubscribe).toHaveCount(0);
+    expect(await prisma.feedSubscription.count({ where: { id: feed.id } })).toBe(0);
+
+    await page.request.delete("/api/listen-queue");
+    expect((await page.request.post("/api/listen-queue", { data: { entryId } })).ok()).toBe(true);
+    await page.goto("/entries/queue");
+    const queue = page.getByRole("list", { name: "Listen queue" });
+    await expect(queue.getByRole("listitem")).toHaveCount(1);
+    await page.getByRole("button", { name: "Clear", exact: true }).click();
+    const queueConfirmation = page.locator(".queue-actions .inline-confirmation");
+    await expect(queueConfirmation).toContainText("Remove everything from your listen queue?");
+    await queueConfirmation.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(queue.getByRole("listitem")).toHaveCount(1);
+    await page.getByRole("button", { name: "Clear", exact: true }).click();
+    await queueConfirmation.getByRole("button", { name: "Confirm clear", exact: true }).click();
+    await expect(page.getByText("Nothing queued yet.")).toBeVisible();
+    expect(dialogs).toEqual([]);
+  } finally {
+    await prisma.feedSubscription.deleteMany({ where: { id: feed.id } });
+    await prisma.$disconnect();
+    await page.request.delete(`/api/entries/${entryId}`);
   }
 });
 

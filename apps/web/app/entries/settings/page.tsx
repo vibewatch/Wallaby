@@ -58,7 +58,7 @@ export default async function SettingsPage() {
           <Link href="/entries/plans" className="secondary-button">{plan.plan.id === "free" ? "See plans" : "Plan and billing"}</Link>
         </div>
       </section>
-      <section className="settings-section">
+      <section className="settings-section" id="reading">
         <div className="settings-label"><SlidersHorizontal size={18} /><div><h2>Reading & library</h2><p>Pagination, language, and reader typography.</p></div></div>
         <form action={updatePreferences} className="settings-form">
           <label><span>Entries per page</span><input type="number" name="itemsPerPage" min="5" max="100" defaultValue={preference.itemsPerPage} /></label>
@@ -80,6 +80,7 @@ export default async function SettingsPage() {
           <label className="settings-toggle"><input type="checkbox" name="actionMarkAsRead" value="1" defaultChecked={preference.actionMarkAsRead} /><span>Archive entries when I finish reading them</span></label>
           <label className="settings-toggle"><input type="checkbox" name="listMode" value="1" defaultChecked={preference.listMode} /><span>Use compact cards</span></label>
           <label className="settings-toggle"><input type="checkbox" name="displayThumbnails" value="1" defaultChecked={preference.displayThumbnails} /><span>Display article thumbnails</span></label>
+          <label className="settings-toggle"><input type="checkbox" name="keyboardShortcuts" value="1" defaultChecked={preference.keyboardShortcuts} /><span>Use single-key keyboard shortcuts (j, k, s, e, …)</span></label>
           <label className="custom-css-field"><span>Custom article CSS declarations</span><textarea name="customCss" rows={4} defaultValue={preference.customCss ?? ""} placeholder="letter-spacing: .01em; text-align: justify;" /></label>
           <button className="primary-button">Save preferences</button>
         </form>

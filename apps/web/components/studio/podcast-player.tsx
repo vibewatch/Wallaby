@@ -3,6 +3,7 @@
 import { Download, Loader2, Pause, Play } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { scrollBehavior } from "@/lib/motion";
 import { isOnDeviceTtsSupported } from "@/lib/ondevice-tts/client";
 import { SpeechQueue } from "@/lib/ondevice-tts/queue";
 
@@ -44,7 +45,7 @@ export function PodcastPlayer({ title, segments }: { title: string; segments: Se
     const speech = queue();
     for (let position = index; position < segments.length; position++) {
       setCurrent(position);
-      turnRefs.current[position]?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      turnRefs.current[position]?.scrollIntoView({ block: "nearest", behavior: scrollBehavior() });
       setLoading((value) => value ?? 0);
       try {
         const rendered = await speech.render(position);

@@ -7,6 +7,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { CitedText, sourceHref, type SourceRef } from "@/components/studio/cited-text";
 import { UpgradeNote, type FeatureAccess } from "@/components/studio/upgrade-note";
 import { useToast } from "@/components/toast";
+import { scrollBehavior } from "@/lib/motion";
 import { clearConversation } from "@/lib/studio-actions";
 
 export type ChatMessage = { id: string; role: "user" | "assistant"; content: string; sources: SourceRef[] };
@@ -48,7 +49,7 @@ export function AskPanel({ target, initialMessages, access, suggestions = [], pl
   const toast = useToast();
   const blocked = !access.available || !access.included;
 
-  const scrollToEnd = () => requestAnimationFrame(() => listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: "smooth" }));
+  const scrollToEnd = () => requestAnimationFrame(() => listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: scrollBehavior() }));
 
   const asked = useRef(false);
   useEffect(() => {

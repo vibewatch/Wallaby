@@ -266,3 +266,53 @@ test("the library switches between list and grid layouts and remembers the choic
     for (const id of ids) await page.request.delete(`/api/entries/${id}`);
   }
 });
+
+test("single-key shortcuts can be turned off in Settings", async ({ page }) => {
+  await signIn(page);
+  const tag = `keys-${randomUUID().slice(0, 8)}`;
+  const response = await page.request.post("/api/entries", { data: { url: `https://keys.example/${tag}`, title: `Keys ${tag}`, tags: [tag], content: "<article><p>Shortcut fixture.</p></article>" } });
+  expect(response.status()).toBe(201);
+  const { id } = await response.json() as { id: string };
+  const help = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+  const card = page.locator(`[data-entry-card="${id}"]`);
+  const shortcutsSetting = async () => (await (await page.request.get("/api/preferences")).json() as { keyboardShortcuts: boolean }).keyboardShortcuts;
+  // The shortcut layer focuses the search box for ?focus=search once it is running, so a focused
+  // box shows the keys can be pressed; Escape then hands them back from the box.
+  const openLibrary = async () => {
+    await page.goto(`/entries?view=all&tag=${tag}&focus=search`);
+    await expect(page.getByRole("textbox", { name: "Search your library" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("textbox", { name: "Search your library" })).not.toBeFocused();
+  };
+  try { await preservingPreferences(async () => {
+    await openLibrary();
+    await page.keyboard.press("j");
+    await expect(card).toHaveAttribute("data-active", "true");
+    await page.keyboard.press("?");
+    await expect(help).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(help).toBeHidden();
+
+    await page.goto("/entries/settings");
+    const toggle = page.getByLabel("Use single-key keyboard shortcuts");
+    await expect(toggle).toBeChecked();
+    await toggle.uncheck();
+    await page.getByRole("button", { name: "Save preferences" }).click();
+    await expect.poll(shortcutsSetting).toBe(false);
+
+    await openLibrary();
+    await expect(page.locator(".search-bar kbd")).toHaveCount(0);
+    await page.keyboard.press("j");
+    await page.keyboard.press("?");
+    await expect(help).toBeHidden();
+    await expect(card).not.toHaveAttribute("data-active", "true");
+
+    // Apps can turn them back on through the preferences API.
+    expect((await page.request.patch("/api/preferences", { data: { keyboardShortcuts: true } })).ok()).toBe(true);
+    await openLibrary();
+    await page.keyboard.press("?");
+    await expect(help).toBeVisible();
+  }); } finally {
+    await page.request.delete(`/api/entries/${id}`);
+  }
+});

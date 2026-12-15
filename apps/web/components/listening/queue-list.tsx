@@ -4,6 +4,7 @@ import { ArrowDown, ArrowUp, GripVertical, Headphones, ListPlus, Play, Trash2 } 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { ConfirmForm } from "@/components/confirm-form";
 import { useListening, type QueueItemJson } from "@/components/listening/listening-provider";
 import { useToast } from "@/components/toast";
 
@@ -41,7 +42,6 @@ export function QueueList({ initialItems }: { initialItems: QueueItemJson[] }) {
   }
 
   async function clear() {
-    if (!window.confirm("Remove everything from your listen queue?")) return;
     if ((await fetch("/api/listen-queue", { method: "DELETE" })).ok) setItems([]);
   }
 
@@ -58,7 +58,9 @@ export function QueueList({ initialItems }: { initialItems: QueueItemJson[] }) {
       <div className="queue-actions">
         <button type="button" className="primary-button" onClick={() => void listening.playQueue()} disabled={!items.length}><Play size={15} /> Start</button>
         <button type="button" className="secondary-button" onClick={() => void addUnread()}><ListPlus size={15} /> Add unread articles</button>
-        <button type="button" className="text-danger" onClick={() => void clear()} disabled={!items.length}><Trash2 size={14} /> Clear</button>
+        <ConfirmForm action={clear} confirm="Remove everything from your listen queue? The articles stay in your library." confirmLabel="Confirm clear">
+          <button className="text-danger" disabled={!items.length}><Trash2 size={14} /> Clear</button>
+        </ConfirmForm>
       </div>
       {items.length ? (
         <ol className="queue-list" aria-label="Listen queue">

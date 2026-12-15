@@ -15,6 +15,7 @@ import { useListenMetrics } from "@/components/studio/use-listen-metrics";
 import { blockText, rangeForTextOffsets, readableBlocks } from "@/lib/ai/blocks";
 import { SleepTimer, type SleepChoice } from "@/lib/listening/sleep-timer";
 import { Throttle } from "@/lib/listening/throttle";
+import { scrollBehavior } from "@/lib/motion";
 import { isOnDeviceTtsSupported } from "@/lib/ondevice-tts/client";
 import { ChineseSpeech } from "@/lib/ondevice-tts/kokoro-client";
 import { SpeechQueue, type RenderedSpeech } from "@/lib/ondevice-tts/queue";
@@ -292,7 +293,7 @@ export function ListeningProvider({ children, naturalAccess, autoArchiveListened
     const block = index === null ? null : blocks[index];
     if (block) {
       const rect = block.getBoundingClientRect();
-      if (rect.top < 90 || rect.bottom > window.innerHeight - 120) block.scrollIntoView({ behavior: "smooth", block: "center" });
+      if (rect.top < 90 || rect.bottom > window.innerHeight - 120) block.scrollIntoView({ behavior: scrollBehavior(), block: "center" });
     }
   }, [attachedBlocks]);
 

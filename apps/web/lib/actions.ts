@@ -535,6 +535,7 @@ export async function updatePreferences(formData: FormData) {
     listMode: formData.get("listMode") === "1",
     libraryLayout: parseLibraryLayout(formData.get("libraryLayout")),
     displayThumbnails: formData.get("displayThumbnails") === "1",
+    keyboardShortcuts: formData.get("keyboardShortcuts") === "1",
     customCss: sanitizeReaderCss(String(formData.get("customCss") ?? "")),
     letterSpacing: parseLetterSpacing(formData.get("letterSpacing")),
     readerTint: parseReaderTint(formData.get("readerTint")),

@@ -41,7 +41,7 @@
 .ask-suggestions { display: grid; gap: 5px; }
 .ask-suggestions button { padding: 7px 10px; text-align: left; color: var(--forest-dark); background: var(--forest-soft); border: 0; border-radius: 6px; font-size: .7rem; line-height: 1.4; }
 .ask-suggestions button:hover:not(:disabled) { color: var(--on-accent); background: var(--forest); }
-.ask-form { display: flex; align-items: flex-end; gap: 6px; padding: 5px; background: var(--field); border: 1px solid var(--line-strong); border-radius: 10px; }
+.ask-form { display: flex; align-items: flex-end; gap: 6px; padding: 5px; background: var(--field); border: 1px solid var(--field-line); border-radius: 10px; }
 .ask-form:focus-within { border-color: var(--forest); }
 .ask-form textarea { flex: 1; min-width: 0; min-height: 34px; max-height: 160px; padding: 6px; resize: none; background: none; border: 0; outline: 0; font: inherit; font-size: .78rem; }
 .ask-send { width: 32px; height: 32px; flex: none; display: grid; place-items: center; color: var(--on-accent); background: var(--forest); border: 0; border-radius: 8px; }
@@ -156,7 +156,9 @@
 /* Away from the article the bar is a mini player: title and controls first. */
 .listen-bar.mini .listen-modes { display: none; }
 .queue-actions { margin-bottom: 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.queue-actions .text-danger { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; background: none; border: 0; }
+.queue-actions form { margin-left: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.queue-actions form:has(.inline-confirmation) { flex-basis: 100%; }
+.queue-actions .text-danger { display: inline-flex; align-items: center; gap: 5px; background: none; border: 0; }
 .queue-list { margin: 0; padding: 0; display: grid; gap: 6px; list-style: none; }
 .queue-list li { padding: 10px 12px; display: flex; align-items: center; gap: 10px; background: var(--white); border: 1px solid var(--line); border-radius: 9px; }
 .queue-list li.dragging { opacity: .5; }

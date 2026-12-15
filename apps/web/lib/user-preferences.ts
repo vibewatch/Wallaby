@@ -27,6 +27,7 @@ function column<K extends keyof UserPreference>(name: K, schema: z.ZodType<UserP
 
 const fields = {
   autoArchiveListened: column("autoArchiveListened", z.boolean()),
+  keyboardShortcuts: column("keyboardShortcuts", z.boolean()),
   // A partial change is merged into the current settings.
   briefing: field({ patch: briefingSchema.partial(), read: readBriefing, write: (value, current) => writeBriefing({ ...current, ...value }) }),
   review: field({ patch: reviewSettingsSchema.partial(), read: readReview, write: (value, current) => writeReview({ ...current, ...value }) }),

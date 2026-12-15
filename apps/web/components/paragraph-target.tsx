@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 
 import { readableBlocks } from "@/lib/ai/blocks";
+import { scrollBehavior } from "@/lib/motion";
 
 /** `#paragraph-3` names the fourth readable block: the same 0-based index as citations and the speech plan. */
 function paragraphFromHash(): number | null {
@@ -28,7 +29,7 @@ export function ParagraphTarget() {
         if (attempt < 30) frame = requestAnimationFrame(() => show(attempt + 1));
         return;
       }
-      block.scrollIntoView({ behavior: "smooth", block: "center" });
+      block.scrollIntoView({ behavior: scrollBehavior(), block: "center" });
       block.classList.add("is-cited");
       clearTimeout(timer);
       timer = setTimeout(() => block.classList.remove("is-cited"), 4_000);

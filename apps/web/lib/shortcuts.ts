@@ -91,9 +91,11 @@ type KeyEventLike = {
 
 /**
  * Single, unmodified keys only: browser and OS chords (Cmd+R, Ctrl+F, …) keep
- * their meaning, and anything typed into a field is left alone.
+ * their meaning, and anything typed into a field is left alone. A reader who
+ * turned single-key shortcuts off (`enabled` false, WCAG 2.1.4) gets none.
  */
-export function shouldHandleKey(event: KeyEventLike): boolean {
+export function shouldHandleKey(event: KeyEventLike, enabled = true): boolean {
+  if (!enabled) return false;
   if (event.ctrlKey || event.metaKey || event.altKey) return false;
   if (isEditableTarget(event.target)) return false;
   return event.key.length === 1 || event.key === "Enter" || event.key === "Escape";
