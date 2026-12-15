@@ -80,6 +80,7 @@ export class WallabyClient {
   constructor(private connection: Connection, private fetcher: typeof fetch = fetch.bind(globalThis)) {}
 
   async request(path: string, method = "GET", body?: unknown): Promise<unknown> {
+    const requestId = newRequestId();
     let response: Response;
     try {
       response = await this.fetcher(`${this.connection.baseUrl}/api/${path}`, {
@@ -87,6 +88,7 @@ export class WallabyClient {
         headers: {
           Authorization: `Bearer ${this.connection.token}`,
           Accept: "application/json",
+          "X-Request-Id": requestId,
           ...(body === undefined ? {} : { "Content-Type": "application/json" }),
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -97,16 +99,19 @@ export class WallabyClient {
         signal: AbortSignal.timeout(90_000),
       });
     } catch {
-      throw new Error("Could not reach your instance. Check its address, certificate, and site permission. A timed-out save may have completed; reopen this popup before retrying.");
+      throw new ApiError("Could not reach your instance. Check its address, certificate, and site permission. A timed-out save may have completed; reopen this popup before retrying.", null, null);
     }
-    if (response.status === 401) throw new Error("Your API token was rejected or revoked. Reconnect in extension settings.");
-    if (response.status === 403) throw new Error("Your instance denied access. Check your token and reverse proxy.");
-    if (response.status === 422) {
-      // The page answered with an error, so nothing was saved. Only Wallaby's own explanation is shown, never a proxy's body.
-      const reason = await response.json().then(pageUnavailableReason, () => null);
-      if (reason) throw new Error(reason);
+    if (!response.ok) {
+      // Only Wallaby's own error fields are read, never a proxy's body.
+      const error = await response.json().then(wallabyError, () => null);
+      const id = error?.requestId ?? validRequestId(response.headers.get("X-Request-Id"));
+      const fail = (message: string) => new ApiError(`${message}${id ? ` (request ${id})` : ""}`, response.status, id);
+      if (response.status === 401) throw fail("Your API token was rejected or revoked. Reconnect in extension settings.");
+      if (response.status === 403) throw fail("Your instance denied access. Check your token and reverse proxy.");
+      // The page answered with an error, so nothing was saved.
+      if (response.status === 422 && error?.code === "page_unavailable" && error.message) throw fail(error.message);
+      throw fail(`Your instance returned HTTP ${response.status}. Please retry when it is available.`);
     }
-    if (!response.ok) throw new Error(`Your instance returned HTTP ${response.status}. Please retry when it is available.`);
     if (response.status === 204) return null;
     try { return await response.json(); }
     catch { throw new Error("Your instance did not return JSON. Check its address and reverse proxy."); }
@@ -143,9 +148,36 @@ export class WallabyClient {
   }
 }
 
-function pageUnavailableReason(body: unknown): string | null {
+/** A failed request: `status` is null when the instance could not be reached at all. */
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number | null, readonly requestId: string | null) {
+    super(message);
+    this.name = "ApiError";
+  }
+
+  /** The instance was unreachable, overloaded, or briefly down: the same request may succeed later. */
+  get retryable(): boolean {
+    return this.status === null || this.status === 408 || this.status === 429 || this.status >= 500;
+  }
+}
+
+/** A random id per request, which the server logs and echoes, so a reported failure can be found. */
+export function newRequestId(): string {
+  return crypto.randomUUID();
+}
+
+function validRequestId(value: unknown): string | null {
+  return typeof value === "string" && /^[A-Za-z0-9-]{8,64}$/.test(value) ? value : null;
+}
+
+/** Wallaby's error fields from a failed response's JSON body; messages are trimmed and capped. */
+function wallabyError(body: unknown): { code: string | null; message: string | null; requestId: string | null } | null {
   if (!body || typeof body !== "object" || !("error" in body)) return null;
   const error = body.error;
-  if (!error || typeof error !== "object" || !("code" in error) || error.code !== "page_unavailable") return null;
-  return "message" in error && typeof error.message === "string" && error.message.trim() ? error.message.trim().slice(0, 300) : null;
+  if (!error || typeof error !== "object") return null;
+  return {
+    code: "code" in error && typeof error.code === "string" ? error.code : null,
+    message: "message" in error && typeof error.message === "string" && error.message.trim() ? error.message.trim().slice(0, 300) : null,
+    requestId: "requestId" in error ? validRequestId(error.requestId) : null,
+  };
 }

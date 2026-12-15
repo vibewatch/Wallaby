@@ -11,7 +11,15 @@ export type Message =
   | { type: "delete"; id: string }
   | { type: "open"; id?: string };
 
-export type Result = { baseUrl?: string; entry?: SavedEntry | null; tags?: string[]; notice?: string; warning?: string };
+export type Result = {
+  baseUrl?: string; entry?: SavedEntry | null; tags?: string[]; notice?: string; warning?: string;
+  /** The save could not reach the instance and waits to be retried. */
+  queued?: boolean;
+  /** How many saves wait for the instance. */
+  pending?: number;
+  /** Waiting saves the instance refused, with why. */
+  failed?: { title: string; message: string }[];
+};
 export type Reply = { ok: true; result: Result } | { ok: false; error: string };
 
 export async function send(message: Message): Promise<Result> {

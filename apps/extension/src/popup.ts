@@ -2,7 +2,7 @@ import { articleUrl, tagLabels, type SavedEntry } from "./api";
 import { api } from "./browser";
 import { send } from "./messages";
 import { youtubeVideoId } from "./youtube";
-import { element, icon, messageOf, showStatus } from "./ui";
+import { element, icon, messageOf, showStatus, waitingText } from "./ui";
 
 const form = element("form", HTMLFormElement);
 const title = element("#title", HTMLTextAreaElement);
@@ -25,6 +25,7 @@ const savedBadge = element("#saved-badge", HTMLElement);
 const skeleton = element("#skeleton", HTMLElement);
 const onboarding = element("#onboarding", HTMLElement);
 const instanceChip = element("#instance-chip", HTMLElement);
+const pendingNote = element("#pending", HTMLElement);
 let entry: SavedEntry | null = null;
 let tab: chrome.tabs.Tab | undefined;
 let url = "";
@@ -94,6 +95,13 @@ title.addEventListener("keydown", (event) => {
   if (event.key === "Enter") { event.preventDefault(); form.requestSubmit(); }
 });
 
+// ---- Saves waiting for the instance ------------------------------------------
+
+function showWaiting(pending?: number, failed?: { title: string; message: string }[]) {
+  pendingNote.textContent = waitingText(pending, failed);
+  pendingNote.hidden = !pendingNote.textContent;
+}
+
 // ---- Page preview ------------------------------------------------------------
 
 function showPage(address: string) {
@@ -151,6 +159,7 @@ async function initialize() {
     element("#instance-host", HTMLElement).textContent = new URL(connection.baseUrl).host;
     instanceChip.title = `Connected to ${connection.baseUrl}`;
     instanceChip.hidden = false;
+    showWaiting(connection.pending, connection.failed);
     [tab] = await api.tabs.query({ active: true, currentWindow: true });
     url = articleUrl(tab?.url ?? "");
     showPage(url);
@@ -189,6 +198,11 @@ form.addEventListener("submit", (event) => {
     ? { type: "update", id: entry.id, changes }
     : { type: "save", url, changes, ...(capture.checked && tab?.id !== undefined ? { captureTabId: tab.id } : {}), ...(tab?.id !== undefined && youtubeVideoId(url) ? { videoTabId: tab.id } : {}) })
     .then((result) => {
+      if (result.queued) {
+        showWaiting(result.pending);
+        showStatus("Your instance could not be reached. This page will be saved when it is back.", "warning");
+        return;
+      }
       if (!result.entry) throw new Error("Your instance did not return the saved article.");
       display(result.entry);
       if (result.entry.incomplete) showStatus("Saved, but the full text could not be extracted. Open the reader to retry.", "warning");

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { extensionManifest } from "../manifest";
-import { articleUrl, connectionInput, hostPermission, instanceUrl, readerUrl, savedEntry, tagLabels, WallabyClient } from "../src/api";
+import { articleUrl, connectionInput, hostPermission, instanceUrl, readerUrl, savedEntry, tagLabels, WallabyClient, ApiError } from "../src/api";
 
 const connection = { baseUrl: "https://reader.example.test", token: "test-only-personal-token" };
 const entry = { id: "opaque-id", title: "A real article", tags: ["Ideas"], starred: true, archived: false, extractionFailed: false };
@@ -95,6 +95,28 @@ describe("extension API transport", () => {
     await expect(client.save("https://news.example.test/gone")).rejects.toThrow("Your instance returned HTTP 422");
   });
 
+  it("sends a fresh request id with each request and quotes the server's in errors", async () => {
+    const requestId = "5d0c6f3e-1111-2222-3333-444455556666";
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ error: { code: "internal_error", message: "boom", requestId } }, { status: 500 }))
+      .mockResolvedValueOnce(new Response("proxy", { status: 502, headers: { "X-Request-Id": "abcdef12-3456" } }))
+      .mockResolvedValueOnce(Response.json({ error: { code: "x", requestId: "<script>not an id</script>" } }, { status: 500 }));
+    const client = new WallabyClient(connection, fetcher);
+    await expect(client.tags()).rejects.toThrow(`HTTP 500. Please retry when it is available. (request ${requestId})`);
+    await expect(client.tags()).rejects.toThrow("(request abcdef12-3456)");
+    const error = await client.tags().catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).message).not.toContain("request");
+    const sent = fetcher.mock.calls.map(([, init]) => (init?.headers as Record<string, string>)["X-Request-Id"]);
+    expect(sent.every((id) => /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id!))).toBe(true);
+    expect(new Set(sent).size).toBe(3);
+  });
+
+  it("tells failures worth retrying from refusals", async () => {
+    const statuses = [null, 408, 429, 500, 503, 400, 401, 404, 422];
+    expect(statuses.map((status) => new ApiError("x", status, null).retryable)).toEqual([true, true, true, true, true, false, false, false, false]);
+  });
+
   it("reports network and malformed JSON errors explicitly", async () => {
     const fetcher = vi.fn<typeof fetch>().mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValueOnce(new Response("<html>not JSON</html>"));
     const client = new WallabyClient(connection, fetcher);
@@ -122,7 +144,7 @@ describe("browser-specific Manifest V3 packaging", () => {
   it.each(["chrome", "firefox"] as const)("does not request persistent browsing or cookie access in %s", (target) => {
     const manifest = extensionManifest(target);
     expect(manifest.manifest_version).toBe(3);
-    expect(manifest.permissions).toEqual(["activeTab", "storage", "contextMenus", "scripting"]);
+    expect(manifest.permissions).toEqual(["activeTab", "storage", "contextMenus", "scripting", "alarms"]);
     expect(manifest).not.toHaveProperty("host_permissions");
     expect(manifest).not.toHaveProperty("content_scripts");
     expect(manifest).not.toHaveProperty("externally_connectable");
