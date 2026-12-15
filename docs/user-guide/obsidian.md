@@ -62,6 +62,15 @@ My own thoughts, kept.
 
 The plugin talks only to the instance you entered, with your token. It reads
 your highlights and their articles' exports, and never changes anything in
-Wallaby. The token is kept in the vault's `.obsidian/plugins/wallaby/data.json`,
-so leave that file out of anything you share; revoke the token in Wallaby if
-it leaks.
+Wallaby. The token can read your whole library, so it is kept out of the vault:
+
+- **Obsidian 1.11.4 and newer** keep it in Obsidian's secret storage on your
+  device, not in the vault. A token an earlier version saved in the vault moves
+  there the first time the plugin starts. Secret storage isn't synced, so enter
+  the token again on each device.
+- **Older versions of Obsidian** have no secret storage, so the token is saved
+  in the vault's `.obsidian/plugins/wallaby/data.json`, and the plugin's
+  settings say so. Leave that file out of anything you share or sync, or
+  update Obsidian.
+
+Revoke the token in Wallaby if it leaks.

@@ -37,7 +37,10 @@ deploy it safely (TLS, secrets, backups) is in
   encrypted with AES-256-GCM under `SITE_CREDENTIALS_KEY`.
 - The phone apps encrypt their token with a hardware-backed key
   ([Mobile apps](mobile.md#connection-and-security)). The browser companion
-  keeps its token in local extension storage, never in sync storage.
+  keeps its token in local extension storage, never in sync storage. The
+  Obsidian plugin keeps its token in Obsidian's secret storage (Obsidian
+  1.11.4 and newer), out of the vault; on older versions it falls back to the
+  vault's `data.json` and warns about it in its settings.
 
 ## Requests
 
