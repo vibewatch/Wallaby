@@ -1,5 +1,4 @@
-import packageJson from "@/package.json";
-import { currentRequestId } from "@/lib/request-context";
+import { currentRequestId } from "./request-context";
 
 /**
  * Wallaby's server log: one JSON object per line on stdout/stderr, for the container's log
@@ -29,9 +28,12 @@ export function logLevelEnabled(level: LogLevel): boolean {
   return logLevels.indexOf(level) >= logLevels.indexOf(configuredLevel());
 }
 
-/** The deployed commit when the build has one, else the app's package version. */
+/**
+ * The deployed commit when the build has one, else the package version npm runs the app with. Not
+ * imported from package.json: next.config.ts loads this file, and its loader resolves no aliases.
+ */
 export function serviceVersion(): string {
-  return process.env.DEPLOYMENT_VERSION?.trim() || packageJson.version;
+  return process.env.DEPLOYMENT_VERSION?.trim() || process.env.npm_package_version || "dev";
 }
 
 /**

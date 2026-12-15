@@ -1,4 +1,4 @@
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 
 import { db } from "@/lib/db";
 import { featureLabels, isPlanId, planFor, plans, type AiFeature, type Plan } from "@/lib/billing/plans";
@@ -109,6 +109,30 @@ export const pendingArtifactLifetimeMs = 30 * 60_000;
  * running; their credits count as spent.
  */
 export async function claimAiCall<T>(userId: string, feature: AiFeature, credits: number, claim: (transaction: Prisma.TransactionClient) => Promise<T>, now = new Date()): Promise<T> {
+  // Claims for one reader wait for each other; when the database can't take the claim in time (SQLite
+  // locked by another writer, a transaction that couldn't start or conflicted), it is tried again, and
+  // after that the reader is told to try again rather than shown a server error.
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await claimOnce(userId, feature, credits, claim, now);
+    } catch (error) {
+      if (!contended(error)) throw error;
+      if (attempt >= claimAttempts) throw new AiAccessError("busy", "Too many AI requests are starting at once. Try again in a moment.", feature);
+      await new Promise((resolve) => setTimeout(resolve, 50 * attempt + Math.random() * 100));
+    }
+  }
+}
+
+const claimAttempts = 5;
+
+/** A database error that means "not now": the claim can simply be tried again. */
+function contended(error: unknown): boolean {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError) && !(error instanceof Prisma.PrismaClientUnknownRequestError)) return false;
+  const code = (error as { code?: string }).code;
+  return code === "P2028" || code === "P2034" || code === "P1008" || /database is locked|SQLITE_BUSY|Transaction already closed|could not serialize|deadlock/i.test(error.message);
+}
+
+async function claimOnce<T>(userId: string, feature: AiFeature, credits: number, claim: (transaction: Prisma.TransactionClient) => Promise<T>, now: Date): Promise<T> {
   let refusedByPlan = false;
   try {
     return await db.$transaction(async (transaction) => {
