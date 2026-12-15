@@ -27,11 +27,21 @@ import com.vibewatch.wallaby.core.speech.NarrationStatus
 class SessionPlayer(looper: Looper, private val session: ListenSession, private val resolve: (MediaItem) -> Track?) : SimpleBasePlayer(looper) {
     private var listen: ListenState = session.state
 
-    /** Called on the main thread whenever the session changes. */
+    /**
+     * Called on the main thread whenever the session changes. The media session (and with it the
+     * notification, lock screen, car and watch) is told only when something it shows has changed:
+     * not for each sentence read.
+     */
     fun update(state: ListenState) {
+        val before = listen
         listen = state
-        invalidateState()
+        if (shown(before) != shown(state)) invalidateState()
     }
+
+    private fun shown(state: ListenState) = listOf(
+        state.track, state.narration.status, state.narration.paragraph, state.narration.paragraphCount,
+        state.narration.speed, state.queue, state.skipped,
+    )
 
     override fun getState(): State {
         val narration = listen.narration

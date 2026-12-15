@@ -49,10 +49,7 @@ struct ListenPanel: View {
                     .accessibilityLabel("Stop listening")
             }
             if !narration.text.isEmpty {
-                Text(spokenText)
-                    .font(.system(.body, design: .serif))
-                    .lineLimit(3)
-                    .accessibilityHidden(true)
+                SpokenText(text: narration.text, spoken: app.spoken)
             }
             if let notice = state.notice {
                 Text(notice).font(.footnote).foregroundStyle(.secondary)
@@ -118,12 +115,27 @@ struct ListenPanel: View {
         .accessibilityLabel("Sleep timer: \(sleepLabel(state.sleep))")
     }
 
-    private var spokenText: AttributedString {
-        var text = AttributedString(narration.text)
-        if let word = narration.word, let range = Range(word.nsRange, in: narration.text), let attributed = Range(range, in: text) {
-            text[attributed].backgroundColor = Color.accentColor.opacity(0.3)
+}
+
+/// The paragraph being read, with the word being spoken marked: the only part of the panel that
+/// reads [Spoken.word], so only it is drawn again as the voice moves from word to word.
+private struct SpokenText: View {
+    let text: String
+    let spoken: Spoken
+
+    var body: some View {
+        Text(attributed)
+            .font(.system(.body, design: .serif))
+            .lineLimit(3)
+            .accessibilityHidden(true)
+    }
+
+    private var attributed: AttributedString {
+        var marked = AttributedString(text)
+        if let word = spoken.word, let range = Range(word.nsRange, in: text), let found = Range(range, in: marked) {
+            marked[found].backgroundColor = Color.accentColor.opacity(0.3)
         }
-        return text
+        return marked
     }
 }
 

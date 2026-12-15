@@ -664,6 +664,12 @@ function cleanupHtml(html: string, base: URL, options: ContentExtractorOptions, 
     }
   }
   if (options.imgNoReferrer) for (const image of root.querySelectorAll("img")) image.setAttribute("referrerpolicy", "no-referrer");
+  // Readers fetch and decode an article's pictures and embeds as they near the screen, not all at once.
+  for (const image of root.querySelectorAll("img")) {
+    image.setAttribute("loading", "lazy");
+    image.setAttribute("decoding", "async");
+  }
+  for (const frame of root.querySelectorAll("iframe")) frame.setAttribute("loading", "lazy");
   if (options.contentLinks === "footnotes" && !base.hostname.endsWith("wikipedia.org")) addFootnotes(root, dom.window.document);
   if (options.contentLinks === "remove") for (const link of root.querySelectorAll("a")) link.replaceWith(...link.childNodes);
 
@@ -677,7 +683,7 @@ function cleanupHtml(html: string, base: URL, options: ContentExtractorOptions, 
       a: ["href", "name", "target", "rel"],
       // Wallaby's own highlight marks, as the API serves them to app readers.
       mark: ["data-annotation-id", "data-color"],
-      img: ["src", "srcset", "sizes", "alt", "width", "height", "loading", "referrerpolicy"],
+      img: ["src", "srcset", "sizes", "alt", "width", "height", "loading", "decoding", "referrerpolicy"],
       source: ["src", "srcset", "type", "media"],
       video: ["src", "poster", "controls", "width", "height"],
       audio: ["src", "controls"],

@@ -2,36 +2,47 @@ import BackgroundTasks
 import UserNotifications
 import WallabyCore
 
-/// Keeps the offline library fresh and announces the daily briefing while the app is closed.
+/// Keeps the offline library fresh and announces the daily briefing while the app is closed. The
+/// hourly app refresh is kept light (send changes, look for the briefing); keeping articles, their
+/// speech and images offline is heavier, so it is a processing task iOS runs while the phone charges
+/// on a network, and never in Low Power Mode.
 enum BackgroundRefresh {
     static let identifier = "com.vibewatch.wallaby.refresh"
+    static let keepOfflineIdentifier = "com.vibewatch.wallaby.keep-offline"
     /// The offline prefetch under way, to stop when iOS ends background time.
     @MainActor private static var running: Cancellable?
 
     static func register() {
         BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: nil) { task in
-            guard let task = task as? BGAppRefreshTask else { return }
             schedule()
-            Task { @MainActor in
-                var completed = false
-                func complete(_ success: Bool) {
-                    guard !completed else { return }
-                    completed = true
-                    task.setTaskCompleted(success: success)
-                }
-                let work = Task { @MainActor in await refresh() }
-                // Out of time: stop the Kotlin work too (Swift cancellation doesn't reach it) and
-                // finish now, so iOS keeps giving Wallaby background time.
-                task.expirationHandler = {
-                    Task { @MainActor in
-                        work.cancel()
-                        running?.cancel()
-                        complete(false)
-                    }
-                }
-                await work.value
-                complete(!work.isCancelled)
+            run(task) { await refresh() }
+        }
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: keepOfflineIdentifier, using: nil) { task in
+            run(task) { await keepOffline() }
+        }
+    }
+
+    /// Runs [work] for [task], finishing it when the work is done or iOS ends its time.
+    private static func run(_ task: BGTask, _ work: @escaping @MainActor () async -> Void) {
+        Task { @MainActor in
+            var completed = false
+            func complete(_ success: Bool) {
+                guard !completed else { return }
+                completed = true
+                task.setTaskCompleted(success: success)
             }
+            let job = Task { @MainActor in await work() }
+            // Out of time: stop the Kotlin work too (Swift cancellation doesn't reach it) and
+            // finish now, so iOS keeps giving Wallaby background time.
+            task.expirationHandler = {
+                Task { @MainActor in
+                    job.cancel()
+                    running?.cancel()
+                    complete(false)
+                }
+            }
+            await job.value
+            complete(!job.isCancelled)
         }
     }
 
@@ -41,6 +52,17 @@ enum BackgroundRefresh {
         let request = BGAppRefreshTaskRequest(identifier: identifier)
         let hourly = Date(timeIntervalSinceNow: 60 * 60)
         request.earliestBeginDate = min(hourly, nextBriefingCheck() ?? hourly)
+        try? BGTaskScheduler.shared.submit(request)
+        scheduleKeepingOffline()
+    }
+
+    /// Keeping articles offline waits for power and a network; iOS picks the moment (usually overnight).
+    static func scheduleKeepingOffline() {
+        guard AppModel.shared.settings.offlineEnabled else { return }
+        let request = BGProcessingTaskRequest(identifier: keepOfflineIdentifier)
+        request.requiresNetworkConnectivity = true
+        request.requiresExternalPower = true
+        request.earliestBeginDate = Date(timeIntervalSinceNow: 60 * 60)
         try? BGTaskScheduler.shared.submit(request)
     }
 
@@ -60,8 +82,10 @@ enum BackgroundRefresh {
 
     static func cancel() {
         BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
+        BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: keepOfflineIdentifier)
     }
 
+    /// The hourly refresh: changes made offline go out, and the briefing is looked for.
     @MainActor
     static func refresh() async {
         let app = AppModel.shared
@@ -72,8 +96,16 @@ enum BackgroundRefresh {
             app.settings.briefingTime = preferences.briefing.enabled ? preferences.briefing.time : nil
         }
         await announceBriefing(graph: graph, settings: app.settings)
-        guard app.settings.offlineEnabled else { return }
+    }
+
+    /// Keeps unread and starred articles offline, with their speech and (on a network that isn't
+    /// costly) images and voice; not in Low Power Mode, when the reader asked the phone to save energy.
+    @MainActor
+    static func keepOffline() async {
+        let app = AppModel.shared
+        guard let graph = app.graph, app.settings.offlineEnabled, !ProcessInfo.processInfo.isLowPowerModeEnabled else { return }
         guard !Task.isCancelled else { return }
+        await app.handOverSavedOffline()
         await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
             running = graph.prefetch(voice: app.settings.voice ?? NarrationVoice.heart.id, unread: Int32(app.settings.offlineUnread), withVoice: true, fetchVoices: !NetworkCost.shared.isCostly) { _ in
                 Spotlight.reindex(graph)
@@ -81,6 +113,7 @@ enum BackgroundRefresh {
             }
         }
         running = nil
+        scheduleKeepingOffline()
     }
 
     /// Says once that today's briefing is ready, or why there is none (see `BriefingNotices`); returns

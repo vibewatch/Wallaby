@@ -17,6 +17,18 @@ export function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" })[character]!);
 }
 
+/**
+ * Article HTML whose pictures and embeds load as they near the screen, for articles saved before
+ * the extractor marked them so. Attributes the article already has are left as they are.
+ */
+export function lazyMedia(html: string): string {
+  return html.replace(/<(img|iframe)\b([^>]*)>/gi, (tag, name: string, attributes: string) => {
+    let added = /\sloading\s*=/i.test(attributes) ? "" : ' loading="lazy"';
+    if (name.toLowerCase() === "img" && !/\sdecoding\s*=/i.test(attributes)) added += ' decoding="async"';
+    return added ? `<${name}${added}${attributes}>` : tag;
+  });
+}
+
 /** A quoted CSS `url()` that a stored image address cannot break out of. */
 export function cssUrl(value: string): string {
   return `url("${value.replace(/["\\\n\r\f]/g, (character) => `\\${character.charCodeAt(0).toString(16)} `)}")`;

@@ -92,11 +92,16 @@ class PrefetchWorker(context: Context, parameters: WorkerParameters) : Coroutine
 class BriefingWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result {
         val graph = applicationContext.wallaby.graph ?: return Result.success()
+        // Today's briefing is settled and was announced (or needn't be): nothing to ask the instance
+        // until tomorrow, so the hourly check costs no network and no work.
+        val seen = applicationContext.getSharedPreferences("briefing", Context.MODE_PRIVATE)
+        val kept = graph.store.briefing()
+        if (kept != null && kept.date == LocalDate.now().toString() && kept.status in SETTLED &&
+            (!BackgroundWork.notifyBriefing(applicationContext) || seen.getString("notified", null) == kept.id)) return Result.success()
         // Kept offline for the Continue listening widget, which says how today's briefing is doing.
         val briefing = runCatching { graph.library.latestBriefing() }.getOrNull()
         withContext(Dispatchers.Main) { graph.widgetFeed.refresh() }
         if (briefing == null || !BackgroundWork.notifyBriefing(applicationContext)) return Result.success()
-        val seen = applicationContext.getSharedPreferences("briefing", Context.MODE_PRIVATE)
         val notice = BriefingNotices.of(briefing, LocalDate.now().toString(), seen.getString("notified", null)) ?: return Result.success()
         seen.edit { putString("notified", briefing.id) }
         notify(applicationContext, notice)
@@ -123,5 +128,6 @@ class BriefingWorker(context: Context, parameters: WorkerParameters) : Coroutine
 
     private companion object {
         const val BRIEFING_ID = 1
+        val SETTLED = setOf("ready", "skipped", "failed")
     }
 }

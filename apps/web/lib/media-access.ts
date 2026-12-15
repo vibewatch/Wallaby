@@ -19,6 +19,16 @@ const mediaId = "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]
 const unsignedMediaPath = new RegExp(`(?<=^|["'\\s,(=])/media/(${mediaId})(?![\\w?-])`, "gi");
 
 export const mediaIdPattern = new RegExp(`^${mediaId}$`, "i");
+const storedImagePath = new RegExp(`^/media/${mediaId}$`, "i");
+
+/**
+ * [source] as a thumbnail [width] pixels wide when it is a stored image on this instance
+ * (`/media/<id>?w=640`), which the media route makes once as a small WebP; any other address as
+ * it is. Covers need a few hundred pixels, not the article's full-size original.
+ */
+export function mediaThumbnail(source: string, width: 160 | 320 | 640): string {
+  return storedImagePath.test(source) ? `${source}?w=${width}` : source;
+}
 
 function signingKey(): Buffer | null {
   const secret = process.env.AUTH_SECRET;

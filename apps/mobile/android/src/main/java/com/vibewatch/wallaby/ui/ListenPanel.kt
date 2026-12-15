@@ -1,5 +1,7 @@
 package com.vibewatch.wallaby.ui
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -103,7 +105,7 @@ fun ListenPanel(
                 IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, stringResource(R.string.listen_stop)) }
             }
             state.notice?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            SpokenText(narration)
+            SpokenText(narration, session.narrator.words)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 VoicePicker(narration.currentVoice, NarrationVoice.forLanguage(narration.language), onVoice)
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
@@ -168,7 +170,11 @@ private fun SleepButton(state: ListenState, session: ListenSession) {
     var open by remember { mutableStateOf(false) }
     var remaining by remember { mutableLongStateOf(0L) }
     LaunchedEffect(state.sleepEndsAt) {
-        while (state.sleepEndsAt != null) { remaining = session.sleepRemaining() ?: 0; delay(1_000) }
+        // It shows whole minutes, so it wakes once a minute, as the minute changes.
+        while (state.sleepEndsAt != null) {
+            remaining = session.sleepRemaining() ?: 0
+            delay(remaining % 60_000 + 1)
+        }
     }
     Box {
         val on = state.sleep != SleepTimer.Off
@@ -204,7 +210,7 @@ private fun sleepLabel(timer: SleepTimer) = when (timer) {
 }
 
 @Composable
-private fun SpokenText(state: NarrationState) {
+private fun SpokenText(state: NarrationState, words: StateFlow<IntRange?>) {
     val message = state.message
     if (message != null) {
         Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(end = 10.dp).testTag("listen-message"))
@@ -215,9 +221,10 @@ private fun SpokenText(state: NarrationState) {
     val start = sentence.first.coerceIn(0, state.text.length)
     val end = (sentence.last + 1).coerceIn(start, state.text.length)
     val highlight = MaterialTheme.colorScheme.primaryContainer
+    // Read here, so only this text redraws as the voice moves from word to word.
+    val word = words.collectAsStateWithLifecycle().value
     val text = buildAnnotatedString {
         append(state.text.substring(start, end))
-        val word = state.word
         if (word != null && word.first >= start && word.last < end) {
             addStyle(SpanStyle(background = highlight, color = MaterialTheme.colorScheme.onPrimaryContainer), word.first - start, word.last + 1 - start)
         }

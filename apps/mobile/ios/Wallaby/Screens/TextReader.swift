@@ -12,6 +12,7 @@ struct TextReader: View {
     @Binding var scrollTarget: Int?
     let onHighlight: (Int, NSRange) -> Void
     @State private var selection: (paragraph: Int, range: NSRange)?
+    @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// How far Dynamic Type scales body text, applied to the reader's own size for translations.
     @ScaledMetric(relativeTo: .body) private var textScale: CGFloat = 1
@@ -24,7 +25,7 @@ struct TextReader: View {
                         let index = Int(paragraph.index)
                         let spoken = narration.flatMap { Int($0.paragraph) == index ? $0 : nil }
                         VStack(alignment: .leading, spacing: 6) {
-                            ParagraphText(paragraph: paragraph, style: style, sentence: spoken?.sentence?.nsRange, word: spoken?.word?.nsRange) { range in
+                            ReadParagraph(paragraph: paragraph, style: style, sentence: spoken?.sentence?.nsRange, spoken: spoken == nil ? nil : app.spoken) { range in
                                 if range.length > 0 {
                                     selection = (paragraph: index, range: range)
                                 } else if selection?.paragraph == index {
@@ -74,6 +75,20 @@ struct TextReader: View {
                 .padding(.bottom, 100)
             }
         }
+    }
+}
+
+/// A paragraph, with the word being spoken marked when it is the one read: only this view reads
+/// [Spoken.word], so only the paragraph being read is drawn again as the voice moves on.
+private struct ReadParagraph: View {
+    let paragraph: TextParagraph
+    let style: ReaderStyle
+    let sentence: NSRange?
+    let spoken: Spoken?
+    let onSelect: (NSRange) -> Void
+
+    var body: some View {
+        ParagraphText(paragraph: paragraph, style: style, sentence: sentence, word: spoken?.word?.nsRange, onSelect: onSelect)
     }
 }
 

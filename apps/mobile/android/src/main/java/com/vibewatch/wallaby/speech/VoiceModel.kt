@@ -29,8 +29,15 @@ object VoiceModel {
 
     /** Opens the downloaded Chinese model; the shared code keeps it once open. */
     suspend fun chinese(path: String): KokoroSpeechModel = withContext(Dispatchers.IO) {
-        KokoroModel(path, threads = threads()).speech
+        KokoroModel(path, threads = threads(KOKORO_THREADS)).speech
     }
 
-    private fun threads() = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
+    /**
+     * Two threads for the small English model: a paragraph only needs to be ready before the one
+     * playing ends, which it manages easily, and fewer threads stay off the big, power-hungry
+     * cores. The ten-times-larger Chinese model gets up to four, to keep ahead of the voice.
+     */
+    private fun threads(most: Int = 2) = Runtime.getRuntime().availableProcessors().coerceIn(1, most)
+
+    private const val KOKORO_THREADS = 4
 }

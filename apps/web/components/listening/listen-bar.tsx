@@ -3,6 +3,7 @@
 import { Loader2, Moon, Pause, Play, SkipBack, SkipForward, Sparkles, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
 
 import { speeds, useListening } from "@/components/listening/listening-provider";
 import { sleepMinutes, type SleepChoice } from "@/lib/listening/sleep-timer";
@@ -25,6 +26,33 @@ function countdown(ms: number): string {
 }
 
 /**
+ * The time left on a timed sleep stop. It ticks here rather than in the shared listening state, so
+ * only this text redraws each second, and not at all while the page is hidden.
+ */
+function SleepCountdown({ endsAt }: { endsAt: number }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    let interval: ReturnType<typeof setInterval> | undefined;
+    const tick = () => setNow(Date.now());
+    const run = () => {
+      clearInterval(interval);
+      interval = document.visibilityState === "hidden" ? undefined : setInterval(tick, 1_000);
+    };
+    const sync = () => {
+      if (document.visibilityState !== "hidden") tick();
+      run();
+    };
+    run();
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", sync);
+    };
+  }, [endsAt]);
+  return <> · Stops in {countdown(Math.max(0, endsAt - now))}</>;
+}
+
+/**
  * The player's controls. On the article being read it sits under the text; anywhere else in the
  * library it is a mini player with the title, so listening carries on while browsing.
  */
@@ -39,7 +67,7 @@ export function ListenBar() {
   const status = mode === "natural" && loading !== null
     ? (loading > 0 && loading < 100 ? `Downloading the voice (one time)… ${Math.round(loading)}%` : "Preparing the voice…")
     : total ? `${track.kind === "entry" ? "Paragraph" : "Turn"} ${Math.min(current + 1, total)} of ${total}` : "";
-  const sleepNote = listening.sleep?.kind === "minutes" && listening.sleepRemainingMs !== null ? ` · Stops in ${countdown(listening.sleepRemainingMs)}`
+  const sleepNote = listening.sleep?.kind === "minutes" && listening.sleepEndsAt !== null ? <SleepCountdown endsAt={listening.sleepEndsAt} />
     : listening.sleep?.kind === "paragraph" ? " · Stops after this paragraph"
       : listening.sleep?.kind === "article" ? " · Stops at the end" : "";
   const { naturalAccess } = listening;

@@ -16,11 +16,15 @@ final class LiveListening {
         let narration = listen.narration
         guard narration.status == .playing || narration.status == .preparing || narration.status == .paused else { return nil }
         let count = max(Int(narration.paragraphCount), 1)
-        let ends = listen.sleepEndsAt.map { now.addingTimeInterval(Double($0.int64Value) / 1000 - uptime) }
+        // In whole seconds: the two clocks are read a moment apart, and an end a few microseconds
+        // different each time would update the activity (another process) on every change.
+        let ends = listen.sleepEndsAt.map { Date(timeIntervalSinceReferenceDate: now.addingTimeInterval(Double($0.int64Value) / 1000 - uptime).timeIntervalSinceReferenceDate.rounded()) }
+        // Progress in steps of a twentieth, like the widget: not an update for every paragraph.
+        let progress = (min(1, Double(narration.paragraph) / Double(count)) * 20).rounded(.down) / 20
         return ListeningAttributes.ContentState(
             title: track.title,
             site: track.subtitle,
-            progress: min(1, Double(narration.paragraph) / Double(count)),
+            progress: progress,
             playing: narration.status != .paused,
             sleepEndsAt: ends
         )

@@ -31,7 +31,7 @@
   --sunken: #eeede5;
   --wash: rgba(255,255,255,.5);
   --wash-strong: rgba(255,255,255,.58);
-  --blur-surface: rgba(250,249,245,.94);
+  --bar-surface: #faf9f5;
   --field: #fffefb;
   --cover: #d9ddd5;
   --cover-gradient: linear-gradient(135deg, #eee6d8, #ddd2be);
@@ -82,7 +82,7 @@
   --sunken: #1d1d19;
   --wash: rgba(255,255,255,.025);
   --wash-strong: rgba(255,255,255,.05);
-  --blur-surface: rgba(32,32,29,.94);
+  --bar-surface: #20201d;
   --field: #262620;
   --cover: #2a2d31;
   --cover-gradient: linear-gradient(135deg, #39362b, #28271e);
@@ -308,14 +308,14 @@ form.dragging .pdf-upload-field, .pdf-upload-field:focus-within { color: var(--f
 .entry-card.no-thumbnail { grid-template-columns: 1fr; }
 .entry-card.compact { min-height: 108px; grid-template-columns: 112px minmax(0, 1fr); }
 .entry-card.compact.no-thumbnail { grid-template-columns: 1fr; }
-.entry-card.compact .entry-cover, .entry-card.compact .entry-cover > span { min-height: 108px; }
+.entry-card.compact .entry-cover, .entry-card.compact .entry-cover > :is(span, img) { min-height: 108px; }
 .entry-card.compact .entry-card-body { min-height: 108px; padding-block: 10px 8px; }
 .entry-card.compact .entry-title h2 { margin-block: 5px; font-size: 1.15rem; }
 .entry-card.compact .entry-summary { -webkit-line-clamp: 1; }
 .entry-list.grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); gap: 12px; }
 .entry-list.grid > .empty-state { grid-column: 1 / -1; }
 .entry-list.grid .entry-card, .entry-list.grid .entry-card.compact { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
-.entry-list.grid .entry-card.compact .entry-cover, .entry-list.grid .entry-card.compact .entry-cover > span { min-height: 96px; }
+.entry-list.grid .entry-card.compact .entry-cover, .entry-list.grid .entry-card.compact .entry-cover > :is(span, img) { min-height: 96px; }
 .entry-list.grid .entry-card.compact .entry-card-body { min-height: 0; }
 .entry-list.grid .entry-card-footer { flex-wrap: wrap; }
 .entry-select { width: 18px; height: 18px; position: absolute; z-index: 2; top: 12px; left: 12px; accent-color: var(--forest); filter: drop-shadow(0 1px 2px var(--shadow-strong)); }
@@ -323,8 +323,9 @@ form.dragging .pdf-upload-field, .pdf-upload-field:focus-within { color: var(--f
 .entry-card[data-active] { border-color: var(--forest); box-shadow: 0 0 0 1px var(--forest), 0 10px 30px var(--shadow-soft); }
 .entry-card[data-active]::before { content: ""; width: 3px; position: absolute; z-index: 3; inset: 0 auto 0 0; background: var(--forest); }
 .entry-cover { min-height: 150px; overflow: hidden; background: var(--cover); }
-.entry-cover > span { width: 100%; height: 100%; min-height: 150px; display: flex; align-items: center; justify-content: center; background-position: center; background-size: cover; transition: transform .4s; }
-.entry-card:hover .entry-cover > span { transform: scale(1.02); }
+.entry-cover > span { width: 100%; height: 100%; min-height: 150px; display: flex; align-items: center; justify-content: center; transition: transform .4s; }
+.entry-cover > img { display: block; width: 100%; height: 100%; min-height: 150px; object-fit: cover; object-position: center; transition: transform .4s; }
+.entry-card:hover .entry-cover > :is(span, img) { transform: scale(1.02); }
 .entry-cover .cover-placeholder { position: relative; padding: 16px; display: flex; flex-direction: column; gap: 12px; overflow: hidden; color: var(--muted); background: var(--cover-gradient); font-family: var(--sans); }
 .cover-placeholder::before { content: ""; position: absolute; width: 150px; height: 150px; right: -80px; bottom: -80px; border: 1px solid var(--line-strong); border-radius: 50%; box-shadow: 0 0 0 20px var(--cover), 0 0 0 21px var(--line-strong); opacity: .5; }
 .cover-placeholder > span { font-size: 3.4rem; font-weight: 400; letter-spacing: -.07em; }
@@ -369,7 +370,7 @@ form.dragging .pdf-upload-field, .pdf-upload-field:focus-within { color: var(--f
 .resume-notice { position: fixed; z-index: 7; left: 50%; bottom: 74px; padding: 8px 10px 8px 14px; display: flex; align-items: center; gap: 12px; color: var(--ink); background: var(--white); border: 1px solid var(--line-strong); border-radius: 20px; box-shadow: 0 12px 34px var(--shadow-strong); font-size: .7rem; transform: translateX(-50%); }
 .resume-notice button { padding: 5px 9px; display: inline-flex; align-items: center; gap: 5px; color: var(--forest); background: var(--forest-soft); border: 0; border-radius: 14px; font-size: .7rem; font-weight: 700; }
 .resume-notice .resume-dismiss { padding: 5px; color: var(--quiet); background: transparent; }
-.reader-toolbar { position: sticky; top: 0; z-index: 4; height: 56px; padding: 0 25px; display: flex; align-items: center; justify-content: space-between; background: var(--blur-surface); border-bottom: 1px solid var(--line); backdrop-filter: blur(12px); }
+.reader-toolbar { position: sticky; top: 0; z-index: 4; height: 56px; padding: 0 25px; display: flex; align-items: center; justify-content: space-between; background: var(--bar-surface); border-bottom: 1px solid var(--line); }
 .back-link { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: .7rem; font-weight: 650; }
 .reader-actions .danger-action:hover { color: var(--danger); background: var(--danger-wash); }
 .reader-columns { display: grid; grid-template-columns: minmax(0, 1fr) 290px; }
@@ -400,7 +401,7 @@ form.dragging .pdf-upload-field, .pdf-upload-field:focus-within { color: var(--f
 .extraction-warning { color: var(--notice-ink); background: var(--notice-bg); }
 .snapshot-notice { display: block; color: var(--muted); background: var(--sunken); }
 .snapshot-notice a { color: inherit; text-decoration: underline; }
-.reader-hero { width: 100%; aspect-ratio: 16 / 8.5; margin: 0 auto 28px; background-position: center; background-size: cover; border-radius: 4px; }
+.reader-hero { display: block; width: 100%; aspect-ratio: 16 / 8.5; margin: 0 auto 28px; object-fit: cover; object-position: center; border-radius: 4px; }
 .article-content { width: min(var(--reader-width, 680px), 100%); margin: 0 auto; color: var(--reader-ink); font-family: var(--reader-font, var(--serif)); font-size: var(--reader-size, 1.12rem); line-height: var(--reader-line-height, 1.78); letter-spacing: var(--reader-letter-spacing, normal); word-spacing: calc(var(--reader-letter-spacing, 0em) * 2); overflow-wrap: anywhere; }
 .reader-article[data-tint="cream"] { --reader-tint: var(--tint-cream); }
 .reader-article[data-tint="blue"] { --reader-tint: var(--tint-blue); }
@@ -768,7 +769,7 @@ form.dragging .pdf-upload-field, .pdf-upload-field:focus-within { color: var(--f
   .signin-features, .signin-edition { display: none; }
   .signin-panel { min-height: 54vh; padding: 28px 20px 64px; }
   .app-shell { display: block; }
-  .sidebar { position: fixed; inset: auto 0 0; z-index: 10; width: 100%; height: calc(72px + env(safe-area-inset-bottom)); padding: 7px 12px calc(7px + env(safe-area-inset-bottom)); flex-direction: row; align-items: center; background: var(--blur-surface); border-top: 1px solid var(--line); border-right: 0; backdrop-filter: blur(16px); }
+  .sidebar { position: fixed; inset: auto 0 0; z-index: 10; width: 100%; height: calc(72px + env(safe-area-inset-bottom)); padding: 7px 12px calc(7px + env(safe-area-inset-bottom)); flex-direction: row; align-items: center; background: var(--bar-surface); border-top: 1px solid var(--line); border-right: 0; }
   .brand, .sidebar-save, .sidebar .tag-nav, .sidebar-footer, .theme-toggle, .nav-heading, .sidebar-nav > a:nth-of-type(n+5) { display: none; }
   .sidebar-nav { width: calc(100% - 54px); margin: 0; display: grid; grid-template-columns: repeat(4, 1fr); }
   .sidebar-sections { display: contents; }
@@ -799,7 +800,7 @@ form.dragging .pdf-upload-field, .pdf-upload-field:focus-within { color: var(--f
   .bulk-toolbar { align-items: stretch; flex-direction: column; }
   .bulk-toolbar input { width: 100%; }
   .advanced-filter-grid { grid-template-columns: 1fr 1fr; }
-  .entry-cover, .entry-cover > span { min-height: 150px; }
+  .entry-cover, .entry-cover > :is(span, img) { min-height: 150px; }
   .entry-card-body { min-height: 0; }
   .entry-summary { -webkit-line-clamp: 3; }
   .entry-facts a { display: none; }

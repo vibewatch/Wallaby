@@ -1,5 +1,6 @@
 package com.vibewatch.wallaby.ui
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -124,7 +125,7 @@ fun ReaderScreen(
     val textList = rememberLazyListState()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    val listen by graph.listen.states.collectAsState()
+    val listen by graph.listen.states.collectAsStateWithLifecycle()
     val listeningHere = (listen.track as? Track.Article)?.entryId == entryId && listen.narration.status != NarrationStatus.Idle
     val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
@@ -149,11 +150,11 @@ fun ReaderScreen(
         startParagraph?.let { textList.scrollToItem(it.coerceAtLeast(0)) }
         reportUnsynced(context, library, entryId, snackbar)
     }
-    // Save progress while reading, at most every few seconds, and once more on leaving.
+    // Save progress while reading, at most every half minute (each save wakes the radio), and once more on leaving.
     LaunchedEffect(entryId) {
         var saved = -1.0
         while (true) {
-            delay(5_000)
+            delay(30_000)
             if (entry != null && progress > saved + 0.02) { saved = progress; persist(graph, entryId, progress) }
         }
     }
@@ -182,9 +183,12 @@ fun ReaderScreen(
 
     // Read to the end with Archive articles read to the end on: archived once, saying so.
     var archivedAtEnd by remember { mutableStateOf(false) }
-    LaunchedEffect(progress > 0.97) {
+    // Scrolling moves [progress] every frame; the screen itself only cares where it crosses these.
+    val atEnd by remember { derivedStateOf { progress > 0.97 } }
+    val nearEnd by remember { derivedStateOf { progress > 0.92 } }
+    LaunchedEffect(atEnd) {
         val current = entry ?: return@LaunchedEffect
-        if (progress > 0.97 && !archivedAtEnd && !current.archived && settings.archiveRead) {
+        if (atEnd && !archivedAtEnd && !current.archived && settings.archiveRead) {
             archivedAtEnd = true
             change({ library.update(current, archived = true) }, resources.getString(R.string.reader_archived_at_end))
         }
@@ -208,7 +212,9 @@ fun ReaderScreen(
             try {
                 val language = graph.preferences.value?.translationLanguage ?: graph.loadPreferences()?.translationLanguage
                 var artifact = api.requestArtifact("translation", entryId = entryId, language = language)
-                while (artifact.pending) { delay(2_000); artifact = api.artifact(artifact.id) }
+                var wait = 2_000L
+                // Soon at first, then less often: a long translation needn't be asked about every two seconds.
+                while (artifact.pending) { delay(wait); wait = (wait * 3 / 2).coerceAtMost(15_000); artifact = api.artifact(artifact.id) }
                 translation = Translation.of(artifact) ?: throw WallabyException(artifact.error ?: resources.getString(R.string.reader_error_translation))
                 textMode = true
             } catch (problem: WallabyException) {
@@ -303,10 +309,12 @@ fun ReaderScreen(
                 current != null -> {
                     val texts = paragraphs
                     if (textMode && texts != null) {
+                        val shown = remember(texts, annotations, translation) { ArticleText.paragraphs(texts, annotations, translation?.paragraphs) }
                         ArticleTextView(
-                            paragraphs = ArticleText.paragraphs(texts, annotations, translation?.paragraphs),
+                            paragraphs = shown,
                             style = style,
                             narration = if (listeningHere) listen.narration else null,
+                            words = graph.narrator.words,
                             list = textList,
                             following = following,
                             onHighlight = ::highlight,
@@ -333,7 +341,7 @@ fun ReaderScreen(
                         )
                     } else ActionPill(
                         entry = current,
-                        finished = progress > 0.92,
+                        finished = nearEnd,
                         next = next,
                         onArchiveAndNext = { next?.let { archiveAndNext(current, it) } },
                         onStar = { change({ library.update(current, starred = !current.starred) }, resources.getString(if (current.starred) R.string.reader_star_removed else R.string.state_starred)) },

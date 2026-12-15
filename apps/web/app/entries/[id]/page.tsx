@@ -40,9 +40,9 @@ import { tagSuggestions } from "@/lib/entries";
 import { entryHref, findListNeighbours, libraryHref, readListParam } from "@/lib/entry-list";
 import { parseReaderTint, readerFontFamily } from "@/lib/preferences";
 import { originalHref } from "@/lib/original-link";
-import { cssUrl } from "@/lib/text";
 import { recordUsageEvent } from "@/lib/usage";
 import { languageName, translationLanguage } from "@/lib/translation-language";
+import { lazyMedia } from "@/lib/text";
 
 type PageProps = { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
 
@@ -145,10 +145,11 @@ export default async function EntryPage({ params, searchParams }: PageProps) {
             {entry.snapshotUrl ? <p className="snapshot-notice">Wallaby could not get this page from its site, so it was saved from the Internet Archive&apos;s copy{entry.snapshotAt ? ` of ${entry.snapshotAt.toLocaleDateString("en", { dateStyle: "long" })}` : ""}. <a href={entry.snapshotUrl} target="_blank" rel="noopener noreferrer">View the snapshot</a></p> : null}
             {entry.isNotParsed ? <p className="extraction-warning">{!entry.content && entry.extractionError?.includes("The link is saved") ? entry.extractionError : "Wallaby could not isolate the full article. You can refetch it or open the original page."}</p> : null}
           </header>
-          {entry.previewPicture ? <div className="reader-hero" style={{ backgroundImage: cssUrl(entry.previewPicture) }} /> : null}
+          {/* eslint-disable-next-line @next/next/no-img-element -- stored images have their own thumbnails (/media/<id>?w=), and next/image would fetch any site's images from the server */}
+          {entry.previewPicture ? <img className="reader-hero" src={entry.previewPicture} alt="" decoding="async" fetchPriority="high" /> : null}
           <ArticleAnnotator
             entryId={entry.id}
-            html={entry.content}
+            html={lazyMedia(entry.content)}
             annotations={entry.annotations.map((annotation) => ({
               id: annotation.id,
               quote: annotation.quote,

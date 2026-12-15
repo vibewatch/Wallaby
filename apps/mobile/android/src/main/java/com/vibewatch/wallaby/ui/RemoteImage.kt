@@ -89,11 +89,17 @@ internal object PreviewImages {
     }
 }
 
-/** Resolves a preview address against the instance, for images Wallaby stored itself under /media/. */
-internal fun previewAddress(baseUrl: String, image: String?): String? {
+/**
+ * Resolves a preview address against the instance, for images Wallaby stored itself under /media/;
+ * those are asked for as a [width]-pixel thumbnail (`w`), a small fraction of the original's bytes
+ * to download and decode. (An instance that doesn't make thumbnails sends the original.)
+ */
+internal fun previewAddress(baseUrl: String, image: String?, width: Int = 320): String? {
     if (image.isNullOrBlank()) return null
-    return runCatching { URI("$baseUrl/").resolve(image.trim()).toString() }.getOrNull()
-        ?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+    val address = runCatching { URI("$baseUrl/").resolve(image.trim()) }.getOrNull() ?: return null
+    val text = address.toString().takeIf { it.startsWith("https://") || it.startsWith("http://") } ?: return null
+    val stored = text.startsWith("${baseUrl.trimEnd('/')}/media/") && address.rawQuery?.let { Regex("(^|&)w=").containsMatchIn(it) } != true
+    return if (stored) "$text${if (address.rawQuery == null) "?" else "&"}w=$width" else text
 }
 
 /**

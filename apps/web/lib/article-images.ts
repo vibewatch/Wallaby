@@ -335,6 +335,48 @@ export async function readEntryImage(relativePath: string, mediaRoot = getMediaR
   return readFile(path);
 }
 
+/**
+ * Widths a stored image is also served at, as WebP (`/media/<id>?w=320`): covers in the library and
+ * the apps' tiles need a few hundred pixels, not the article's full-size original. Only these
+ * widths are made, so a link can't make the server resize an image any number of ways.
+ */
+export const thumbnailWidths = [160, 320, 640] as const;
+export type ThumbnailWidth = (typeof thumbnailWidths)[number];
+
+export function thumbnailWidth(value: string | null | undefined): ThumbnailWidth | null {
+  const width = Number(value);
+  return (thumbnailWidths as readonly number[]).includes(width) ? width as ThumbnailWidth : null;
+}
+
+/** Where a stored image's thumbnail is kept: beside it, so deleting the entry's folder takes it too. */
+export function thumbnailPath(relativePath: string, width: ThumbnailWidth): string {
+  return `${relativePath}.w${width}.webp`;
+}
+
+const thumbnailSuffix = /\.w\d+\.webp$/;
+
+/** A stored image's thumbnail at [width], made once from the original and then read from disk. */
+export async function readEntryThumbnail(relativePath: string, width: ThumbnailWidth, mediaRoot = getMediaRoot()): Promise<Buffer> {
+  const path = resolveMediaPath(thumbnailPath(relativePath, width), mediaRoot);
+  const kept = await readFile(path).catch(() => null);
+  if (kept?.length) return kept;
+  const original = await readEntryImage(relativePath, mediaRoot);
+  const bytes = await sharp(original, { failOn: "warning", limitInputPixels: MAX_INPUT_PIXELS })
+    .rotate()
+    .resize({ width, withoutEnlargement: true })
+    .webp({ quality: 72 })
+    .toBuffer();
+  const temporary = `${path}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(temporary, bytes, { flag: "wx", mode: 0o640 });
+    await rename(temporary, path);
+  } catch {
+    // Served all the same; it is made again next time.
+    await unlink(temporary).catch(() => undefined);
+  }
+  return bytes;
+}
+
 export async function cleanupDownloadedImages({ dryRun = false, mediaRoot = getMediaRoot() } = {}): Promise<{
   tracked: number;
   orphanFiles: number;
@@ -350,7 +392,7 @@ export async function cleanupDownloadedImages({ dryRun = false, mediaRoot = getM
   for (const { originalPath } of await db.entry.findMany({ where: { originalPath: { not: null } }, select: { originalPath: true } })) generated.add(originalPath);
   const files = await walkMediaFiles(root);
   const fileSet = new Set(files);
-  const orphans = files.filter((file) => !tracked.has(file) && !generated.has(file));
+  const orphans = files.filter((file) => !tracked.has(file) && !generated.has(file) && !tracked.has(file.replace(thumbnailSuffix, "")));
   const missingIds = records.filter((record) => !fileSet.has(record.relativePath)).map((record) => record.id);
   if (!dryRun) {
     await Promise.allSettled(orphans.map((file) => unlink(resolveMediaPath(file, root))));

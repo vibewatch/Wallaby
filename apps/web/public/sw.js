@@ -7,7 +7,7 @@
  * outlives sign-out, so user content is left to the network.
  */
 
-const VERSION = "wallaby-v2";
+const VERSION = "wallaby-v3";
 const ASSETS = `${VERSION}-assets`;
 const SHELL = `${VERSION}-shell`;
 const OFFLINE_URL = "/offline";
@@ -29,6 +29,9 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys()
       .then((keys) => Promise.all(keys.filter((key) => !KEPT_CACHE_PREFIXES.some((prefix) => key.startsWith(prefix))).map((key) => caches.delete(key))))
+      // Pages start loading while the worker wakes up, rather than after.
+      .then(() => self.registration.navigationPreload?.enable())
+      .catch(() => undefined)
       .then(() => self.clients.claim()),
   );
 });
@@ -49,6 +52,13 @@ function isPrivate(url) {
     || url.pathname.startsWith("/export/");
 }
 
+/** Builds pile up across deploys; the oldest files are dropped past a few hundred. */
+const MAX_ASSETS = 400;
+async function trim(cache) {
+  const keys = await cache.keys();
+  await Promise.all(keys.slice(0, Math.max(0, keys.length - MAX_ASSETS)).map((key) => cache.delete(key)));
+}
+
 self.addEventListener("fetch", (event) => {
   const { request } = event;
   if (request.method !== "GET") return;
@@ -61,24 +71,29 @@ self.addEventListener("fetch", (event) => {
     // Network-first: the library is always live when there is a connection,
     // and the offline shell only stands in when there is not.
     event.respondWith(
-      fetch(request).catch(() => caches.match(OFFLINE_URL).then((cached) => cached ?? Response.error())),
+      Promise.resolve(event.preloadResponse)
+        .then((preloaded) => preloaded ?? fetch(request))
+        .catch(() => caches.match(OFFLINE_URL).then((cached) => cached ?? Response.error())),
     );
     return;
   }
 
   if (!isCacheableAsset(url)) return;
 
+  // Build output has the hash of its content in its name, so a kept copy is served without
+  // asking the network again. The manifest and icons are checked again in the background.
+  const immutable = url.pathname.startsWith("/_next/static/");
   event.respondWith(
     caches.open(ASSETS).then(async (cache) => {
       const cached = await cache.match(request);
+      if (cached && immutable) return cached;
       const network = fetch(request)
         .then((response) => {
-          if (response.ok && response.type === "basic") cache.put(request, response.clone());
+          if (response.ok && response.type === "basic") cache.put(request, response.clone()).then(() => trim(cache));
           return response;
         })
-        .catch(() => cached);
-      // Stale-while-revalidate: hashed assets never change under a given URL,
-      // so serving the cached copy first costs nothing in correctness.
+        .catch(() => cached ?? Response.error());
+      if (cached) event.waitUntil(network);
       return cached ?? network;
     }),
   );

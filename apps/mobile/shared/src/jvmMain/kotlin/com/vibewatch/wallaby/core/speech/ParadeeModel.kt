@@ -18,6 +18,9 @@ class ParadeeModel(modelBytes: ByteArray, threads: Int = 2) : SpeechModel, AutoC
     }
     private val session: OrtSession = OrtSession.SessionOptions().use { options ->
         options.setIntraOpNumThreads(threads)
+        // Threads sleep between runs instead of spinning: a paragraph is made, then the voice
+        // plays it for many seconds, and spinning would keep cores busy for nothing.
+        options.addConfigEntry("session.intra_op.allow_spinning", "0")
         options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
         environment.createSession(OnnxGraph.withOutput(modelBytes, DURATIONS), options)
     }

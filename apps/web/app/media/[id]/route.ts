@@ -1,4 +1,4 @@
-import { readEntryImage } from "@/lib/article-images";
+import { readEntryImage, readEntryThumbnail, thumbnailWidth } from "@/lib/article-images";
 import { authenticateApiRequest } from "@/lib/api-auth";
 import { db } from "@/lib/db";
 import { mediaIdPattern, verifyMediaAccess } from "@/lib/media-access";
@@ -11,7 +11,8 @@ type Access = "owner" | "signed" | "shared";
 /**
  * A stored article image. It is served to its owner (signed in, or with an API token), to anyone
  * with a signed link from the API (lib/media-access.ts), or to anyone when its entry is shared;
- * otherwise it is not found, so an image id alone reveals nothing.
+ * otherwise it is not found, so an image id alone reveals nothing. `?w=160|320|640` serves a
+ * WebP thumbnail of it, for covers and tiles, instead of the full-size original.
  */
 export async function GET(request: Request, { params }: MediaRouteContext) {
   const { id } = await params;
@@ -20,13 +21,20 @@ export async function GET(request: Request, { params }: MediaRouteContext) {
   if (!image) return notFound();
   const access = await accessTo(request, image.id, image.userId, Boolean(image.entry.shareToken));
   if (!access) return notFound();
-  const etag = `"${image.sha256}"`;
+  const width = thumbnailWidth(new URL(request.url).searchParams.get("w"));
+  const contentType = width ? "image/webp" : image.contentType;
+  const etag = width ? `"${image.sha256}-w${width}"` : `"${image.sha256}"`;
   if (request.headers.get("if-none-match") === etag) {
-    return new Response(null, { status: 304, headers: mediaHeaders(image.contentType, etag, access) });
+    return new Response(null, { status: 304, headers: mediaHeaders(contentType, etag, access) });
   }
   try {
+    if (width) {
+      const thumbnail = await readEntryThumbnail(image.relativePath, width).catch(() => null);
+      if (thumbnail) return new Response(new Uint8Array(thumbnail), { status: 200, headers: mediaHeaders(contentType, etag, access) });
+    }
     const bytes = await readEntryImage(image.relativePath);
-    return new Response(new Uint8Array(bytes), { status: 200, headers: mediaHeaders(image.contentType, etag, access) });
+    const original = `"${image.sha256}"`;
+    return new Response(new Uint8Array(bytes), { status: 200, headers: mediaHeaders(image.contentType, original, access) });
   } catch {
     return notFound();
   }

@@ -308,7 +308,7 @@ private fun Saved(entry: Entry, existing: Boolean, baseUrl: String) {
         }
         Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
             Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                val image = previewAddress(baseUrl, entry.previewImage)
+                val image = previewAddress(baseUrl, entry.previewImage, width = 160)
                 if (image != null) {
                     RemoteImage(image, Modifier.size(56.dp).clip(MaterialTheme.shapes.small), targetWidth = 200) {
                         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerHighest))

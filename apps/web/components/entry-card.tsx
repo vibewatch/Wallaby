@@ -5,10 +5,10 @@ import { ActionForm } from "@/components/action-form";
 import { QueueButton } from "@/components/listening/queue-button";
 import { toggleArchived, toggleStarred } from "@/lib/actions";
 import { entryHref } from "@/lib/entry-list";
+import { mediaThumbnail } from "@/lib/media-access";
 import { originalHref } from "@/lib/original-link";
 import { clampProgress, isFinished, isStarted, progressLabel } from "@/lib/reading-progress";
 import { searchSnippet, type LibraryEntry, type SearchTokens } from "@/lib/search";
-import { cssUrl } from "@/lib/text";
 
 export function EntryCard({ entry, list = "", selectionFormId, highlight = null, compact = false, displayThumbnail = true, readingSpeed = 200 }: {
   entry: LibraryEntry;
@@ -32,7 +32,8 @@ export function EntryCard({ entry, list = "", selectionFormId, highlight = null,
     <article className={`entry-card${compact ? " compact" : ""}${displayThumbnail ? "" : " no-thumbnail"}`} data-entry-card={entry.id}>
       {selectionFormId ? <input className="entry-select" type="checkbox" name="ids" value={entry.id} form={selectionFormId} aria-label={`Select ${entry.title}`} /> : null}
       {displayThumbnail ? <Link href={href} className="entry-cover" aria-hidden="true" tabIndex={-1}>
-        {entry.previewPicture ? <span style={{ backgroundImage: cssUrl(entry.previewPicture) }} /> : <span className="cover-placeholder"><span>{entry.domainName?.slice(0, 1).toUpperCase() ?? "W"}</span><small>{entry.domainName ?? "Saved reading"}</small></span>}
+        {/* eslint-disable-next-line @next/next/no-img-element -- stored images have their own thumbnails (/media/<id>?w=), and next/image would fetch any site's images from the server */}
+        {entry.previewPicture ? <img src={mediaThumbnail(entry.previewPicture, 640)} alt="" loading="lazy" decoding="async" /> : <span className="cover-placeholder"><span>{entry.domainName?.slice(0, 1).toUpperCase() ?? "W"}</span><small>{entry.domainName ?? "Saved reading"}</small></span>}
       </Link> : null}
       <div className="entry-card-body">
         <div className="entry-meta">

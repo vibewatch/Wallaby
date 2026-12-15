@@ -1,5 +1,6 @@
 package com.vibewatch.wallaby.ui
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vibewatch.wallaby.app.AppLocks
 import com.vibewatch.wallaby.app.wallaby
 import com.vibewatch.wallaby.core.security.AppLock
@@ -42,7 +43,6 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -88,7 +88,7 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onFeeds: () -> Unit, bot
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val resources = LocalResources.current
-    val preferences by graph.preferences.collectAsState()
+    val preferences by graph.preferences.collectAsStateWithLifecycle()
     val offline = graph.offlineSettings
     var offlineEnabled by remember { mutableStateOf(offline.enabled) }
     var limit by remember { mutableIntStateOf(offline.limitMb) }

@@ -100,7 +100,7 @@ class ListenWidgetTest {
 
     private class Player : PcmPlayer {
         var paused = false
-        override suspend fun play(samples: FloatArray, sampleRate: Int, onPosition: (Long) -> Unit) {
+        override suspend fun play(samples: FloatArray, sampleRate: Int, following: () -> Boolean, onPosition: (Long) -> Unit) {
             var at = 0L
             while (at < 400) { delay(50); if (!paused) at += 50; onPosition(at) }
         }

@@ -5,7 +5,7 @@ import { notFound } from "next/navigation";
 
 import { db } from "@/lib/db";
 import { originalHref } from "@/lib/original-link";
-import { cssUrl } from "@/lib/text";
+import { lazyMedia } from "@/lib/text";
 
 type PageProps = { params: Promise<{ token: string }> };
 
@@ -34,8 +34,9 @@ export default async function SharedEntryPage({ params }: PageProps) {
             {originalHref({ ...entry, originalPath: null }) ? <a href={entry.url} target="_blank" rel="noopener noreferrer">Original <ExternalLink size={13} /></a> : null}
           </div>
         </header>
-        {entry.previewPicture ? <div className="reader-hero" style={{ backgroundImage: cssUrl(entry.previewPicture) }} /> : null}
-        <div className="article-content" dangerouslySetInnerHTML={{ __html: entry.content }} />
+        {/* eslint-disable-next-line @next/next/no-img-element -- stored images have their own thumbnails (/media/<id>?w=), and next/image would fetch any site's images from the server */}
+        {entry.previewPicture ? <img className="reader-hero" src={entry.previewPicture} alt="" decoding="async" fetchPriority="high" /> : null}
+        <div className="article-content" dangerouslySetInnerHTML={{ __html: lazyMedia(entry.content) }} />
       </article>
       <footer className="shared-footer">Saved and shared with Wallaby.</footer>
     </main>

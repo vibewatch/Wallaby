@@ -183,7 +183,8 @@ private fun SummaryTab(graph: AppGraph, entryId: String, status: AiStatus?, onCh
         scope.launch {
             try {
                 var artifact = graph.api.summary(entryId)
-                while (artifact.pending) { delay(1_500); artifact = graph.api.artifact(artifact.id) }
+                var wait = 1_500L
+                while (artifact.pending) { delay(wait); wait = (wait * 3 / 2).coerceAtMost(15_000); artifact = graph.api.artifact(artifact.id) }
                 summary = Summary.of(artifact) ?: throw WallabyException(artifact.error ?: resources.getString(R.string.studio_error_summary))
                 onCharged()
             } catch (problem: WallabyException) {
@@ -322,8 +323,12 @@ private fun OverviewTab(graph: AppGraph, entryId: String, title: String, status:
     }
     LaunchedEffect(entryId) {
         refresh()
-        // Keep an eye on ones still being written.
-        while (true) { delay(3_000); if (overviews.any { it.pending }) refresh() }
+        // Keep an eye on ones still being written: an overview takes minutes, so less often as it goes.
+        var wait = 3_000L
+        while (true) {
+            delay(wait)
+            if (overviews.any { it.pending }) { refresh(); wait = (wait * 3 / 2).coerceAtMost(20_000) } else wait = 3_000L
+        }
     }
     LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { Spacer(Modifier.height(8.dp)) }

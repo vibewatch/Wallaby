@@ -132,6 +132,12 @@ class WallabyGraph(
     }
 
     fun watchListen(onEach: (ListenState) -> Unit): Watching = watch(listen.states, onEach)
+
+    /** The word being spoken, for the views that highlight it; [watchListen] changes only by sentence. */
+    fun watchWord(onEach: (IntRange?) -> Unit): Watching = watch(narrator.words, onEach)
+
+    /** Whether the app is in front: only then is each word followed (see [Narrator.setFollowing]). */
+    fun setFollowing(on: Boolean) = narrator.setFollowing(on)
     fun watchLibrary(model: LibraryModel, onEach: (LibraryState) -> Unit): Watching = watch(model.state, onEach)
     fun watchPreferences(onEach: (Preferences?) -> Unit): Watching = watch(preferences, onEach)
 
@@ -150,7 +156,8 @@ class WallabyGraph(
      */
     fun prefetch(voice: String, unread: Int, withVoice: Boolean, fetchVoices: Boolean, done: (com.vibewatch.wallaby.core.offline.PrefetchReport?) -> Unit): Cancellable {
         val job = scope.launch {
-            val report = runCatching { library.sync(); library.prefetch(NarrationVoice.preference(voice), unread, withVoice, images = fetchVoices, prepareVoice = if (fetchVoices) { download -> modelFiles.get(download.model); modelFiles.get(download.voice) } else null) }.getOrNull()
+            // prefetch sends what is waiting first itself.
+            val report = runCatching { library.prefetch(NarrationVoice.preference(voice), unread, withVoice, images = fetchVoices, prepareVoice = if (fetchVoices) { download -> modelFiles.get(download.model); modelFiles.get(download.voice) } else null) }.getOrNull()
             done(report)
         }
         return Cancellable { job.cancel() }

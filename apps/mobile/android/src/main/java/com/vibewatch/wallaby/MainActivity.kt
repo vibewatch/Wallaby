@@ -1,5 +1,6 @@
 package com.vibewatch.wallaby
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
@@ -15,7 +16,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -73,6 +73,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onStart() {
         super.onStart()
+        wallaby.visible = true
         locked.value = wallaby.appLock.returned()
         hideFromRecents(wallaby.appLock.enabled)
     }
@@ -123,7 +124,10 @@ class MainActivity : FragmentActivity() {
     /** Leaving the app: the queue may have changed, so the widget catches up. */
     override fun onStop() {
         super.onStop()
-        if (!isChangingConfigurations) wallaby.appLock.left()
+        if (!isChangingConfigurations) {
+            wallaby.appLock.left()
+            wallaby.visible = false
+        }
         wallaby.graph?.widgetFeed?.refresh()
     }
 
@@ -135,8 +139,8 @@ class MainActivity : FragmentActivity() {
         setContent {
             WallabyTheme {
                 Surface {
-                    val graph by wallaby.graphs.collectAsState()
-                    val rejected by wallaby.rejected.collectAsState()
+                    val graph by wallaby.graphs.collectAsStateWithLifecycle()
+                    val rejected by wallaby.rejected.collectAsStateWithLifecycle()
                     // Not over the lock screen: only the reader may switch this phone to another instance.
                     if (graph == null || !locked.value) pendingLink.value?.let { candidate -> ConfirmConnection(candidate, graph?.connection) }
                     val current = graph
@@ -253,7 +257,7 @@ class MainActivity : FragmentActivity() {
         requestedRoute.value?.let { route -> if (stack.lastOrNull() != route) stack = stack + route; requestedRoute.value = null }
         fun push(route: String) { stack = stack + route }
         fun pop() { stack = stack.dropLast(1) }
-        val listen by graph.listen.states.collectAsState()
+        val listen by graph.listen.states.collectAsStateWithLifecycle()
         val playing = listen.track != null && listen.narration.status != NarrationStatus.Idle
         val top = stack.lastOrNull()
         val readingTrack = top != null && top.startsWith("entry:") && (listen.track as? Track.Article)?.entryId == top.split(":")[1]

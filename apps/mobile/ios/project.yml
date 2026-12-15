@@ -45,8 +45,8 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         # Listening carries on with the screen off; the offline library refreshes in the background.
-        UIBackgroundModes: [audio, fetch]
-        BGTaskSchedulerPermittedIdentifiers: [com.vibewatch.wallaby.refresh]
+        UIBackgroundModes: [audio, fetch, processing]
+        BGTaskSchedulerPermittedIdentifiers: [com.vibewatch.wallaby.refresh, com.vibewatch.wallaby.keep-offline]
         CFBundleURLTypes:
           - CFBundleURLName: com.vibewatch.wallaby
             CFBundleURLSchemes: [wallaby]

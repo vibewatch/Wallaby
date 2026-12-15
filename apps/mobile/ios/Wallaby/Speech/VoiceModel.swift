@@ -15,7 +15,10 @@ final class VoiceEngine: NSObject, OnnxEngine {
 
     /// [prepared] is true for a model used as it is (Kokoro); Paradee first gets its durations output.
     init(model: Data, prepared: Bool = false) {
-        let threads = Int32(min(4, max(1, ProcessInfo.processInfo.activeProcessorCount)))
+        // Two threads for the small English model: a paragraph need only be ready before the one
+        // playing ends, and fewer threads keep the work off the performance cores. The much larger
+        // Chinese model (prepared) gets up to four, to keep ahead of the voice.
+        let threads = Int32(min(prepared ? 4 : 2, max(1, ProcessInfo.processInfo.activeProcessorCount)))
         let size = 512
         var message = [CChar](repeating: 0, count: size)
         if model.isEmpty {

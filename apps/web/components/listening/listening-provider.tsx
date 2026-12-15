@@ -136,7 +136,8 @@ type ListeningContext = {
   naturalBlocked: boolean;
   naturalReason: string;
   sleep: SleepChoice | null;
-  sleepRemainingMs: number | null;
+  /** When a timed sleep stop comes (epoch milliseconds); the bar counts down to it itself. */
+  sleepEndsAt: number | null;
   queueVersion: number;
   play(track: Track, from?: number): void;
   playQueue(itemId?: string): Promise<void>;
@@ -180,7 +181,7 @@ export function ListeningProvider({ children, naturalAccess, autoArchiveListened
   const [browserVoice, setBrowserVoice] = useState("");
   const [supported, setSupported] = useState(true);
   const [sleep, setSleepChoice] = useState<SleepChoice | null>(null);
-  const [sleepRemainingMs, setSleepRemainingMs] = useState<number | null>(null);
+  const [sleepEndsAt, setSleepEndsAt] = useState<number | null>(null);
   const [queueVersion, setQueueVersion] = useState(0);
   // Listening time and completions for the instance's own metrics; `playing` already tracks pauses.
   const { completed } = useListenMetrics(track?.kind === "entry" ? track.id : undefined, playing);
@@ -327,7 +328,7 @@ export function ListeningProvider({ children, naturalAccess, autoArchiveListened
     volumeRef.current = 1;
     if (audioRef.current) audioRef.current.volume = 1;
     setSleepChoice(choice);
-    setSleepRemainingMs(null);
+    setSleepEndsAt(choice?.kind === "minutes" ? Date.now() + choice.minutes * 60_000 : null);
     if (!choice) return;
     sleepRef.current = new SleepTimer(choice, {
       onVolume: (volume) => {
@@ -532,7 +533,7 @@ export function ListeningProvider({ children, naturalAccess, autoArchiveListened
     setLoading(null);
     volumeRef.current = 1;
     if (audio) audio.volume = 1;
-    if (sleepRef.current && !sleepRef.current.active) { sleepRef.current = null; setSleepChoice(null); setSleepRemainingMs(null); }
+    if (sleepRef.current && !sleepRef.current.active) { sleepRef.current = null; setSleepChoice(null); setSleepEndsAt(null); }
     report(currentRef.current, { now: true });
   }, [report, stopAll]);
 
@@ -665,14 +666,6 @@ export function ListeningProvider({ children, naturalAccess, autoArchiveListened
     session.playbackState = playing ? "playing" : "paused";
   }, [playing, track]);
 
-  // The sleep timer's countdown, for the bar.
-  useEffect(() => {
-    if (!sleep || sleep.kind !== "minutes") return;
-    const update = () => setSleepRemainingMs(sleepRef.current?.remainingMs() ?? null);
-    const interval = setInterval(update, 1_000);
-    return () => clearInterval(interval);
-  }, [sleep]);
-
   useEffect(() => () => { stopAll(); resetSpeech(); }, [resetSpeech, stopAll]);
 
   function markSpokenWord(audio: HTMLAudioElement) {
@@ -724,9 +717,9 @@ export function ListeningProvider({ children, naturalAccess, autoArchiveListened
   const value = useMemo<ListeningContext>(() => ({
     track, current, total: track ? trackTexts(track).length : 0, playing, loading, error, notice,
     mode: mode === "natural" && !naturalBlocked ? "natural" : "browser",
-    speed, naturalVoice, browserVoices, browserVoice, naturalAccess, naturalBlocked, naturalReason, sleep, sleepRemainingMs, queueVersion,
+    speed, naturalVoice, browserVoices, browserVoice, naturalAccess, naturalBlocked, naturalReason, sleep, sleepEndsAt, queueVersion,
     play, playQueue, toggle, jump, close, switchMode, chooseNaturalVoice, chooseBrowserVoice, chooseSpeed, setSleep, attachReader, queueChanged,
-  }), [attachReader, browserVoice, browserVoices, chooseBrowserVoice, chooseNaturalVoice, chooseSpeed, close, current, error, jump, loading, mode, naturalAccess, naturalBlocked, naturalReason, naturalVoice, notice, play, playQueue, playing, queueChanged, queueVersion, setSleep, sleep, sleepRemainingMs, speed, switchMode, toggle, track]);
+  }), [attachReader, browserVoice, browserVoices, chooseBrowserVoice, chooseNaturalVoice, chooseSpeed, close, current, error, jump, loading, mode, naturalAccess, naturalBlocked, naturalReason, naturalVoice, notice, play, playQueue, playing, queueChanged, queueVersion, setSleep, sleep, sleepEndsAt, speed, switchMode, toggle, track]);
 
   return (
     <Context.Provider value={value}>

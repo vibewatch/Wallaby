@@ -22,6 +22,8 @@ struct ReaderScreen: View {
     @State private var annotations: [Annotation] = []
     @State private var translation: Translation?
     @State private var translating = false
+    /// Asking after a translation being made: stops when the reader leaves the article.
+    @State private var translationTask: Task<Void, Never>?
     @State private var following = true
     /// Read further on another device than the copy kept here: the place to move to, unless the reader has scrolled.
     @State private var jumpTo: Double?
@@ -36,6 +38,10 @@ struct ReaderScreen: View {
     @State private var confirmDelete = false
     @State private var notice: String?
     @State private var started = false
+    /// The page and the paragraphs as last made, so drawing the screen again (as the place or the
+    /// voice moves) doesn't make the whole article again.
+    @State private var document = Remembered<DocumentInputs, String>()
+    @State private var shownParagraphs = Remembered<ParagraphInputs, [TextParagraph]>()
 
     private var listen: ListenState? { app.listen }
     private var listeningHere: Bool {
@@ -84,14 +90,17 @@ struct ReaderScreen: View {
             .task { await load() }
             .task(id: textMode) { await loadText() }
             .task {
-                // Save the reading position every few seconds while reading, and once more on leaving.
+                // Save the reading position at most every half minute while reading (each save wakes
+                // the radio), and once more on leaving.
                 var saved = -1.0
                 while !Task.isCancelled {
-                    try? await Task.sleep(for: .seconds(5))
+                    try? await Task.sleep(for: .seconds(30))
                     if entry != nil && progress > saved + 0.02 { saved = progress; graph.saveProgress(entryId: entryId, fraction: progress) }
                 }
             }
             .onDisappear {
+                translationTask?.cancel()
+                translationTask = nil
                 guard entry != nil else { return }
                 graph.saveProgress(entryId: entryId, fraction: progress)
                 app.libraryModel?.progressed(id: entryId, fraction: progress)
@@ -110,7 +119,9 @@ struct ReaderScreen: View {
             if textMode {
                 if let paragraphs {
                     TextReader(
-                        paragraphs: ArticleText.shared.paragraphs(texts: paragraphs, annotations: annotations, translation: translation?.paragraphs),
+                        paragraphs: shownParagraphs.value(for: ParagraphInputs(texts: paragraphs, annotations: annotations, translation: translation)) {
+                            ArticleText.shared.paragraphs(texts: paragraphs, annotations: annotations, translation: translation?.paragraphs)
+                        },
                         style: style,
                         narration: listeningHere ? listen?.narration : nil,
                         following: following,
@@ -122,7 +133,9 @@ struct ReaderScreen: View {
                 }
             } else {
                 ArticleWebView(
-                    html: ReaderDocumentKt.readerDocument(entry: entry, dark: colorScheme == .dark, style: style),
+                    html: document.value(for: DocumentInputs(entry: entry, dark: colorScheme == .dark, style: style)) {
+                        ReaderDocumentKt.readerDocument(entry: entry, dark: colorScheme == .dark, style: style)
+                    },
                     baseURL: URL(string: graph.connection.baseUrl + "/"),
                     initialProgress: entry.readingProgress,
                     jumpTo: jumpTo,
@@ -390,14 +403,18 @@ struct ReaderScreen: View {
 
     private func translate() {
         translating = true
-        Task {
+        translationTask?.cancel()
+        translationTask = Task {
             defer { translating = false }
             do {
                 let language: String?
                 if let known = graph.preferences.value as? Preferences { language = known.translationLanguage } else { language = try await graph.loadPreferences()?.translationLanguage }
                 var artifact = try await graph.api.requestArtifact(kind: "translation", entryId: entryId, notebookId: nil, language: language, regenerate: false)
+                // Soon at first, then less often: a long translation needn't be asked about every two seconds.
+                var wait = 2.0
                 while artifact.pending {
-                    try await Task.sleep(for: .seconds(2))
+                    try await Task.sleep(for: .seconds(wait))
+                    wait = min(wait * 1.5, 15)
                     artifact = try await graph.api.artifact(id: artifact.id)
                 }
                 guard let made = Translation.Companion.shared.of(artifact: artifact) else {
@@ -406,7 +423,10 @@ struct ReaderScreen: View {
                 }
                 translation = made
                 textMode = true
+            } catch is CancellationError {
+                return
             } catch {
+                guard !Task.isCancelled else { return }
                 notice = error.wallaby?.code == "plan_required" ? "Translations come with Wallaby Plus. See Plans on the web." : error.message
             }
         }
@@ -464,4 +484,36 @@ struct ReaderScreen: View {
             }
         }
     }
+}
+
+/// The last value made from inputs equal to these, kept between drawings of a view.
+final class Remembered<Inputs: Equatable, Value> {
+    private var inputs: Inputs?
+    private var kept: Value?
+
+    func value(for inputs: Inputs, make: () -> Value) -> Value {
+        if let kept, self.inputs == inputs { return kept }
+        let made = make()
+        self.inputs = inputs
+        kept = made
+        return made
+    }
+}
+
+/// What the article's page is made from: the entry as loaded (the same object until it is loaded again), the colours and the style.
+struct DocumentInputs: Equatable {
+    let entry: Entry
+    let dark: Bool
+    let style: ReaderStyle
+
+    static func == (a: DocumentInputs, b: DocumentInputs) -> Bool { a.entry === b.entry && a.dark == b.dark && a.style == b.style }
+}
+
+/// What the plain paragraphs are made from.
+struct ParagraphInputs: Equatable {
+    let texts: [String]
+    let annotations: [Annotation]
+    let translation: Translation?
+
+    static func == (a: ParagraphInputs, b: ParagraphInputs) -> Bool { a.texts == b.texts && a.annotations == b.annotations && a.translation === b.translation }
 }

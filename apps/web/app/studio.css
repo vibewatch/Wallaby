@@ -124,7 +124,7 @@
 /* Listen */
 .listen-button { margin-left: auto; padding: 4px 10px; display: inline-flex; align-items: center; gap: 5px; color: var(--forest); background: var(--forest-soft); border: 0; border-radius: 14px; font-size: .7rem; font-weight: 700; }
 .listen-button.active { color: var(--on-accent); background: var(--forest); }
-.listen-bar { position: fixed; z-index: 40; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); width: min(620px, calc(100vw - 24px)); padding: 10px 12px; display: flex; align-items: center; gap: 12px; color: var(--ink); background: var(--blur-surface); border: 1px solid var(--line-strong); border-radius: 14px; box-shadow: 0 12px 36px var(--shadow-strong); backdrop-filter: blur(14px); transform: translateX(-50%); font-family: var(--sans); }
+.listen-bar { position: fixed; z-index: 40; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); width: min(620px, calc(100vw - 24px)); padding: 10px 12px; display: flex; align-items: center; gap: 12px; color: var(--ink); background: var(--bar-surface); border: 1px solid var(--line-strong); border-radius: 14px; box-shadow: 0 12px 36px var(--shadow-strong); transform: translateX(-50%); font-family: var(--sans); }
 .listen-controls { display: flex; align-items: center; gap: 4px; }
 .listen-controls button, .listen-close { width: 34px; height: 34px; display: grid; place-items: center; color: var(--ink); background: none; border: 0; border-radius: 50%; }
 .listen-controls button:hover, .listen-close:hover { background: var(--sunken); }

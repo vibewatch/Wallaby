@@ -1,5 +1,7 @@
 package com.vibewatch.wallaby.ui
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -58,6 +60,8 @@ fun ArticleTextView(
     paragraphs: List<TextParagraph>,
     style: ReaderStyle,
     narration: NarrationState?,
+    /** The word being spoken ([com.vibewatch.wallaby.core.speech.Narrator.words]); only the paragraph read redraws as it moves. */
+    words: StateFlow<IntRange?>,
     list: LazyListState,
     following: Boolean,
     onHighlight: (paragraph: Int, range: IntRange) -> Unit,
@@ -83,7 +87,7 @@ fun ArticleTextView(
                     SelectableParagraph(
                         paragraph = paragraph,
                         style = style,
-                        word = if (current) narration?.word else null,
+                        word = if (current) words.collectAsStateWithLifecycle().value else null,
                         onSelection = { range -> selection = if (range.collapsed) selection?.takeIf { it.first != paragraph.index } else paragraph.index to range },
                     )
                     paragraph.translation?.let {

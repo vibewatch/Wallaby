@@ -70,6 +70,9 @@ struct ArticleWebView: UIViewRepresentable {
         private var jumpedFrom: Double?
         private var last = 0.0
         private var restoring = false
+        /// The place last handed to the screen: scrolling moves it every frame, the screen hears of
+        /// it only in steps of half a percent (and at either end), so it isn't redrawn every frame.
+        private var reported = -1.0
 
         init(_ parent: ArticleWebView) { self.parent = parent }
 
@@ -98,7 +101,10 @@ struct ArticleWebView: UIViewRepresentable {
                             self.jumpedFrom = nil
                         }
                         self.progress = fraction
-                        self.parent.onProgress(fraction)
+                        if abs(fraction - self.reported) >= 0.005 || (fraction != self.reported && (fraction == 0 || fraction == 1)) {
+                            self.reported = fraction
+                            self.parent.onProgress(fraction)
+                        }
                     }
                 }
             }

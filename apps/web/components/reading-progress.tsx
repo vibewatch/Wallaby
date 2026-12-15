@@ -31,6 +31,7 @@ export function ReadingProgress({ entryId, initialProgress, archiveOnFinish }: P
   const saved = useRef(clampProgress(initialProgress));
   const latest = useRef(clampProgress(initialProgress));
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const bar = useRef<HTMLSpanElement>(null);
   // Whether we resume depends only on the stored value, so it is derived rather
   // than discovered in the effect that performs the scroll.
   const resuming = shouldResume(initialProgress) && !dismissed;
@@ -69,9 +70,17 @@ export function ReadingProgress({ entryId, initialProgress, archiveOnFinish }: P
       if (link && target.contains(link)) jumpedFrom ??= latest.current;
     };
 
+    // Scroll events come faster than frames: the work is done once a frame. The bar is drawn
+    // directly; React re-renders only when the whole percent the bar announces changes.
+    let frame = 0;
     const onScroll = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
+    const update = () => {
+      frame = 0;
       const value = measure();
-      setProgress(value);
+      if (bar.current) bar.current.style.transform = `scaleX(${value})`;
+      setProgress((current) => (progressPercent(current) === progressPercent(value) ? current : value));
       jumpedFrom = stillAway(jumpedFrom, value);
       if (jumpedFrom !== null) return;
       latest.current = value;
@@ -105,9 +114,10 @@ export function ReadingProgress({ entryId, initialProgress, archiveOnFinish }: P
       const span = Math.max(1, target.offsetHeight - window.innerHeight * 0.65);
       window.scrollTo({ top: top + start * span - window.innerHeight * 0.65, behavior: "instant" as ScrollBehavior });
     }
-    onScroll();
+    update();
 
     return () => {
+      cancelAnimationFrame(frame);
       window.removeEventListener("scroll", onScroll);
       target.removeEventListener("click", onJump);
       window.removeEventListener("resize", onScroll);
@@ -121,7 +131,7 @@ export function ReadingProgress({ entryId, initialProgress, archiveOnFinish }: P
   return (
     <>
       <div className="reading-progress-bar" role="progressbar" aria-label="Reading progress" aria-valuenow={progressPercent(progress)} aria-valuemin={0} aria-valuemax={100}>
-        <span style={{ transform: `scaleX(${clampProgress(progress)})` }} />
+        <span ref={bar} style={{ transform: `scaleX(${clampProgress(progress)})` }} />
       </div>
       {resuming ? (
         <div className="resume-notice" role="status">

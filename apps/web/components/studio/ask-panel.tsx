@@ -50,6 +50,8 @@ export function AskPanel({ target, initialMessages, access, suggestions = [], pl
   const blocked = !access.available || !access.included;
 
   const scrollToEnd = () => requestAnimationFrame(() => listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: scrollBehavior() }));
+  // While an answer streams in, its text is drawn and scrolled to once a frame, not on every piece.
+  const frame = useRef(0);
 
   const asked = useRef(false);
   useEffect(() => {
@@ -79,6 +81,14 @@ export function AskPanel({ target, initialMessages, access, suggestions = [], pl
       const decoder = new TextDecoder();
       let buffer = "";
       let written = "";
+      const show = () => {
+        if (frame.current) return;
+        frame.current = requestAnimationFrame(() => {
+          frame.current = 0;
+          setStreaming(written);
+          listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: "instant" as ScrollBehavior });
+        });
+      };
       for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
@@ -89,7 +99,7 @@ export function AskPanel({ target, initialMessages, access, suggestions = [], pl
           buffer = buffer.slice(newline + 1);
           if (!line.trim()) continue;
           const event = JSON.parse(line) as { type: string; text?: string; message?: ChatMessage | string };
-          if (event.type === "delta" && event.text) { written += event.text; setStreaming(written); scrollToEnd(); }
+          if (event.type === "delta" && event.text) { written += event.text; show(); }
           else if (event.type === "done" && event.message && typeof event.message === "object") {
             const answer = event.message;
             setMessages((current) => [...current, answer]);
@@ -101,6 +111,8 @@ export function AskPanel({ target, initialMessages, access, suggestions = [], pl
       setMessages((current) => current.filter((message) => !message.id.startsWith("pending-") || message.content !== text));
       setDraft(text);
     } finally {
+      cancelAnimationFrame(frame.current);
+      frame.current = 0;
       setStreaming(null);
       scrollToEnd();
     }

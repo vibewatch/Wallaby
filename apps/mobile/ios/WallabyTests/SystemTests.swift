@@ -14,7 +14,7 @@ final class SystemTests: XCTestCase {
     private func state(_ status: NarrationStatus, paragraph: Int32 = 2, speed: Float = 1.5) -> ListenState {
         let narration = NarrationState(
             status: status, paragraph: paragraph, paragraphCount: 5, text: "The moon pulls on the oceans.",
-            sentence: nil, word: nil, voice: NarrationVoice.heart, speed: speed, message: nil, errorCode: nil,
+            sentence: nil, voice: NarrationVoice.heart, speed: speed, message: nil, errorCode: nil,
             chineseVoice: NarrationVoice.entries.first { $0.language == "zh" }!, language: "en", download: nil
         )
         let track = Track.Article(entryId: "e1", title: "How tides work", site: "tides.example", imageUrl: nil, resumeParagraph: nil, queueItemId: nil)
@@ -205,6 +205,7 @@ final class SystemTests: XCTestCase {
         XCTAssertFalse(ids.contains { graph.library.isOffline(id: $0) }, "Nothing is kept before the refresh")
 
         await BackgroundRefresh.refresh()
+        await BackgroundRefresh.keepOffline()
 
         for id in ids { XCTAssertTrue(graph.library.isOffline(id: id), "\(id) is kept for offline") }
         // Plans are kept under the voice preference they were asked for: the English voice, then the Chinese one.

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { ArtifactView, formatDuration, type ArtifactData } from "@/components/studio/artifact-view";
 import { UpgradeNote, type FeatureAccess } from "@/components/studio/upgrade-note";
+import { pollDelay, visibleDelay } from "@/lib/polling";
 
 export type StudioKindOption = { kind: string; label: string; description: string; credits: number; feature: string; featureLabel: string; access: FeatureAccess };
 
@@ -27,16 +28,24 @@ export function StudioPanel({ target, options, initialArtifacts }: { target: { e
   const [starting, setStarting] = useState<string | null>(null);
   const pending = artifacts.filter((artifact) => artifact.status === "queued" || artifact.status === "running").map((artifact) => artifact.id).join(",");
 
-  const refresh = useCallback(async (ids: string[]) => {
-    const updates = await Promise.all(ids.map((id) => fetch(`/api/ai/artifacts/${id}`).then((response) => (response.ok ? response.json() as Promise<ArtifactData> : null)).catch(() => null)));
+  const refresh = useCallback(async (ids: string[], signal: AbortSignal) => {
+    const updates = await Promise.all(ids.map((id) => fetch(`/api/ai/artifacts/${id}`, { signal }).then((response) => (response.ok ? response.json() as Promise<ArtifactData> : null)).catch(() => null)));
+    if (signal.aborted) return;
     setArtifacts((current) => current.map((artifact) => updates.find((update) => update?.id === artifact.id) ?? artifact));
     for (const update of updates) if (update?.status === "ready") reveal(update.id);
   }, [reveal]);
 
+  // Work being made is checked soon at first, then less often, and not while the tab is hidden.
   useEffect(() => {
     if (!pending) return;
-    const timer = setInterval(() => void refresh(pending.split(",")), 3_000);
-    return () => clearInterval(timer);
+    const controller = new AbortController();
+    void (async () => {
+      for (let attempt = 0; !controller.signal.aborted; attempt += 1) {
+        await visibleDelay(pollDelay(attempt), controller.signal);
+        await refresh(pending.split(","), controller.signal);
+      }
+    })().catch(() => undefined);
+    return () => controller.abort();
   }, [pending, refresh]);
 
   async function create(kind: string) {

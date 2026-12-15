@@ -25,10 +25,24 @@ class WallabyApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         AppDiagnostics.install(this)
+        // Preview images are kept on disk too, so a card seen before isn't downloaded again after
+        // the app restarts (stored images are immutable; others follow their own caching headers).
+        runCatching { android.net.http.HttpResponseCache.install(java.io.File(cacheDir, "images"), 32L * 1024 * 1024) }
         connections.load()?.let { open(it) }
     }
 
     val graph: AppGraph? get() = mutableGraph.value
+
+    /**
+     * Whether the app's screen is showing. Only then does the voice follow each word for the
+     * highlight; listening with the screen off or another app in front looks at the position
+     * now and then, which lets the phone sleep between.
+     */
+    var visible = false
+        set(value) {
+            field = value
+            graph?.narrator?.setFollowing(value)
+        }
 
     fun connect(connection: Connection) {
         // Another instance (a connect link): what this phone keeps, and changes not yet sent, belong
@@ -55,7 +69,7 @@ class WallabyApplication : Application() {
         mutableGraph.value?.let { it.close(); if (keepChanges) it.library.clearKeepingChanges() else it.library.clear() }
         mutableGraph.value = null
         connections.clear()
-        if (!keepChanges) KeystoreSealer.forget()
+        if (!keepChanges) KeystoreSealer.forget(filesDir)
         ListenWidgetUpdates.show(this, ListenWidgets.disconnected)
     }
 
@@ -64,7 +78,7 @@ class WallabyApplication : Application() {
         mutableGraph.value = AppGraph(this, connection) {
             rejected.value = connection.baseUrl
             disconnect(keepChanges = true)
-        }
+        }.also { it.narrator.setFollowing(visible) }
         BackgroundWork.schedule(this)
     }
 }

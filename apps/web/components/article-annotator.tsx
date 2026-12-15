@@ -20,11 +20,15 @@ export function ArticleAnnotator({ entryId, html, annotations }: { entryId: stri
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Whether the article in the page carries marks drawn here, which must go before drawing again. */
+  const drawn = useRef(false);
 
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
-    root.innerHTML = html;
+    // The server's markup is the article as is: it is only parsed and laid out again to clear old marks.
+    if (drawn.current) root.innerHTML = html;
+    drawn.current = annotations.length > 0;
     const blocks = readableBlocks(root);
     // Anchors are the server's location in the readable paragraphs, shared with the apps; older
     // highlights fall back to the browser's own selector. Either is used only while it still covers
@@ -52,18 +56,27 @@ export function ArticleAnnotator({ entryId, html, annotations }: { entryId: stri
   }, [annotations, html]);
 
   useEffect(() => {
+    // Selections change on every step of a drag (and of keyboard selection): the selection is read
+    // once it has settled, not on each step.
+    let settle: ReturnType<typeof setTimeout> | undefined;
     function handleSelectionChange() {
-      const root = rootRef.current;
-      const pending = root ? pendingSelection(root) : null;
-      if (pending) {
-        setSelection(pending);
-        setNote("");
-        setError(null);
-      }
+      clearTimeout(settle);
+      settle = setTimeout(() => {
+        const root = rootRef.current;
+        const pending = root ? pendingSelection(root) : null;
+        if (pending) {
+          setSelection(pending);
+          setNote("");
+          setError(null);
+        }
+      }, 200);
     }
     document.addEventListener("selectionchange", handleSelectionChange);
     rootRef.current?.setAttribute("data-annotator-ready", "true");
-    return () => document.removeEventListener("selectionchange", handleSelectionChange);
+    return () => {
+      clearTimeout(settle);
+      document.removeEventListener("selectionchange", handleSelectionChange);
+    };
   }, []);
 
   function captureSelection() {
@@ -121,16 +134,35 @@ function pendingSelection(root: Node): PendingSelection | null {
   if (!root.contains(range.startContainer) || !root.contains(range.endContainer)) return null;
   const quote = browserSelection.toString().replace(/\s+/g, " ").trim().slice(0, 10_000);
   if (!quote) return null;
-  const before = document.createRange();
-  before.selectNodeContents(root);
-  before.setEnd(range.startContainer, range.startOffset);
-  const after = document.createRange();
-  after.selectNodeContents(root);
-  after.setStart(range.endContainer, range.endOffset);
   return {
     quote,
-    prefix: before.toString().replace(/\s+/g, " ").slice(-contextLength),
-    suffix: after.toString().replace(/\s+/g, " ").slice(0, contextLength),
+    prefix: context(root, range, "before"),
+    suffix: context(root, range, "after"),
     range: selectorFromRange(root, range),
   };
+}
+
+/**
+ * The [contextLength] characters (whitespace collapsed) just before or after [range] in [root].
+ * Only the blocks next to the selection are read, a few more while they are too short, rather than
+ * the whole article each time.
+ */
+function context(root: Node, range: Range, side: "before" | "after"): string {
+  // The child of [root] holding the selection's edge, then its neighbours one by one, then all of it.
+  let reach: Node = side === "before" ? range.startContainer : range.endContainer;
+  while (reach !== root && reach.parentNode && reach.parentNode !== root) reach = reach.parentNode;
+  const around = document.createRange();
+  for (;;) {
+    if (reach === root) around.selectNodeContents(root);
+    if (side === "before") {
+      if (reach !== root) around.setStart(reach, 0);
+      around.setEnd(range.startContainer, range.startOffset);
+    } else {
+      if (reach !== root) around.setEndAfter(reach);
+      around.setStart(range.endContainer, range.endOffset);
+    }
+    const text = around.toString().replace(/\s+/g, " ");
+    if (text.length > contextLength || reach === root) return side === "before" ? text.slice(-contextLength) : text.slice(0, contextLength);
+    reach = (side === "before" ? reach.previousSibling : reach.nextSibling) ?? root;
+  }
 }

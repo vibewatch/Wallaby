@@ -23,6 +23,14 @@ struct PendingLink: Identifiable {
     }
 }
 
+/// The word being spoken, apart from [AppModel.listen]: only the views that highlight it read it,
+/// so the rest of the app isn't drawn again for every word.
+@MainActor
+@Observable
+final class Spoken {
+    fileprivate(set) var word: KotlinIntRange?
+}
+
 /// The connection and its graph for every screen, Now Playing, and background refresh.
 @MainActor
 @Observable
@@ -30,8 +38,10 @@ final class AppModel {
     static let shared = AppModel()
 
     private(set) var graph: WallabyGraph?
-    /// The listening session as it changes; nil while not connected.
+    /// The listening session as it changes (by paragraph and sentence); nil while not connected.
     private(set) var listen: ListenState?
+    /// The word being spoken, for the views that highlight it.
+    let spoken = Spoken()
     /// Set when the instance rejected the token, for the connect screen to explain.
     var rejectedAddress: String?
     var pendingLink: PendingLink?
@@ -56,6 +66,9 @@ final class AppModel {
     @ObservationIgnored let settings = AppSettings()
     @ObservationIgnored private var watching: Watching?
     @ObservationIgnored private var watchingWidget: Watching?
+    @ObservationIgnored private var watchingWord: Watching?
+    /// Whether the app is in front, so the voice follows each word for the highlight.
+    @ObservationIgnored private var following = true
     @ObservationIgnored private lazy var nowPlaying = NowPlaying(app: self)
     @ObservationIgnored private lazy var liveListening = LiveListening()
 
@@ -143,6 +156,14 @@ final class AppModel {
 
     func left() {
         lock.left()
+    }
+
+    /// In front or not: with no screen showing the words, the voice stops following each one, so
+    /// listening with the phone locked wakes it only now and then.
+    func setFollowing(_ on: Bool) {
+        following = on
+        graph?.setFollowing(on: on)
+        if !on { spoken.word = nil }
     }
 
     /// Asks for Face ID, Touch ID or the passcode; the library shows once it is given.
@@ -245,11 +266,13 @@ final class AppModel {
             onRejected: { [weak self] in self?.rejected(connection) }
         )
         self.graph = graph
+        graph.setFollowing(on: following)
         watching = graph.watchListen { [weak self] state in
             self?.listen = state
             self?.nowPlaying.update(state)
             self?.liveListening.update(state)
         }
+        watchingWord = graph.watchWord { [weak self] word in self?.spoken.word = word }
         nowPlaying.attach()
         watchingWidget = graph.watchWidget { [weak self] widget in self?.publishWidget(widget.toJson()) }
         Task { _ = try? await graph.loadPreferences() }
@@ -266,6 +289,9 @@ final class AppModel {
         watching = nil
         watchingWidget?.cancel()
         watchingWidget = nil
+        watchingWord?.cancel()
+        watchingWord = nil
+        spoken.word = nil
         nowPlaying.detach()
         liveListening.end()
         graph?.close()

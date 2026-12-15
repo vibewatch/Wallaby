@@ -2,10 +2,11 @@
 
 import { Languages, Loader2 } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type { FeatureAccess } from "@/components/studio/upgrade-note";
 import { readableBlocks } from "@/lib/ai/blocks";
+import { waitForArtifact } from "@/lib/polling";
 
 type Translation = { id: string; status: string; error: string | null; content: unknown };
 
@@ -69,26 +70,26 @@ export function ParallelTranslation({ entryId, language, languageLabel, credits,
     window.localStorage.setItem(enabledKey, next ? "on" : "off");
   }
 
-  async function waitFor(current: Translation): Promise<Translation> {
-    let latest = current;
-    for (let attempt = 0; (latest.status === "queued" || latest.status === "running") && attempt < 150; attempt += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 2_000));
-      latest = await fetch(`/api/ai/artifacts/${latest.id}`).then((response) => response.json() as Promise<Translation>).catch(() => latest);
-    }
-    return latest;
-  }
+  // Checks stop when the reader leaves the article.
+  const unmounted = useRef<AbortController>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    unmounted.current = controller;
+    return () => controller.abort();
+  }, []);
+
+  const waitFor = (current: Translation) => waitForArtifact(current, { budgetMs: 300_000, signal: unmounted.current?.signal });
 
   // A translation that was already being made when the page opened.
   useEffect(() => {
     if (!initial || (initial.status !== "queued" && initial.status !== "running")) return;
-    let cancelled = false;
-    void waitFor(initial).then((done) => {
-      if (cancelled) return;
+    const controller = new AbortController();
+    void waitForArtifact(initial, { budgetMs: 300_000, signal: controller.signal }).then((done) => {
       setTranslation(done);
       setWorking(false);
       if (done.status === "failed") setError(done.error ?? "The translation could not be made");
-    });
-    return () => { cancelled = true; };
+    }, () => undefined);
+    return () => controller.abort();
   }, [initial]);
 
   async function translate() {

@@ -1,13 +1,14 @@
 "use client";
 
 import { Highlighter, Loader2, NotebookPen, RefreshCw, Sparkles } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { ActionForm } from "@/components/action-form";
 import { AskPanel, type ChatMessage } from "@/components/studio/ask-panel";
 import { ArtifactView, type ArtifactData } from "@/components/studio/artifact-view";
 import { StudioPanel, type StudioKindOption } from "@/components/studio/studio-panel";
 import { UpgradeNote, type FeatureAccess } from "@/components/studio/upgrade-note";
+import { waitForArtifact } from "@/lib/polling";
 import { addEntryToNotebook } from "@/lib/studio-actions";
 
 type Tab = "notes" | "assistant";
@@ -33,6 +34,13 @@ export function ReaderAssistant({ entryId, notes, noteCount, summary: initialSum
   const [summary, setSummary] = useState(initialSummary);
   const [summarizing, setSummarizing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Checks on a summary being made stop when the reader leaves the article.
+  const unmounted = useRef<AbortController>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    unmounted.current = controller;
+    return () => controller.abort();
+  }, []);
 
   useEffect(() => {
     const saved = window.localStorage.getItem(tabKey);
@@ -70,10 +78,7 @@ export function ReaderAssistant({ entryId, notes, noteCount, summary: initialSum
       let body = await response.json().catch(() => null) as (ArtifactData & { error?: { message?: string } }) | null;
       if (!response.ok || !body?.id) throw new Error(body?.error?.message ?? `The summary could not be made (HTTP ${response.status})`);
       // A new summary is made in the background; wait for it.
-      for (let attempt = 0; body && (body.status === "queued" || body.status === "running") && attempt < 60; attempt += 1) {
-        await new Promise((resolve) => setTimeout(resolve, 2_000));
-        body = await fetch(`/api/ai/artifacts/${body.id}`).then((result) => result.json()).catch(() => body);
-      }
+      body = await waitForArtifact(body, { budgetMs: 120_000, signal: unmounted.current?.signal });
       if (body?.status === "failed") throw new Error(body.error ?? "The summary could not be made");
       setSummary(body);
     } catch (failure) {

@@ -1,5 +1,6 @@
 package com.vibewatch.wallaby.ui
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,7 +38,6 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,7 +66,7 @@ import kotlinx.coroutines.launch
 fun QueueScreen(graph: AppGraph, onBack: () -> Unit, bottomInset: Dp = 0.dp) {
     val context = LocalContext.current
     val resources = LocalResources.current
-    val listen by graph.listen.states.collectAsState()
+    val listen by graph.listen.states.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var confirmClear by remember { mutableStateOf(false) }

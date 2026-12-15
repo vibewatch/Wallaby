@@ -1,5 +1,6 @@
 package com.vibewatch.wallaby.ui
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.content.ClipboardManager
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.heightIn
@@ -132,7 +133,6 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -201,7 +201,7 @@ fun LibraryScreen(
         graph.widgetFeed.refresh()
         briefing = latest?.takeIf { it.status == "ready" && it.artifactId != null }
     }
-    val state by model.state.collectAsState()
+    val state by model.state.collectAsStateWithLifecycle()
     // Back from another app (a link shared from the browser, articles archived on the web): the
     // list and the articles kept offline catch up.
     val resumeScope = rememberCoroutineScope()

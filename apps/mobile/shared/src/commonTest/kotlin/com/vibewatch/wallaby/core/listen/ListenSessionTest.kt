@@ -52,7 +52,7 @@ class ListenSessionTest {
         val played = mutableListOf<Float>()
         val volumes = mutableListOf<Float>()
         var paused = false
-        override suspend fun play(samples: FloatArray, sampleRate: Int, onPosition: (Long) -> Unit) {
+        override suspend fun play(samples: FloatArray, sampleRate: Int, following: () -> Boolean, onPosition: (Long) -> Unit) {
             played += samples.firstOrNull() ?: -1f
             var at = 0L
             while (at < 400) {
@@ -111,16 +111,16 @@ class ListenSessionTest {
         assertEquals(3, backend.usage.count { it.kind == "listen_completed" })
     }
 
-    @Test fun resumesWhereTheReaderLeftOffAndReportsAtMostEveryFiveSeconds() = runTest {
+    @Test fun resumesWhereTheReaderLeftOffAndReportsAtMostEveryMinute() = runTest {
         val backend = Backend(mutableListOf())
         backend.sizes["a"] = 1_000
         val session = session(backend)
         session.play(Track.Article("a", "A", resumeParagraph = 12))
         advanceTimeBy(1_000)
         assertEquals("a" to 12, backend.reached.first())
-        advanceTimeBy(20_000)
-        // 21 s at 400 ms a paragraph is ~50 paragraphs' worth, but only a handful of reports.
-        assertTrue(backend.reached.size in 4..6, "reports: ${backend.reached}")
+        advanceTimeBy(150_000)
+        // 151 s at 400 ms a paragraph is ~375 paragraphs' worth, but only a report a minute.
+        assertTrue(backend.reached.size in 3..4, "reports: ${backend.reached}")
         session.pause()
         runCurrent()
         assertEquals(session.state.narration.paragraph, backend.reached.last().second)

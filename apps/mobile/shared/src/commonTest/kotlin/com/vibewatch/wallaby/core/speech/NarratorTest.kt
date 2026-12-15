@@ -3,6 +3,7 @@ package com.vibewatch.wallaby.core.speech
 import com.vibewatch.wallaby.core.api.WallabyException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -31,12 +32,14 @@ class NarratorTest {
         var gate: CompletableDeferred<Unit>? = null
         var rate = 1f
         var paused = false
-        override suspend fun play(samples: FloatArray, sampleRate: Int, onPosition: (Long) -> Unit) {
+        var idled = 0
+        override suspend fun play(samples: FloatArray, sampleRate: Int, following: () -> Boolean, onPosition: (Long) -> Unit) {
             played += samples.size
             onPosition(150)
             gate?.await()
         }
         override fun pause() { paused = true }
+        override fun idle() { idled += 1 }
         override fun resume() { paused = false }
         override fun setSpeed(speed: Float) { rate = speed }
         override fun setVolume(volume: Float) = Unit
@@ -57,6 +60,8 @@ class NarratorTest {
         assertEquals(listOf("af_heart,zf_001" to 0, "af_heart,zf_001" to 2), requests)
         assertEquals(NarrationStatus.Finished, narrator.state.status)
         assertEquals(3, narrator.state.paragraphCount)
+        // Nothing more to play: the audio output may rest.
+        assertEquals(1, player.idled)
     }
 
     @Test fun highlightsTheWordBeingHeardAndPauses() = runTest {
@@ -67,7 +72,7 @@ class NarratorTest {
         // 150 ms in: "Word" (100-200 ms) is being spoken.
         assertEquals(NarrationStatus.Playing, narrator.state.status)
         assertEquals("Word 0.", narrator.state.text)
-        assertEquals(0 until 4, narrator.state.word)
+        assertEquals(0 until 4, narrator.words.value)
         assertEquals(0 until 7, narrator.state.sentence)
         narrator.toggle()
         assertEquals(NarrationStatus.Paused, narrator.state.status)
@@ -76,6 +81,25 @@ class NarratorTest {
         assertEquals(NarrationStatus.Playing, narrator.state.status)
         narrator.setSpeed(1.5f)
         assertEquals(1.5f, player.rate)
+        narrator.release()
+    }
+
+    @Test fun followsTheWordOnlyWhileAScreenShowsIt() = runTest {
+        val player = FakePlayer().apply { gate = CompletableDeferred() }
+        val narrator = narrator(player) { voice, from -> page(voice, from) }
+        narrator.setFollowing(false)
+        val states = mutableListOf<NarrationState>()
+        backgroundScope.launch { narrator.states.collect { states += it } }
+        narrator.start(0)
+        advanceUntilIdle()
+        // With the screen off the sentence is kept (for a highlight from the lock screen), not the word.
+        assertEquals(null, narrator.words.value)
+        assertEquals(0 until 7, narrator.state.sentence)
+        narrator.setFollowing(true)
+        narrator.stop()
+        assertEquals(NarrationStatus.Idle, narrator.state.status)
+        assertEquals(1, player.idled)
+        assertTrue(states.none { it.status == NarrationStatus.Failed })
         narrator.release()
     }
 

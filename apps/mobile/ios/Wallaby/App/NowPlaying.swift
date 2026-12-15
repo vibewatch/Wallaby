@@ -14,6 +14,22 @@ final class NowPlaying {
     private var artwork: MPMediaItemArtwork?
     private var wasPlaying = false
     private var playingBeforeInterruption = false
+    /// What the lock screen shows now: it is written again only when this changes, not for every
+    /// sentence the voice reads (each write is a call into the system's media service).
+    private var shown: Shown?
+    /// Whether the audio session is let go, after the voice stopped or finished.
+    private var released = true
+
+    private struct Shown: Equatable {
+        let key: String
+        let title: String
+        let artist: String
+        let playing: Bool
+        let speed: Float
+        let paragraph: Int32
+        let count: Int32
+        let artwork: Bool
+    }
 
     init(app: AppModel) {
         self.app = app
@@ -77,34 +93,56 @@ final class NowPlaying {
         observers.forEach(NotificationCenter.default.removeObserver)
         observers = []
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        shown = nil
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        released = true
     }
 
     func update(_ state: ListenState) {
         let narration = state.narration
         let playing = narration.status == .playing || narration.status == .preparing
-        if playing && !wasPlaying { try? AVAudioSession.sharedInstance().setActive(true) }
+        if playing && (!wasPlaying || released) {
+            try? AVAudioSession.sharedInstance().setActive(true)
+            released = false
+        }
         wasPlaying = playing
+        // Stopped, finished or failed: nothing will play until the reader asks, so the audio session
+        // is let go (the engine has stopped), letting the hardware rest and other apps' audio resume.
+        let over = narration.status == .idle || narration.status == .finished || narration.status == .failed
+        if over && !released {
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            released = true
+        }
         guard let track = state.track, state.active else {
-            MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
-            MPNowPlayingInfoCenter.default().playbackState = .stopped
+            if shown != nil || MPNowPlayingInfoCenter.default().nowPlayingInfo != nil {
+                MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+                MPNowPlayingInfoCenter.default().playbackState = .stopped
+            }
+            shown = nil
             return
         }
-        var info: [String: Any] = [
-            MPMediaItemPropertyTitle: track.title,
-            MPMediaItemPropertyArtist: [track.subtitle, narration.paragraphCount > 0 ? "Paragraph \(narration.paragraph + 1) of \(narration.paragraphCount)" : nil]
-                .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "),
-            MPNowPlayingInfoPropertyPlaybackRate: playing ? Double(narration.speed) : 0,
-            MPNowPlayingInfoPropertyDefaultPlaybackRate: 1.0,
-            MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
-        ]
-        if narration.paragraphCount > 0 {
-            info[MPNowPlayingInfoPropertyChapterNumber] = Int(narration.paragraph)
-            info[MPNowPlayingInfoPropertyChapterCount] = Int(narration.paragraphCount)
+        let artist = [track.subtitle, narration.paragraphCount > 0 ? "Paragraph \(narration.paragraph + 1) of \(narration.paragraphCount)" : nil]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+        let hasArtwork = artwork != nil && artworkFor == track.key
+        let now = Shown(key: track.key, title: track.title, artist: artist, playing: playing, speed: narration.speed,
+                        paragraph: narration.paragraph, count: narration.paragraphCount, artwork: hasArtwork)
+        if now != shown {
+            shown = now
+            var info: [String: Any] = [
+                MPMediaItemPropertyTitle: track.title,
+                MPMediaItemPropertyArtist: artist,
+                MPNowPlayingInfoPropertyPlaybackRate: playing ? Double(narration.speed) : 0,
+                MPNowPlayingInfoPropertyDefaultPlaybackRate: 1.0,
+                MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
+            ]
+            if narration.paragraphCount > 0 {
+                info[MPNowPlayingInfoPropertyChapterNumber] = Int(narration.paragraph)
+                info[MPNowPlayingInfoPropertyChapterCount] = Int(narration.paragraphCount)
+            }
+            if hasArtwork, let artwork { info[MPMediaItemPropertyArtwork] = artwork }
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+            MPNowPlayingInfoCenter.default().playbackState = playing ? .playing : .paused
         }
-        if let artwork, artworkFor == track.key { info[MPMediaItemPropertyArtwork] = artwork }
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
-        MPNowPlayingInfoCenter.default().playbackState = playing ? .playing : .paused
         loadArtwork(for: track)
     }
 
@@ -131,7 +169,7 @@ final class NowPlaying {
         guard artworkFor != track.key else { return }
         artworkFor = track.key
         artwork = nil
-        guard let base = app.graph?.connection.baseUrl, let url = ImageAddress.url(base: base, image: track.imageUrl) else { return }
+        guard let base = app.graph?.connection.baseUrl, let url = ImageAddress.url(base: base, image: track.imageUrl, width: 640) else { return }
         let key = track.key
         Task {
             guard let (data, _) = try? await URLSession.shared.data(from: url), let image = UIImage(data: data) else { return }
@@ -142,12 +180,21 @@ final class NowPlaying {
     }
 }
 
-/// Preview images may be stored by the instance (a path under /media/) or remote.
+/// Preview images may be stored by the instance (a path under /media/) or remote. Stored ones are
+/// asked for as a thumbnail [width] pixels wide (160, 320 or 640), a fraction of the original's
+/// bytes to download and decode; an instance that doesn't make thumbnails sends the original.
 enum ImageAddress {
-    static func url(base: String, image: String?) -> URL? {
+    static func url(base: String, image: String?, width: Int = 320) -> URL? {
         guard let image, !image.isEmpty else { return nil }
-        if image.hasPrefix("/") { return URL(string: base + image) }
+        if image.hasPrefix("/") { return URL(string: thumbnail(base + image, stored: image.hasPrefix("/media/"), width: width)) }
         guard let url = URL(string: image), url.scheme == "https" || url.scheme == "http" else { return nil }
-        return url
+        let base = base.hasSuffix("/") ? String(base.dropLast()) : base
+        return URL(string: thumbnail(image, stored: image.hasPrefix(base + "/media/"), width: width))
+    }
+
+    private static func thumbnail(_ address: String, stored: Bool, width: Int) -> String {
+        guard stored, let components = URLComponents(string: address),
+              !(components.queryItems ?? []).contains(where: { $0.name == "w" }) else { return address }
+        return address + (components.query == nil ? "?" : "&") + "w=\(width)"
     }
 }

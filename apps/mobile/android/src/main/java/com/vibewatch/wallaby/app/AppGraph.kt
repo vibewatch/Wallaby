@@ -43,7 +43,7 @@ class AppGraph(context: Context, val connection: Connection, onRejected: () -> U
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + loggingExceptions)
     val api = WallabyApi(connection).apply { this.onRejected = onRejected }
     val offlineSettings = OfflineSettings(appContext)
-    val store = OfflineStore(FileSystem.SYSTEM, appContext.filesDir.toOkioPath() / "offline", KeystoreSealer, offlineSettings.limitMb * 1024L * 1024L) { System.currentTimeMillis() }
+    val store = OfflineStore(FileSystem.SYSTEM, appContext.filesDir.toOkioPath() / "offline", KeystoreSealer(appContext.filesDir), offlineSettings.limitMb * 1024L * 1024L) { System.currentTimeMillis() }
     val library = Library(api, store)
     val listenSettings = ListenSettings(appContext)
 

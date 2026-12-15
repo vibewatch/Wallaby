@@ -329,7 +329,8 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
 
     @Throws(Exception::class)
     suspend fun progress(id: String, fraction: Double? = null, paragraph: Int? = null) {
-        store.entry(id)?.let { kept ->
+        // The summary alone: rewriting (and sealing) the article's text for a position isn't needed.
+        store.summary(id)?.let { kept ->
             store.putEntry(kept.copy(
                 readingProgress = maxOf(kept.readingProgress, fraction ?: 0.0),
                 listenParagraph = paragraph ?: kept.listenParagraph,

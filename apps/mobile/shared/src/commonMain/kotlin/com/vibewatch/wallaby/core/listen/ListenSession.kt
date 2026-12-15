@@ -95,7 +95,7 @@ interface ListenBackend {
     suspend fun plans(track: Track): PlanSource
     @Throws(Exception::class)
     suspend fun queue(): List<QueueItem>
-    /** The reader is at [paragraph] of [paragraphCount]; reported at most every few seconds. */
+    /** The reader is at [paragraph] of [paragraphCount]; reported at most every minute, and on pausing or stopping. */
     @Throws(Exception::class)
     suspend fun reached(track: Track.Article, paragraph: Int, paragraphCount: Int)
     /** The track was heard to the end: take it off the queue, and archive the article if the reader asked for that. */
@@ -331,7 +331,11 @@ class ListenSession(
     }
 
     companion object {
-        const val REPORT_EVERY_MS = 5_000L
+        /**
+         * How often the position goes to the instance while playing: each report wakes the radio for
+         * a few seconds, and pausing, stopping and finishing report at once anyway.
+         */
+        const val REPORT_EVERY_MS = 60_000L
         const val FADE_MS = 10_000L
         /** Queued tracks skipped one after another because they failed, before stopping to say so. */
         const val MAX_SKIPPED = 3

@@ -152,6 +152,7 @@ class ListenWidgetFeed(
     private val changed: (ListenWidget) -> Unit,
 ) {
     private var shown: ListenWidget? = null
+    private var remembered: LastListen? = null
 
     init {
         scope.launch {
@@ -162,13 +163,21 @@ class ListenWidgetFeed(
                     val heard = if (narration.status == NarrationStatus.Finished) narration.paragraphCount else narration.paragraph
                     state.track?.let { LastListen.of(it, heard, narration.paragraphCount) } to state
                 }
-                .distinctUntilChanged { a, b -> a.first == b.first && a.second.narration.status == b.second.narration.status && a.second.queue == b.second.queue }
+                // While playing, the widget and what's remembered move on in steps of a twentieth (and on
+                // pausing, stopping or another track), not on every paragraph: each update wakes the widget.
+                .distinctUntilChanged { a, b ->
+                    a.first?.key == b.first?.key && step(a.first) == step(b.first) &&
+                        a.second.narration.status == b.second.narration.status && a.second.queue == b.second.queue
+                }
                 .collect { (last, _) ->
-                    if (last != null && last.paragraphCount > 0 && last != store.lastListen()) store.putLastListen(last)
+                    if (last != null && last.paragraphCount > 0 && last != remembered) store.putLastListen(last)
+                    if (last != null) remembered = last
                     refresh()
                 }
         }
     }
+
+    private fun step(last: LastListen?): Int = last?.takeIf { it.paragraphCount > 0 }?.let { it.paragraph * STEPS / it.paragraphCount } ?: -1
 
     /** The widget as it should look now. */
     fun snapshot(): ListenWidget {
@@ -183,6 +192,10 @@ class ListenWidgetFeed(
         if (widget == shown) return
         shown = widget
         changed(widget)
+    }
+
+    private companion object {
+        const val STEPS = 20
     }
 
     /** The widget's button: pauses, resumes, or starts what is up next. */

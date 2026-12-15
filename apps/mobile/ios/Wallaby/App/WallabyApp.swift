@@ -27,6 +27,9 @@ struct WallabyApp: App {
     @Environment(\.scenePhase) private var phase
 
     init() {
+        // Article pictures (small thumbnails from the instance) are kept on disk, so scrolling back or
+        // opening the app again doesn't download them again.
+        URLCache.shared = URLCache(memoryCapacity: 20 * 1024 * 1024, diskCapacity: 100 * 1024 * 1024)
         // Background tasks must be registered before launch finishes.
         BackgroundRefresh.register()
         AppDiagnostics.shared.install()
@@ -45,8 +48,8 @@ struct WallabyApp: App {
                 }
         }
         .onChange(of: phase) { _, now in
-            if now == .background { BackgroundRefresh.schedule(); app.refreshWidget(); app.left() }
-            if now == .active { app.returned(); app.becameActive() }
+            if now == .background { BackgroundRefresh.schedule(); app.refreshWidget(); app.left(); app.setFollowing(false) }
+            if now == .active { app.setFollowing(true); app.returned(); app.becameActive() }
         }
     }
 }

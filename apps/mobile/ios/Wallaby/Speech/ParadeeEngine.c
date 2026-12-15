@@ -66,6 +66,8 @@ ParadeeEngine *paradee_engine_create(const void *model, size_t length, int threa
     OrtSessionOptions *options = NULL;
     if (failed(api, api->CreateSessionOptions(&options), error, error_size)) goto fail;
     OrtStatus *status = api->SetIntraOpNumThreads(options, threads > 0 ? threads : 2);
+    // Threads sleep between runs instead of spinning: a paragraph is made, then played for many seconds.
+    if (!status) status = api->AddSessionConfigEntry(options, "session.intra_op.allow_spinning", "0");
     if (!status) status = api->SetSessionGraphOptimizationLevel(options, ORT_ENABLE_ALL);
     if (!status) status = api->CreateSessionFromArray(engine->env, model, length, options, &engine->session);
     api->ReleaseSessionOptions(options);

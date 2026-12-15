@@ -54,13 +54,20 @@ val narrationSpeeds = listOf(0.8f, 1f, 1.2f, 1.5f, 2f)
 
 /** Plays mono float PCM; [AudioTrackPlayer] on the phone, a fake in tests. */
 interface PcmPlayer {
-    /** Plays [samples] to the end, reporting the position in milliseconds of audio; cancel to stop. */
-    suspend fun play(samples: FloatArray, sampleRate: Int, onPosition: (Long) -> Unit)
+    /**
+     * Plays [samples] to the end, reporting the position in milliseconds of audio; cancel to stop.
+     * The position comes often, for the word highlight, only while [following] says a screen shows
+     * the words; otherwise now and then, so listening with the screen off seldom wakes the phone.
+     * While paused it waits without looking at the position at all.
+     */
+    suspend fun play(samples: FloatArray, sampleRate: Int, following: () -> Boolean, onPosition: (Long) -> Unit)
     fun pause()
     fun resume()
     fun setSpeed(speed: Float)
     /** 0 (silent) to 1; the sleep timer fades out with it. */
     fun setVolume(volume: Float)
+    /** Nothing is going to play for now (stopped, finished, failed): lets the audio hardware rest. */
+    fun idle() {}
     fun release()
 }
 
@@ -76,10 +83,8 @@ data class NarrationState(
     val paragraph: Int = 0,
     val paragraphCount: Int = 0,
     val text: String = "",
-    /** The sentence being read, as offsets in [text]. */
+    /** The sentence being read, as offsets in [text]. The word is [Narrator.words]. */
     val sentence: IntRange? = null,
-    /** The word being spoken, as offsets in [text]. */
-    val word: IntRange? = null,
     /** The English voice. */
     val voice: NarrationVoice = NarrationVoice.Heart,
     val speed: Float = 1f,
@@ -123,8 +128,28 @@ class Narrator(
 ) {
     private val flow = MutableStateFlow(NarrationState(voice = voice, speed = speed, chineseVoice = chineseVoice))
 
-    /** The narration as it changes, for the apps' screens and media controls. */
+    /**
+     * The narration as it changes, for the apps' screens and media controls: by paragraph and
+     * sentence, not by word, so what only shows the title or the controls isn't redrawn a few
+     * times a second.
+     */
     val states: StateFlow<NarrationState> get() = flow
+
+    private val word = MutableStateFlow<IntRange?>(null)
+
+    /** The word being spoken, as offsets in [NarrationState.text], for what highlights it. */
+    val words: StateFlow<IntRange?> get() = word
+
+    @kotlin.concurrent.Volatile private var following = true
+
+    /**
+     * Whether a screen shows the words as they're read (the app is in front). When not, the word
+     * highlight isn't followed and the position is looked at only now and then.
+     */
+    fun setFollowing(on: Boolean) {
+        following = on
+        if (!on) word.value = null
+    }
 
     init {
         if (downloads != null) scope.launch {
@@ -153,7 +178,8 @@ class Narrator(
         clear()
         this.plans = plans
         pauseAfterParagraph = false
-        state = state.copy(status = NarrationStatus.Idle, paragraph = from, paragraphCount = 0, text = "", sentence = null, word = null, message = null, errorCode = null)
+        state = state.copy(status = NarrationStatus.Idle, paragraph = from, paragraphCount = 0, text = "", sentence = null, message = null, errorCode = null)
+        word.value = null
     }
 
     /** Finishes the paragraph being read, then pauses at the start of the next one. */
@@ -235,7 +261,9 @@ class Narrator(
     fun stop() {
         job?.cancel()
         job = null
-        state = state.copy(status = NarrationStatus.Idle, word = null)
+        word.value = null
+        state = state.copy(status = NarrationStatus.Idle)
+        player.idle()
     }
 
     fun release() {
@@ -256,10 +284,15 @@ class Narrator(
         try {
             while (true) {
                 val ready = spoken[index]?.isCompleted == true
-                if (!ready && state.status != NarrationStatus.Paused) state = state.copy(status = NarrationStatus.Preparing, paragraph = index, word = null, message = null, errorCode = null)
+                if (!ready && state.status != NarrationStatus.Paused) {
+                    word.value = null
+                    state = state.copy(status = NarrationStatus.Preparing, paragraph = index, message = null, errorCode = null)
+                }
                 val count = paragraphCount ?: run { plan(index); paragraphCount ?: 0 }
                 if (index >= count) {
-                    state = state.copy(status = NarrationStatus.Finished, paragraph = (count - 1).coerceAtLeast(0), word = null, paragraphCount = count)
+                    word.value = null
+                    state = state.copy(status = NarrationStatus.Finished, paragraph = (count - 1).coerceAtLeast(0), paragraphCount = count)
+                    player.idle()
                     return
                 }
                 val paragraph = speech(index).await()
@@ -270,34 +303,39 @@ class Narrator(
                 state = state.copy(
                     status = if (state.status == NarrationStatus.Paused) NarrationStatus.Paused else NarrationStatus.Playing,
                     paragraph = index, paragraphCount = count, text = paragraph.text,
-                    sentence = paragraph.chunks.firstOrNull(), word = null, message = null, errorCode = null,
+                    sentence = paragraph.chunks.firstOrNull(), message = null, errorCode = null,
                 )
+                word.value = null
                 if (state.status == NarrationStatus.Paused) player.pause() else player.resume()
-                player.play(paragraph.samples, paragraph.sampleRate) { at -> follow(paragraph, at) }
+                player.play(paragraph.samples, paragraph.sampleRate, { following }) { at -> follow(paragraph, at) }
                 index++
                 if (pauseAfterParagraph) {
                     pauseAfterParagraph = false
                     player.pause()
+                    word.value = null
                     state = if (index >= count) {
-                        state.copy(status = NarrationStatus.Finished, word = null)
+                        state.copy(status = NarrationStatus.Finished)
                     } else {
-                        state.copy(status = NarrationStatus.Paused, paragraph = index, word = null, text = planned[index]?.text ?: state.text, sentence = null)
+                        state.copy(status = NarrationStatus.Paused, paragraph = index, text = planned[index]?.text ?: state.text, sentence = null)
                     }
+                    player.idle()
                     return
                 }
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            state = state.copy(status = NarrationStatus.Failed, word = null, message = messageFor(error), errorCode = (error as? WallabyException)?.code)
+            word.value = null
+            state = state.copy(status = NarrationStatus.Failed, message = messageFor(error), errorCode = (error as? WallabyException)?.code)
+            player.idle()
         }
     }
 
     private fun follow(paragraph: SpokenParagraph, atMs: Long) {
-        val word = paragraph.words.lastOrNull { it.startMs <= atMs }
-        val range = word?.let { it.start until it.end }
-        val sentence = word?.let { w -> paragraph.chunks.firstOrNull { w.start in it } } ?: state.sentence
-        if (range != state.word || sentence != state.sentence) state = state.copy(word = range, sentence = sentence)
+        val spoken = paragraph.words.lastOrNull { it.startMs <= atMs }
+        val sentence = spoken?.let { w -> paragraph.chunks.firstOrNull { w.start in it } } ?: state.sentence
+        if (sentence != state.sentence) state = state.copy(sentence = sentence)
+        if (following) word.value = spoken?.let { it.start until it.end }
     }
 
     private fun speech(index: Int): Deferred<SpokenParagraph> = spoken.getOrPut(index) {

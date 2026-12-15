@@ -50,6 +50,17 @@ describe("ContentExtractor", () => {
     expect(result.isSuccess).toBe(true);
   });
 
+  it("lets readers load an article's pictures and embeds as they near the screen", () => {
+    const html = `<!doctype html><html><body><article><p>${articleText}</p>
+      <img src="/a.jpg" loading="eager"><iframe src="https://www.youtube.com/embed/x"></iframe></article></body></html>`;
+    const config = parseSiteConfig("body: //article\nautodetect_on_failure: no");
+    const result = new ContentExtractor().process(html, new URL("https://example.com/story"), config);
+    const document = new JSDOM(result.html).window.document;
+    expect(document.querySelector("img")?.getAttribute("loading")).toBe("lazy");
+    expect(document.querySelector("img")?.getAttribute("decoding")).toBe("async");
+    expect(document.querySelector("iframe")?.getAttribute("loading")).toBe("lazy");
+  });
+
   it("extracts JSON-LD metadata and falls back to Readability", () => {
     const html = `<!doctype html><html lang="de"><head>
       <script type="application/ld+json">${JSON.stringify({
