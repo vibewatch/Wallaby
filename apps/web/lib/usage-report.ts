@@ -150,3 +150,26 @@ export async function usageReport({ now = new Date(), weeks = 12 }: { now?: Date
     upgradeFeatures: [...upgradeFeatures].map(([feature, upgrades]) => ({ feature: feature || null, upgrades })).sort((left, right) => right.upgrades - left.upgrades),
   };
 }
+
+export type AiTokenDay = { day: string; feature: string; calls: number; inputTokens: number; outputTokens: number; credits: number };
+
+/**
+ * AI calls charged per day (UTC) and feature over the last `days` days, newest day first, with
+ * their input and output tokens as the provider counted them. From `AiUsage`, across readers.
+ */
+export async function aiTokenReport({ now = new Date(), days = 14 }: { now?: Date; days?: number } = {}): Promise<AiTokenDay[]> {
+  const since = startOfDay(dayOf(new Date(now.getTime() - (days - 1) * dayMs)));
+  const rows = await db.aiUsage.findMany({ where: { createdAt: { gte: since, lte: now } }, select: { feature: true, credits: true, inputTokens: true, outputTokens: true, createdAt: true } });
+  const totals = new Map<string, AiTokenDay>();
+  for (const row of rows) {
+    const day = dayOf(row.createdAt);
+    const key = `${day}|${row.feature}`;
+    const total = totals.get(key) ?? { day, feature: row.feature, calls: 0, inputTokens: 0, outputTokens: 0, credits: 0 };
+    total.calls += 1;
+    total.inputTokens += row.inputTokens;
+    total.outputTokens += row.outputTokens;
+    total.credits += row.credits;
+    totals.set(key, total);
+  }
+  return [...totals.values()].sort((left, right) => right.day.localeCompare(left.day) || left.feature.localeCompare(right.feature));
+}

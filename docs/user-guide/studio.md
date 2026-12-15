@@ -93,6 +93,10 @@ Credits reset at the start of each billing period and do not roll over.
 Something that fails, or that the model declines, is not charged. **Plans**
 shows your plan, the credits left, and when they renew.
 
+Two AI requests can be in progress at once (an answer being written, or a
+Studio item waiting or being made); wait for one to finish before starting a
+third. Credits for requests in progress are set aside until they finish.
+
 ## Privacy
 
 - Only the articles you chose go to the AI model, and only when you use a

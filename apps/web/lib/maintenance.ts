@@ -1,3 +1,4 @@
+import { expiredAiReservations } from "@/lib/billing/entitlements";
 import { db } from "@/lib/db";
 import { aggregateUsage, expiredUsageEvents } from "@/lib/usage-report";
 
@@ -22,6 +23,7 @@ export async function pruneExpiredRecords({ now = new Date(), dryRun = false, im
   const expiresAt = { expiresAt: { lt: now } };
   const throttles = { updatedAt: { lt: new Date(now.getTime() - throttleRetentionMs) }, OR: [{ blockedUntil: null }, { blockedUntil: { lt: now } }] };
   const usageEvents = expiredUsageEvents(now);
+  const aiReservations = expiredAiReservations(now);
   const importItems = { job: { status: { in: ["completed", "failed"] }, completedAt: { lt: new Date(now.getTime() - importRetentionDays * 24 * 60 * 60 * 1_000) } } };
   const rules: Record<string, Rule> = {
     sessions: { count: () => db.session.count({ where: expires }), remove: () => db.session.deleteMany({ where: expires }) },
@@ -34,6 +36,7 @@ export async function pruneExpiredRecords({ now = new Date(), dryRun = false, im
     passwordResetTokens: { count: () => db.passwordResetToken.count({ where: expiresAt }), remove: () => db.passwordResetToken.deleteMany({ where: expiresAt }) },
     authThrottles: { count: () => db.authThrottle.count({ where: throttles }), remove: () => db.authThrottle.deleteMany({ where: throttles }) },
     importItems: { count: () => db.importJobItem.count({ where: importItems }), remove: () => db.importJobItem.deleteMany({ where: importItems }) },
+    aiReservations: { count: () => db.aiReservation.count({ where: aiReservations }), remove: () => db.aiReservation.deleteMany({ where: aiReservations }) },
     usageEvents: { count: () => db.usageEvent.count({ where: usageEvents }), remove: () => db.usageEvent.deleteMany({ where: usageEvents }) },
   };
   // Totals first, so no event leaves before it has been counted.

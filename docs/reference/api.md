@@ -45,7 +45,7 @@ Responses are never cached.
 | 404 | `not_found` |
 | 413 | `pdf_too_large`, `opml_too_large`, `plan_too_large` |
 | 415 | `unsupported_media_type` |
-| 429 | `rate_limited` |
+| 429 | `rate_limited`, `too_many_ai_requests` |
 | 500 | `internal_error` |
 | 503 | `two_factor_unavailable` |
 | 422 | `page_unavailable`, `pdf_scanned`, `pdf_invalid`, `feed_not_found`, `feed_unavailable`, `invalid_opml` |
@@ -312,7 +312,7 @@ A feed:
 
 ## Studio
 
-Summaries, questions, Studio documents, audio overview scripts, illustrations, and translations are under `/api/ai/*` and `/api/entries/:id/summary`, with the reader's plan and credits applied. A feature outside the reader's plan answers `402` with `plan_required`, spent credits `402` with `credits_exhausted`, and a provider that is not set up `503`. Clients voice articles and audio overview scripts on the device ([Listening](../architecture/listening.md)).
+Summaries, questions, Studio documents, audio overview scripts, illustrations, and translations are under `/api/ai/*` and `/api/entries/:id/summary`, with the reader's plan and credits applied. A feature outside the reader's plan answers `402` with `plan_required`, spent credits `402` with `credits_exhausted`, more than two AI calls in flight at once for the reader (answers being written and Studio items queued or running) `429` with `too_many_ai_requests`, and a provider that is not set up `503`. Clients voice articles and audio overview scripts on the device ([Listening](../architecture/listening.md)).
 
 ### `POST /api/entries/:id/summary`
 

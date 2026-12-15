@@ -1,3 +1,5 @@
+import type { Prisma } from "@prisma/client";
+
 import { db } from "@/lib/db";
 import { featureLabels, isPlanId, planFor, plans, type AiFeature, type Plan } from "@/lib/billing/plans";
 import { recordUpgrade, recordUsageEvent } from "@/lib/usage";
@@ -27,8 +29,8 @@ function calendarPeriod(now = new Date()): { start: Date; end: Date } {
   };
 }
 
-export async function planState(userId: string, now = new Date()): Promise<PlanState> {
-  const subscription = await db.subscription.findUnique({ where: { userId } });
+export async function planState(userId: string, now = new Date(), client: Prisma.TransactionClient = db): Promise<PlanState> {
+  const subscription = await client.subscription.findUnique({ where: { userId } });
   const storedPlan = plans[isPlanId(subscription?.plan) ? subscription.plan : "free"];
   const inForce = Boolean(subscription && activeStatuses.has(subscription.status)
     && (subscription.source !== "stripe" || !subscription.currentPeriodEnd || subscription.currentPeriodEnd > new Date(now.getTime() - 3 * 86_400_000)));
@@ -38,7 +40,7 @@ export async function planState(userId: string, now = new Date()): Promise<PlanS
   const period = stripePeriod
     ? { start: subscription.currentPeriodStart!, end: subscription.currentPeriodEnd! }
     : calendarPeriod(now);
-  const used = await db.aiUsage.aggregate({ where: { userId, createdAt: { gte: period.start, lt: period.end } }, _sum: { credits: true } });
+  const used = await client.aiUsage.aggregate({ where: { userId, createdAt: { gte: period.start, lt: period.end } }, _sum: { credits: true } });
   const creditsUsed = used._sum.credits ?? 0;
   return {
     plan,
@@ -54,26 +56,103 @@ export async function planState(userId: string, now = new Date()): Promise<PlanS
   };
 }
 
-/** Why an AI action cannot run: no plan includes it for this reader, or the period's credits are spent. */
+/**
+ * Why an AI action cannot run: no plan includes it for this reader, the period's credits are
+ * spent, it is not set up, or the reader already has as many AI calls in flight as allowed.
+ */
 export class AiAccessError extends Error {
-  constructor(readonly reason: "plan" | "credits" | "unavailable", message: string, readonly feature: AiFeature) {
+  constructor(readonly reason: "plan" | "credits" | "unavailable" | "busy", message: string, readonly feature: AiFeature) {
     super(message);
     this.name = "AiAccessError";
   }
 }
 
-/** Throws unless the reader's plan includes the feature and has the credits for it. */
+function planRefusal(feature: AiFeature): AiAccessError {
+  return new AiAccessError("plan", `${featureLabels[feature]} come with Wallaby ${planFor(feature).name}.`, feature);
+}
+
+function creditsRefusal(feature: AiFeature, credits: number, left: number, state: PlanState): AiAccessError {
+  return new AiAccessError("credits", `This needs ${credits} credits and ${left} are left this period. Credits renew on ${state.periodEnd.toISOString().slice(0, 10)}.`, feature);
+}
+
+/**
+ * Throws unless the reader's plan includes the feature and has the credits for it. This alone does
+ * not hold the credits: before a model call, use `reserveAiCall` or `claimAiCall`.
+ */
 export async function assertEntitled(userId: string, feature: AiFeature, credits: number): Promise<PlanState> {
   const state = await planState(userId);
   if (!state.plan.features.includes(feature)) {
     // A refused attempt still says which feature drew the reader to Studio.
     await recordUsageEvent(userId, "studio_feature_used", { feature, value: 0 });
-    throw new AiAccessError("plan", `${featureLabels[feature]} come with Wallaby ${planFor(feature).name}.`, feature);
+    throw planRefusal(feature);
   }
-  if (state.creditsLeft < credits) {
-    throw new AiAccessError("credits", `This needs ${credits} credits and ${state.creditsLeft} are left this period. Credits renew on ${state.periodEnd.toISOString().slice(0, 10)}.`, feature);
-  }
+  if (state.creditsLeft < credits) throw creditsRefusal(feature, credits, state.creditsLeft, state);
   return state;
+}
+
+/** AI calls one reader may have in flight at once (answers being written and Studio items queued or running). */
+export function maximumAiCallsInFlight(): number {
+  const value = Number.parseInt(process.env.WALLABY_AI_MAX_IN_FLIGHT ?? "", 10);
+  return Number.isInteger(value) && value > 0 ? value : 2;
+}
+
+/** A reservation's lifetime: longer than any one answer can take, so only a stopped process's reservation expires. */
+export const reservationLifetimeMs = 10 * 60_000;
+/** A Studio item waiting or running that was last touched this long ago no longer holds a place or credits. */
+export const pendingArtifactLifetimeMs = 30 * 60_000;
+
+/**
+ * Checks the reader's plan, credits, and calls in flight, and holds a place and the credits with
+ * `claim`, atomically: a per-reader lock (an update of the reader's row, which PostgreSQL locks
+ * until commit and SQLite serializes as a write) makes concurrent checks wait their turn, across
+ * the web and worker processes. In flight are unexpired reservations and Studio items queued or
+ * running; their credits count as spent.
+ */
+export async function claimAiCall<T>(userId: string, feature: AiFeature, credits: number, claim: (transaction: Prisma.TransactionClient) => Promise<T>, now = new Date()): Promise<T> {
+  let refusedByPlan = false;
+  try {
+    return await db.$transaction(async (transaction) => {
+      await transaction.$executeRaw`UPDATE "User" SET "sessionVersion" = "sessionVersion" WHERE "id" = ${userId}`;
+      const state = await planState(userId, now, transaction);
+      if (!state.plan.features.includes(feature)) {
+        refusedByPlan = true;
+        throw planRefusal(feature);
+      }
+      const [reservations, artifacts] = await Promise.all([
+        transaction.aiReservation.aggregate({ where: { userId, expiresAt: { gt: now } }, _count: { _all: true }, _sum: { credits: true } }),
+        transaction.aiArtifact.aggregate({ where: { userId, status: { in: ["queued", "running"] }, updatedAt: { gt: new Date(now.getTime() - pendingArtifactLifetimeMs) } }, _count: { _all: true }, _sum: { credits: true } }),
+      ]);
+      const inFlight = reservations._count._all + artifacts._count._all;
+      const maximum = maximumAiCallsInFlight();
+      if (inFlight >= maximum) {
+        throw new AiAccessError("busy", `You already have ${inFlight} AI ${inFlight === 1 ? "request" : "requests"} in progress, and ${maximum} can run at once. Wait for ${inFlight === 1 ? "it" : "one"} to finish, then try again.`, feature);
+      }
+      const left = Math.max(0, state.creditsLeft - (reservations._sum.credits ?? 0) - (artifacts._sum.credits ?? 0));
+      if (left < credits) throw creditsRefusal(feature, credits, left, state);
+      return claim(transaction);
+    }, { maxWait: 10_000, timeout: 15_000 });
+  } finally {
+    // Outside the transaction, which may have rolled back.
+    if (refusedByPlan) await recordUsageEvent(userId, "studio_feature_used", { feature, value: 0 });
+  }
+}
+
+/**
+ * Holds a place and the credits for one AI call made now (an answer). Release it when the call
+ * ends, after charging; a reservation that is never released expires after ten minutes.
+ */
+export async function reserveAiCall(userId: string, feature: AiFeature, credits: number): Promise<{ release: () => Promise<void> }> {
+  const now = new Date();
+  const reservation = await claimAiCall(userId, feature, credits, (transaction) => transaction.aiReservation.create({
+    data: { userId, feature, credits, expiresAt: new Date(now.getTime() + reservationLifetimeMs) },
+    select: { id: true },
+  }), now);
+  return { release: async () => { await db.aiReservation.deleteMany({ where: { id: reservation.id } }); } };
+}
+
+/** Removes expired reservations; they already no longer count. */
+export function expiredAiReservations(now: Date) {
+  return { expiresAt: { lt: now } };
 }
 
 /** Records a completed action against the reader's credits. Failed provider calls are never charged. */

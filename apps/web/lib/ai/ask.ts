@@ -4,7 +4,7 @@ import { retrieveLibraryParagraphs, type LibraryScope } from "@/lib/ai/library";
 import { streamAnswer } from "@/lib/ai/llm";
 import { askSystemPrompt, librarySystemPrompt } from "@/lib/ai/prompts";
 import { citedSources, formatSources, loadSources, SourceNotFoundError, type CitedSource, type Source } from "@/lib/ai/sources";
-import { AiAccessError, assertEntitled, chargeCredits } from "@/lib/billing/entitlements";
+import { AiAccessError, chargeCredits, reserveAiCall } from "@/lib/billing/entitlements";
 import { featureCredits } from "@/lib/billing/plans";
 
 export type { CitedSource } from "@/lib/ai/sources";
@@ -91,8 +91,16 @@ export async function askQuestion(userId: string, target: AskTarget, question: s
   if (targetCount(target) !== 1) throw new AskRequestError("Choose an article, a notebook, or your library");
   const feature = target.library ? "library_ask" : "ask";
   if (!availableFeatures()[feature]) throw new AiAccessError("unavailable", `${target.library ? "Asking your library is" : "Ask is"} not set up on this instance.`, feature);
-  await assertEntitled(userId, feature, featureCredits[feature]);
+  // Holds a place among the reader's AI calls in flight, and the credits, until it is charged or fails.
+  const reservation = await reserveAiCall(userId, feature, featureCredits[feature]);
+  try {
+    return await answerQuestion(userId, target, trimmed, feature, onText, options);
+  } finally {
+    await reservation.release();
+  }
+}
 
+async function answerQuestion(userId: string, target: AskTarget, trimmed: string, feature: "ask" | "library_ask", onText: ((text: string) => void) | undefined, options: { threadId?: string | null }): Promise<{ threadId: string; message: AnswerMessage }> {
   const thread = await loadThread(userId, target, options.threadId);
   if (options.threadId && !thread) throw new SourceNotFoundError("thread");
   const sources = target.library ? await librarySources(userId, trimmed, target.library) : (await loadSources(userId, target)).sources;

@@ -2,7 +2,7 @@ import type { AiArtifact, Prisma } from "@prisma/client";
 
 import { db } from "@/lib/db";
 import { availableFeatures } from "@/lib/ai/availability";
-import { AiProviderError, AiRefusalError, generateStructured, type Usage } from "@/lib/ai/llm";
+import { AiProviderError, AiRefusalError, generateStructured, providerTimeouts, type Usage } from "@/lib/ai/llm";
 import { generateImage, imageSettings, ImageError } from "@/lib/ai/images";
 import { aiMediaPath, removeAiMedia, writeAiMedia } from "@/lib/ai/media";
 import {
@@ -11,7 +11,7 @@ import {
 } from "@/lib/ai/prompts";
 import { formatSources, loadSources, SourceNotFoundError, SourcesTooLongError } from "@/lib/ai/sources";
 import { translateParagraphs, TranslationMismatchError } from "@/lib/ai/translation";
-import { AiAccessError, assertEntitled, chargeCredits } from "@/lib/billing/entitlements";
+import { AiAccessError, chargeCredits, claimAiCall } from "@/lib/billing/entitlements";
 import { featureCredits, featureLabels, translationCredits, type AiFeature } from "@/lib/billing/plans";
 import { languageName, normalizeLanguage, translationLanguage } from "@/lib/translation-language";
 import { log } from "@/lib/log";
@@ -91,10 +91,12 @@ export async function requestArtifact(userId: string, kind: ArtifactKind, target
   const { sources } = await loadSources(userId, { entryId, notebookId });
   if (!sources.some((source) => source.paragraphs.length)) throw new ArtifactRequestError("There is no readable text to work from yet");
   const credits = kind === "translation" ? translationCredits(sources[0].paragraphs.reduce((total, paragraph) => total + paragraph.length, 0)) : featureCredits[feature];
-  await assertEntitled(userId, feature, credits);
   const minutes = kind === "audio_overview" ? options.minutes : undefined;
   const highlights = kind === "audio_overview" && options.highlights?.length ? options.highlights : undefined;
-  return db.aiArtifact.create({ data: { ...where, credits, ...(minutes || highlights ? { options: { ...(minutes ? { minutes } : {}), ...(highlights ? { highlights } : {}) } } : {}) } });
+  // Queued and running items hold their place among the reader's AI calls in flight, and their credits.
+  return claimAiCall(userId, feature, credits, (transaction) => transaction.aiArtifact.create({
+    data: { ...where, credits, ...(minutes || highlights ? { options: { ...(minutes ? { minutes } : {}), ...(highlights ? { highlights } : {}) } } : {}) },
+  }));
 }
 
 type Generated = { title?: string; content?: Prisma.InputJsonValue; media?: { data: Buffer; extension: "webp"; type: string }; usage?: Usage };
@@ -121,7 +123,7 @@ async function generate(artifact: AiArtifact, signal?: AbortSignal): Promise<Gen
   }
   if (kind === "audio_overview") {
     // The server writes the two-host script; the reader's browser performs it with the on-device voice.
-    const { value, usage } = await generateStructured({ schema: PodcastSchema, name: "podcast", system: studioSystemPrompt, sources: formatted, instruction: podcastInstruction(sources.reduce((total, source) => total + source.paragraphs.join(" ").length, 0), requestedMinutes(artifact.options), requestedHighlights(artifact.options)), effort: "medium", signal });
+    const { value, usage } = await generateStructured({ schema: PodcastSchema, name: "podcast", system: studioSystemPrompt, sources: formatted, instruction: podcastInstruction(sources.reduce((total, source) => total + source.paragraphs.join(" ").length, 0), requestedMinutes(artifact.options), requestedHighlights(artifact.options)), effort: "medium", signal, timeoutMs: providerTimeouts.long });
     return { title: value.title, content: { segments: value.segments }, usage };
   }
   if (kind === "illustration") {
@@ -166,6 +168,11 @@ export async function processArtifact(id: string, { signal }: { signal?: AbortSi
   const claimed = await db.aiArtifact.updateMany({ where: { id, status: "queued" }, data: { status: "running", lockedAt: new Date(), attempts: { increment: 1 } } });
   if (claimed.count !== 1) return null;
   const artifact = await db.aiArtifact.findUniqueOrThrow({ where: { id } });
+  // Renew the claim while it runs, so a long item (a translation in many batches) is never taken for stale.
+  const renewal = setInterval(() => {
+    void db.aiArtifact.updateMany({ where: { id, status: "running" }, data: { lockedAt: new Date() } }).catch(() => {});
+  }, claimRenewalMs);
+  renewal.unref();
   try {
     const generated = await generate(artifact, signal);
     let mediaPath: string | null = null;
@@ -195,10 +202,14 @@ export async function processArtifact(id: string, { signal }: { signal?: AbortSi
     log("error", "ai.artifact.failed", { artifactId: artifact.id, kind: artifact.kind, attempts: artifact.attempts }, error);
     await db.aiArtifact.updateMany({ where: { id }, data: { status: "failed", error: failureMessage(error), lockedAt: null } });
     return db.aiArtifact.findUnique({ where: { id } });
+  } finally {
+    clearInterval(renewal);
   }
 }
 
-/** An artifact still "running" this long after its claim belonged to a process that stopped. */
+/** How often a running artifact's claim is renewed. */
+const claimRenewalMs = 60_000;
+/** An artifact still "running" this long after its claim (or its last renewal) belonged to a process that stopped. */
 export const staleArtifactAfterMs = 20 * 60_000;
 /** Claims a stale artifact gets before it is failed rather than queued again. */
 export const maximumArtifactAttempts = 3;

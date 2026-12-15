@@ -9,6 +9,7 @@ import { AiAccessError } from "@/lib/billing/entitlements";
 export function aiErrorResponse(error: unknown): Response | null {
   if (error instanceof AiAccessError) {
     if (error.reason === "unavailable") return apiError(503, "unavailable", error.message, { feature: error.feature });
+    if (error.reason === "busy") return apiError(429, "too_many_ai_requests", error.message, { feature: error.feature });
     return apiError(402, error.reason === "plan" ? "plan_required" : "credits_exhausted", error.message, { feature: error.feature });
   }
   if (error instanceof SourceNotFoundError) return apiError(404, "not_found", error.message);

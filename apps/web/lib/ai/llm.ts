@@ -18,6 +18,13 @@ export { selectedTextProvider, textProviderIds, type TextProviderId } from "@/li
  */
 
 export type Effort = "low" | "medium" | "high";
+
+/**
+ * How long one provider request may take, per attempt (the SDKs retry twice), instead of the SDKs'
+ * ten-minute default: an answer streams for at most two minutes, a document three, and a long one
+ * (an audio overview's script) six.
+ */
+export const providerTimeouts = { answer: 120_000, document: 180_000, long: 360_000 } as const;
 export type Usage = { input: number; output: number };
 export type ChatTurn = { role: "user" | "assistant"; content: string };
 
@@ -30,6 +37,8 @@ export type AnswerRequest = {
   effort?: Effort;
   /** Stops the call, as when the worker shuts down. */
   signal?: AbortSignal;
+  /** Per attempt; `providerTimeouts.answer` when not given. */
+  timeoutMs?: number;
 };
 
 export type StructuredRequest<Schema extends z.ZodType> = {
@@ -42,6 +51,8 @@ export type StructuredRequest<Schema extends z.ZodType> = {
   effort?: Effort;
   /** Stops the call, as when the worker shuts down. */
   signal?: AbortSignal;
+  /** Per attempt; `providerTimeouts.document` when not given. */
+  timeoutMs?: number;
 };
 
 export interface TextProvider {

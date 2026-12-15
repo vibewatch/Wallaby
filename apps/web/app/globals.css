@@ -647,6 +647,7 @@ form.dragging .pdf-upload-field, .pdf-upload-field:focus-within { color: var(--f
 .usage-table { width: 100%; border-collapse: collapse; font-size: .72rem; font-variant-numeric: tabular-nums; }
 .usage-table th, .usage-table td { padding: 6px 8px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
 .usage-table th:first-child, .usage-table thead th { text-align: left; }
+.usage-table td.usage-feature { text-align: left; }
 .usage-table thead th { font-weight: 600; white-space: normal; vertical-align: bottom; }
 .usage-upgrades { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; max-width: 360px; font-size: .72rem; }
 .usage-upgrades li { display: flex; justify-content: space-between; gap: 12px; }
