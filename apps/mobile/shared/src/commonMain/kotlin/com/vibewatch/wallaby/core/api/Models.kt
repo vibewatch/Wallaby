@@ -124,7 +124,7 @@ internal data class ApiError(val code: String? = null, val message: String? = nu
 internal data class SaveRequest(val url: String, val tags: List<String>? = null)
 
 @Serializable
-internal data class EntryChanges(val archived: Boolean? = null, val starred: Boolean? = null, val tags: List<String>? = null)
+internal data class EntryChanges(val archived: Boolean? = null, val starred: Boolean? = null, val addTags: List<String>? = null, val removeTags: List<String>? = null)
 
 @Serializable
 internal data class ProgressReport(val progress: Double? = null, val paragraph: Int? = null)

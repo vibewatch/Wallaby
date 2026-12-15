@@ -127,7 +127,11 @@ class LibraryTest {
                         "PATCH" -> {
                             payload["archived"]?.let { article.archived = it.jsonPrimitive.boolean }
                             payload["starred"]?.let { article.starred = it.jsonPrimitive.boolean }
+                            // As the instance does: tags added and removed, applied to what it has.
                             payload["tags"]?.let { tags -> article.tags = tags.jsonArray.map { it.jsonPrimitive.content } }
+                            val removed = payload["removeTags"]?.jsonArray?.map { it.jsonPrimitive.content.lowercase() }.orEmpty()
+                            val added = payload["addTags"]?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty()
+                            article.tags = article.tags.filterNot { it.lowercase() in removed } + added.filterNot { tag -> article.tags.any { it.equals(tag, ignoreCase = true) } }
                             HttpResponse(200, entryJson(article, false))
                         }
                         "DELETE" -> { articles.remove(article.id); HttpResponse(204, "") }
@@ -192,6 +196,23 @@ class LibraryTest {
     private var clock = 1_000L
     private val files = FakeFileSystem()
     private fun store(limit: Long = OfflineStore.DEFAULT_LIMIT) = OfflineStore(files, "/offline".toPath(), Sealer.None, limit) { clock }
+
+    @Test fun tagsChangedOfflineKeepTagsAddedOnAnotherDevice() = runTest {
+        val server = Server()
+        server.articles.getValue("e1").tags = listOf("bees", "later")
+        val library = Library(server.api, store())
+        library.prefetch("af_heart", unread = 3, withVoice = false)
+        server.online = false
+        // On the phone: "later" removed, "science" added; then "science" taken off again and "garden" put on.
+        val first = library.update(library.entry("e1"), tags = listOf("bees", "science"))
+        library.update(first, tags = listOf("bees", "garden"))
+        assertEquals(listOf(Change.Update("e1", addTags = listOf("garden"), removeTags = listOf("later"))), library.store.changes())
+        // Meanwhile, on the web: "reading" added.
+        server.articles.getValue("e1").tags = listOf("bees", "later", "reading")
+        server.online = true
+        assertTrue(library.sync())
+        assertEquals(listOf("bees", "reading", "garden"), server.articles.getValue("e1").tags)
+    }
 
     @Test fun changesMadeOfflineSurviveARejectedTokenAndAreSentAfterReconnecting() = runTest {
         val server = Server()
@@ -823,7 +844,8 @@ class LibraryTest {
 
         server.online = true
         assertTrue(library.sync())
-        assertEquals(listOf("News", "Science", "travel"), server.articles.getValue("e3").tags)
+        // The instance tells tags apart by slug: "News" is its "news", which keeps its label.
+        assertEquals(listOf("news", "Science", "travel"), server.articles.getValue("e3").tags)
     }
 
     @Test fun answersTheDaysReviewOfflineAndSendsTheAnswersLater() = runTest {

@@ -461,7 +461,12 @@ private fun HighlightsSheet(annotations: List<Annotation>, onDismiss: () -> Unit
                 items(annotations, key = { it.id }) { annotation ->
                     ListItem(
                         headlineContent = { Text("“${annotation.quote}”", maxLines = 3, overflow = TextOverflow.Ellipsis, fontFamily = FontFamily.Serif) },
-                        supportingContent = annotation.note?.let { note -> { Text(note) } },
+                        supportingContent = if (annotation.note == null && !annotation.detached) null else ({
+                            Column {
+                                annotation.note?.let { Text(it) }
+                                if (annotation.detached) Text("Not found in the article’s current text", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }),
                         trailingContent = {
                             Row {
                                 IconButton(onClick = { onEdit(annotation) }) { Icon(Icons.Rounded.EditNote, if (annotation.note == null) "Add a note" else "Edit the note") }

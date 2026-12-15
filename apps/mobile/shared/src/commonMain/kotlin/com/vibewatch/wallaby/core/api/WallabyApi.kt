@@ -137,8 +137,8 @@ class WallabyApi(private val connection: Connection, private val transport: Http
     }
 
     @Throws(Exception::class)
-    suspend fun update(id: String, archived: Boolean? = null, starred: Boolean? = null, tags: List<String>? = null): Entry {
-        val body = jsonBody(EntryChanges.serializer(), EntryChanges(archived, starred, tags))
+    suspend fun update(id: String, archived: Boolean? = null, starred: Boolean? = null, addTags: List<String> = emptyList(), removeTags: List<String> = emptyList()): Entry {
+        val body = jsonBody(EntryChanges.serializer(), EntryChanges(archived, starred, addTags.ifEmpty { null }, removeTags.ifEmpty { null }))
         return json.decodeFromString(Entry.serializer(), send("PATCH", "entries/${encode(id)}", body).body)
     }
 

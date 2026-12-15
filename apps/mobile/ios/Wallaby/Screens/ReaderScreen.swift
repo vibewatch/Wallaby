@@ -273,6 +273,7 @@ struct ReaderScreen: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("“\(annotation.quote)”").font(.system(.body, design: .serif)).lineLimit(3)
                                 if let note = annotation.note { Text(note).font(.callout).foregroundStyle(.secondary) }
+                                if annotation.detached { Text("Not found in the article's current text").font(.caption).foregroundStyle(.secondary) }
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                         }

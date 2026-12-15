@@ -1,5 +1,7 @@
 package com.vibewatch.wallaby.core.offline
 
+import com.vibewatch.wallaby.core.library.Tags
+
 import com.vibewatch.wallaby.core.api.Annotation
 import com.vibewatch.wallaby.core.api.Briefing
 import com.vibewatch.wallaby.core.api.DailyReview
@@ -35,7 +37,14 @@ interface Sealer {
 @Serializable
 sealed class Change {
     @Serializable @SerialName("update")
-    data class Update(val entryId: String, val archived: Boolean? = null, val starred: Boolean? = null, val tags: List<String>? = null) : Change()
+    data class Update(
+        val entryId: String,
+        val archived: Boolean? = null,
+        val starred: Boolean? = null,
+        /** Tags added and removed, not the whole list, so tags another device added meanwhile stay. */
+        val addTags: List<String> = emptyList(),
+        val removeTags: List<String> = emptyList(),
+    ) : Change()
 
     @Serializable @SerialName("progress")
     data class Progress(val entryId: String, val fraction: Double? = null, val paragraph: Int? = null) : Change()
@@ -247,7 +256,11 @@ class OfflineStore(
                     pending.any { it is Change.Delete && it.entryId == change.entryId } -> true
                     else -> pending.indexOfLast { it is Change.Update && it.entryId == change.entryId }.takeIf { it >= 0 }?.let { at ->
                         val earlier = pending[at] as Change.Update
-                        pending[at] = Change.Update(change.entryId, change.archived ?: earlier.archived, change.starred ?: earlier.starred, change.tags ?: earlier.tags)
+                        // A tag added then removed (or the other way round) is just the later of the two.
+                        fun List<String>.without(other: List<String>) = filterNot { tag -> other.any { Tags.same(it, tag) } }
+                        val added = earlier.addTags.without(change.removeTags) + change.addTags.without(earlier.removeTags + earlier.addTags)
+                        val removed = earlier.removeTags.without(change.addTags) + change.removeTags.without(earlier.addTags + earlier.removeTags)
+                        pending[at] = Change.Update(change.entryId, change.archived ?: earlier.archived, change.starred ?: earlier.starred, added, removed)
                         true
                     } ?: false
                 }

@@ -261,9 +261,12 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
             store.amendPages(id) { it.copy(archived = fresh.archived, starred = fresh.starred, tags = fresh.tags) }
         }
         keep(changed)
-        return offlineOr(Change.Update(id, archived, starred, tags), { changed }) {
+        // Tags go as the ones added and removed, so tags added on another device meanwhile stay.
+        val added = tags?.filterNot { tag -> entry.tags.any { Tags.same(it, tag) } }.orEmpty()
+        val removed = tags?.let { wanted -> entry.tags.filterNot { tag -> wanted.any { Tags.same(it, tag) } } }.orEmpty()
+        return offlineOr(Change.Update(id, archived, starred, added, removed), { changed }) {
             // The instance answers without the article's text; keep the one the reader is showing.
-            api.update(id, archived, starred, tags).also(::keep).let { it.copy(content = it.content ?: entry.content) }
+            api.update(id, archived, starred, addTags = added, removeTags = removed).also(::keep).let { it.copy(content = it.content ?: entry.content) }
         }
     }
 
@@ -810,7 +813,7 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
     /** Sends [change]; for a highlight made offline, returns the id the instance gave it. */
     private suspend fun apply(change: Change): String? {
         when (change) {
-            is Change.Update -> api.update(change.entryId, change.archived, change.starred, change.tags)
+            is Change.Update -> api.update(change.entryId, change.archived, change.starred, addTags = change.addTags, removeTags = change.removeTags)
             is Change.Progress -> api.progress(change.entryId, change.fraction, change.paragraph)
             is Change.Enqueue -> api.enqueue(change.entryId, change.artifactId, change.next)
             is Change.Dequeue -> api.dequeue(change.itemId)

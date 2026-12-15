@@ -183,6 +183,8 @@ data class Annotation(
     val color: String = "yellow",
     val createdAt: String = "",
     val updatedAt: String = "",
+    /** The article was fetched again and its current text no longer has the quote: listed, not marked. */
+    val detached: Boolean = false,
 ) {
     /** The note, or null when there is none (the instance sends an empty one as ""). */
     val note: String? get() = text?.takeIf { it.isNotBlank() }
