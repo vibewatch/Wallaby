@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { invalidRequest, notFound, readJson } from "@/lib/api";
+import { apiRoute, invalidRequest, notFound, readJson } from "@/lib/api";
 import { authenticateApiRequest, unauthorized } from "@/lib/api-auth";
 import { listQueue, moveQueueItem, removeQueueItem } from "@/lib/listening/queue";
 import { queueErrorResponse } from "@/lib/listening/queue-http";
@@ -10,7 +10,7 @@ type Context = { params: Promise<{ id: string }> };
 const body = z.object({ index: z.number().int().min(0).max(100_000) }).strict();
 
 /** Moves an item to a 0-based index and returns the whole queue. */
-export async function PATCH(request: Request, { params }: Context) {
+async function handlePATCH(request: Request, { params }: Context) {
   const userId = await authenticateApiRequest(request);
   if (!userId) return unauthorized();
   const { id } = await params;
@@ -28,10 +28,13 @@ export async function PATCH(request: Request, { params }: Context) {
   return Response.json({ items: await listQueue(userId) });
 }
 
-export async function DELETE(request: Request, { params }: Context) {
+async function handleDELETE(request: Request, { params }: Context) {
   const userId = await authenticateApiRequest(request);
   if (!userId) return unauthorized();
   const { id } = await params;
   if (!(await removeQueueItem(userId, id))) return notFound("Queue item");
   return new Response(null, { status: 204 });
 }
+
+export const PATCH = apiRoute(handlePATCH);
+export const DELETE = apiRoute(handleDELETE);

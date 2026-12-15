@@ -6,6 +6,7 @@ import { onDeviceVoiceInstalled } from "@/lib/ai/availability";
 import { planState } from "@/lib/billing/entitlements";
 import { db } from "@/lib/db";
 import { warmEntryPlan } from "@/lib/listening/speech-plans";
+import { log } from "@/lib/log";
 
 const intervalMs = 10_000;
 
@@ -24,7 +25,7 @@ export async function warmQueuedPlans(limit = 5): Promise<number> {
       // Only readers whose plan has the natural voice ever ask for plans.
       if ((await planState(item.userId)).plan.features.includes("narration") && await warmEntryPlan(item.entryId!)) planned += 1;
     } catch (error) {
-      console.error(JSON.stringify({ level: "error", event: "speech.warm_failed", service: "wallaby", errorType: error instanceof Error ? error.name : "UnknownError", timestamp: new Date().toISOString() }));
+      log("error", "speech.warm_failed", { entryId: item.entryId }, error);
     }
     await db.listenQueueItem.updateMany({ where: { id: item.id }, data: { warmedAt: new Date() } });
   }

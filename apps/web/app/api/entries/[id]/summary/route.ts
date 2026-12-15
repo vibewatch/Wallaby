@@ -2,10 +2,10 @@ import { authenticateApiRequest, unauthorized } from "@/lib/api-auth";
 import { processArtifact, requestArtifact } from "@/lib/ai/artifacts";
 import { aiErrorResponse } from "@/lib/ai/http";
 import { serializeArtifact } from "@/lib/ai/serialize";
-import { apiError } from "@/lib/api";
+import { apiError, apiRoute } from "@/lib/api";
 
 /** The entry's summary: made once, then returned from the library. Waits for a new one to finish. */
-export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
+async function handlePOST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const userId = await authenticateApiRequest(request);
   if (!userId) return unauthorized();
   const { id } = await params;
@@ -20,3 +20,5 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     throw error;
   }
 }
+
+export const POST = apiRoute(handlePOST);

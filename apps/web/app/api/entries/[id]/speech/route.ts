@@ -1,5 +1,5 @@
 import { authenticateApiRequest, unauthorized } from "@/lib/api-auth";
-import { apiError, notFound } from "@/lib/api";
+import { apiError, apiRoute, notFound } from "@/lib/api";
 import { onDeviceVoiceInstalled } from "@/lib/ai/availability";
 import { aiErrorResponse } from "@/lib/ai/http";
 import { AiAccessError, assertEntitled } from "@/lib/billing/entitlements";
@@ -23,7 +23,7 @@ function wholeNumber(value: string | null, fallback: number): number | null {
  * article. Plans are cached, and the ETag lets a client that already has this plan skip the body.
  * Free with the plans that include the natural voice.
  */
-export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
+async function handleGET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const userId = await authenticateApiRequest(request);
   if (!userId) return unauthorized();
   const { id } = await params;
@@ -80,3 +80,5 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   }
   return new Response(body, { headers: { ...headers, "content-type": "application/json" } });
 }
+
+export const GET = apiRoute(handleGET);

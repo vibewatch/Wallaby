@@ -1,10 +1,10 @@
 import { authenticateApiRequest, unauthorized } from "@/lib/api-auth";
-import { invalidRequest, readJson } from "@/lib/api";
+import { apiRoute, invalidRequest, readJson } from "@/lib/api";
 import { addBookPassage, passageInput } from "@/lib/books";
 import { serializeAnnotation } from "@/lib/entry-serializer";
 
 /** Adds a passage from a paper book (scanned or typed) to that book's entry, as a highlight. */
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   const userId = await authenticateApiRequest(request);
   if (!userId) return unauthorized();
   const body = await readJson(request);
@@ -14,3 +14,5 @@ export async function POST(request: Request) {
   const added = await addBookPassage(userId, parsed.data);
   return Response.json({ book: added.book, annotation: serializeAnnotation(added.annotation) }, { status: added.created ? 201 : 200 });
 }
+
+export const POST = apiRoute(handlePOST);

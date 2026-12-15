@@ -1,5 +1,5 @@
 import { authenticateApiRequest, unauthorized } from "@/lib/api-auth";
-import { invalidRequest, readJson } from "@/lib/api";
+import { apiRoute, invalidRequest, readJson } from "@/lib/api";
 import { recordUsage, usageEventsInput } from "@/lib/usage";
 
 /**
@@ -7,7 +7,7 @@ import { recordUsage, usageEventsInput } from "@/lib/usage";
  * events from the apps and the web reader. Always 204; nothing is kept when the reader has
  * turned usage metrics off.
  */
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   const userId = await authenticateApiRequest(request);
   if (!userId) return unauthorized();
   const body = await readJson(request);
@@ -17,3 +17,5 @@ export async function POST(request: Request) {
   await recordUsage(userId, parsed.data.events);
   return new Response(null, { status: 204 });
 }
+
+export const POST = apiRoute(handlePOST);

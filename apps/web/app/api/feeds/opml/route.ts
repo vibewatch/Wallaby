@@ -1,5 +1,5 @@
 import { authenticateApiRequest, unauthorized } from "@/lib/api-auth";
-import { apiError } from "@/lib/api";
+import { apiError, apiRoute } from "@/lib/api";
 import { db } from "@/lib/db";
 import { buildOpml, parseOpml } from "@/lib/feeds/parse";
 import { FeedNotFoundError, importOpmlSubscriptions, serializeFeed } from "@/lib/feeds/subscriptions";
@@ -8,7 +8,7 @@ import { parseTags } from "@/lib/text";
 const MAXIMUM_OPML_BYTES = 2 * 1024 * 1024;
 
 /** Every subscription as an OPML 2.0 file, for other feed readers. */
-export async function GET(request: Request) {
+async function handleGET(request: Request) {
   const userId = await authenticateApiRequest(request);
   if (!userId) return unauthorized();
   const subscriptions = await db.feedSubscription.findMany({ where: { userId }, orderBy: [{ title: "asc" }, { createdAt: "asc" }] });
@@ -22,7 +22,7 @@ export async function GET(request: Request) {
  * `file` (with optional comma-separated `tags`). New feeds are checked by the worker shortly after,
  * each importing its latest items.
  */
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   const userId = await authenticateApiRequest(request);
   if (!userId) return unauthorized();
   const type = request.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase() ?? "";
@@ -54,3 +54,6 @@ export async function POST(request: Request) {
     throw error;
   }
 }
+
+export const GET = apiRoute(handleGET);
+export const POST = apiRoute(handlePOST);

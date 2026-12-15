@@ -15,6 +15,7 @@ import { parseNewsletter, senderAllowed, type Newsletter } from "@/lib/newslette
 import { decryptSecret, encryptSecret } from "@/lib/secret-box";
 import { escapeHtml, parseTags, stripHtml } from "@/lib/text";
 import { guessTextLanguage } from "@/lib/text-language";
+import { log } from "@/lib/log";
 
 const NEWSLETTER_CHECK_INTERVAL_MS = 15 * 60 * 1_000;
 const MAXIMUM_BACKOFF_MS = 6 * 60 * 60 * 1_000;
@@ -257,7 +258,7 @@ export async function runNewsletterWorker(options: { once?: boolean; signal?: Ab
     try {
       checked += await checkDueNewsletterInboxes();
     } catch (error) {
-      console.error(JSON.stringify({ level: "error", event: "newsletters.check_failed", service: "wallaby", errorType: error instanceof Error ? error.name : "UnknownError", timestamp: new Date().toISOString() }));
+      log("error", "newsletters.check_failed", {}, error);
     }
     if (options.once) break;
     await wait(options.pollMs ?? 60_000, undefined, { signal: options.signal }).catch((error: unknown) => {

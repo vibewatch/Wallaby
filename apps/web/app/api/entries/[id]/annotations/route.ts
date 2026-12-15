@@ -1,5 +1,5 @@
 import { authenticateApiRequest, unauthorized } from "@/lib/api-auth";
-import { apiError, invalidRequest, notFound, readJson } from "@/lib/api";
+import { apiError, apiRoute, invalidRequest, notFound, readJson } from "@/lib/api";
 import { annotationInput } from "@/lib/annotation-input";
 import { createAnnotation, QuoteNotFoundError } from "@/lib/annotations";
 import { db } from "@/lib/db";
@@ -7,7 +7,7 @@ import { serializeAnnotation } from "@/lib/entry-serializer";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
-export async function GET(request: Request, context: RouteContext) {
+async function handleGET(request: Request, context: RouteContext) {
   const userId = await authenticateApiRequest(request);
   if (!userId) return unauthorized();
   const { id } = await context.params;
@@ -15,7 +15,7 @@ export async function GET(request: Request, context: RouteContext) {
   return entry ? Response.json(entry.annotations.map(serializeAnnotation)) : notFound("Entry");
 }
 
-export async function POST(request: Request, context: RouteContext) {
+async function handlePOST(request: Request, context: RouteContext) {
   const userId = await authenticateApiRequest(request);
   if (!userId) return unauthorized();
   const { id } = await context.params;
@@ -32,3 +32,6 @@ export async function POST(request: Request, context: RouteContext) {
     throw error;
   }
 }
+
+export const GET = apiRoute(handleGET);
+export const POST = apiRoute(handlePOST);

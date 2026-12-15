@@ -19,15 +19,12 @@ const CLIENT_DISCONNECTED = "The destination stream closed early.";
 export const onRequestError: Instrumentation.onRequestError = async (error, _request, context) => {
   const digest = typeof error === "object" && error !== null && "digest" in error ? String(error.digest) : undefined;
   const disconnected = error instanceof Error && error.message === CLIENT_DISCONNECTED;
-  (disconnected ? console.info : console.error)(JSON.stringify({
-    level: disconnected ? "info" : "error",
-    event: disconnected ? "request.aborted" : "request.failed",
-    service: "wallaby",
-    errorType: error instanceof Error ? error.name : typeof error,
-    digest,
-    route: context.routePath,
-    routeType: context.routeType,
-    router: context.routerKind,
-    timestamp: new Date().toISOString(),
-  }));
+  if (process.env.NEXT_RUNTIME !== "nodejs") {
+    console.error(JSON.stringify({ level: "error", event: "request.failed", service: "wallaby", route: context.routePath, timestamp: new Date().toISOString() }));
+    return;
+  }
+  const { log } = await import("./lib/log");
+  const fields = { digest, route: context.routePath, routeType: context.routeType, router: context.routerKind };
+  if (disconnected) log("info", "request.aborted", fields);
+  else log("error", "request.failed", fields, error);
 };

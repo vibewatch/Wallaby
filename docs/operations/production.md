@@ -105,7 +105,22 @@ Before upgrades, take a backup. The container entrypoint applies forward migrati
 - `GET /api/health/ready` proves the configured database is queryable and, when local image capture is enabled, that the media directory is readable and writable.
 - Both endpoints are public, return no secrets, and are explicitly non-cacheable.
 
-The Docker image includes a readiness-based health check for either database provider. Unexpected server failures are written as single-line JSON with event name, route template, error type, digest, and timestamp; request headers, query strings, feed tokens, and article contents are deliberately excluded. Ship stdout/stderr to the deployment's log collector and alert on readiness failures, container restarts, `request.failed`, and sustained `auth.credentials_rejected` events. `request.aborted` is informational: the browser stopped reading a page it had requested, usually because the reader navigated on.
+The Docker image includes a readiness-based health check for either database provider. Ship stdout/stderr to the deployment's log collector and alert on readiness failures, container restarts, `request.failed`, and sustained `auth.credentials_rejected` events. `request.aborted` is informational: the browser stopped reading a page it had requested, usually because the reader navigated on.
+
+### Logs
+
+The web server and the worker write one JSON object per line (errors and warnings to stderr, the rest to stdout):
+
+```json
+{"level":"error","event":"feeds.check_failed","service":"wallaby","version":"3f2c1ab","timestamp":"2026-12-15T08:00:00.000Z","subscriptionId":"cm…","error":{"name":"TypeError","code":"ECONNRESET","message":"fetch https://feeds.example.com/rss failed","stack":["at …","at …"]}}
+```
+
+- Every line has `level` (`debug`, `info`, `warn`, or `error`), `event` (a stable name such as `request.failed`, `ai.artifact.failed`, or `maintenance.pruned`), `service`, `version` (`DEPLOYMENT_VERSION`, else the app's package version), and `timestamp`.
+- Other fields are internal ids and counts. Titles, addresses, article text, email addresses, tokens, request headers, and request bodies are never logged.
+- A failure adds `error`: its name, a code when it has one, its message with URL query strings and fragments, email addresses, and credentials removed (at most 300 characters), and its first five stack frames.
+- `LOG_LEVEL` sets the lowest level written: `debug`, `info` (the default), `warn`, or `error`. `debug` adds a `speech.plan` line with the timing of each speech plan. The first-run setup code is printed whatever the level.
+- Lines written while serving an API request carry its `requestId`. A client may send `X-Request-Id` (8 to 64 letters, digits, or hyphens) with each request; otherwise the server makes one. Either way the response echoes it in `X-Request-Id`, and API error bodies include it as `error.requestId`, so a reader's report of a failure can be matched with the server's lines. Clients should send a new one with each request.
+- The worker logs `maintenance.storage` hourly, after pruning, with the bytes and files in each top-level folder of the storage volume (`media`, `speech-models`, and `.` for the database files at the top).
 
 ## Worker and external boundaries
 

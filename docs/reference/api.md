@@ -33,8 +33,10 @@ Responses are never cached.
 - Every error has one shape, with a stable `code`:
 
 ```json
-{ "error": { "code": "invalid_request", "message": "The request body or parameters are invalid", "details": [{ "path": "title", "message": "…" }] } }
+{ "error": { "code": "invalid_request", "message": "The request body or parameters are invalid", "details": [{ "path": "title", "message": "…" }], "requestId": "5d0c6f3e-…" } }
 ```
+
+- Request ids: send `X-Request-Id` with each request, 8 to 64 letters, digits, or hyphens (a UUID works). The response echoes it in `X-Request-Id`; when the header is missing or malformed, the server makes one and returns that instead. Error bodies include it as `error.requestId`, and the server's log lines for the request carry it, so quote it when reporting a failure.
 
 | Status | Codes |
 |---|---|
@@ -44,6 +46,7 @@ Responses are never cached.
 | 413 | `pdf_too_large`, `opml_too_large`, `plan_too_large` |
 | 415 | `unsupported_media_type` |
 | 429 | `rate_limited` |
+| 500 | `internal_error` |
 | 503 | `two_factor_unavailable` |
 | 422 | `page_unavailable`, `pdf_scanned`, `pdf_invalid`, `feed_not_found`, `feed_unavailable`, `invalid_opml` |
 

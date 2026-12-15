@@ -14,6 +14,7 @@ import { translateParagraphs, TranslationMismatchError } from "@/lib/ai/translat
 import { AiAccessError, assertEntitled, chargeCredits } from "@/lib/billing/entitlements";
 import { featureCredits, featureLabels, translationCredits, type AiFeature } from "@/lib/billing/plans";
 import { languageName, normalizeLanguage, translationLanguage } from "@/lib/translation-language";
+import { log } from "@/lib/log";
 
 /** Narration is not here: the reader's browser speaks the article with the on-device voice. */
 export const artifactKinds = ["summary", ...studioKinds, "audio_overview", "illustration", "translation"] as const;
@@ -179,7 +180,7 @@ export async function processArtifact(id: string): Promise<AiArtifact | null> {
     await chargeCredits(artifact.userId, featureOf(artifact.kind as ArtifactKind), artifact.credits, generated.usage);
     return ready;
   } catch (error) {
-    console.error(JSON.stringify({ level: "error", event: "ai.artifact.failed", service: "wallaby", kind: artifact.kind, errorType: error instanceof Error ? error.name : "UnknownError", timestamp: new Date().toISOString() }));
+    log("error", "ai.artifact.failed", { artifactId: artifact.id, kind: artifact.kind, attempts: artifact.attempts }, error);
     await db.aiArtifact.updateMany({ where: { id }, data: { status: "failed", error: failureMessage(error), lockedAt: null } });
     return db.aiArtifact.findUnique({ where: { id } });
   }

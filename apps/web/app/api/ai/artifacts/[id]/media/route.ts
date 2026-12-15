@@ -2,12 +2,12 @@ import { createReadStream } from "node:fs";
 import { Readable } from "node:stream";
 
 import { authenticateApiRequest, unauthorized } from "@/lib/api-auth";
-import { notFound } from "@/lib/api";
+import { apiRoute, notFound } from "@/lib/api";
 import { aiMediaFile, parseRange } from "@/lib/ai/media";
 import { db } from "@/lib/db";
 
 /** Generated audio or an illustration, only for its owner, with byte ranges so audio can seek. */
-export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
+async function handleGET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const userId = await authenticateApiRequest(request);
   if (!userId) return unauthorized();
   const { id } = await params;
@@ -32,3 +32,5 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   headers.set("Content-Length", String(file.size));
   return new Response(Readable.toWeb(createReadStream(file.path)) as ReadableStream, { status: 200, headers });
 }
+
+export const GET = apiRoute(handleGET);

@@ -4,7 +4,7 @@ import { z } from "zod";
 
 import { deleteEntriesWithMedia } from "@/lib/article-images";
 import { authenticateApiRequest, unauthorized } from "@/lib/api-auth";
-import { invalidRequest, notFound, readJson } from "@/lib/api";
+import { apiRoute, invalidRequest, notFound, readJson } from "@/lib/api";
 import { db } from "@/lib/db";
 import { connectTags, parseTags } from "@/lib/entries";
 import { entryApiSelect, serializeEntry } from "@/lib/entry-serializer";
@@ -12,7 +12,7 @@ import { highlightedContent } from "@/lib/highlighted-content";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
-export async function GET(request: Request, context: RouteContext) {
+async function handleGET(request: Request, context: RouteContext) {
   const userId = await authenticateApiRequest(request);
   if (!userId) return unauthorized();
   const { id } = await context.params;
@@ -43,7 +43,7 @@ const entryChanges = z.object({
   shared: z.boolean().optional(),
 }).strict();
 
-export async function PATCH(request: Request, context: RouteContext) {
+async function handlePATCH(request: Request, context: RouteContext) {
   const userId = await authenticateApiRequest(request);
   if (!userId) return unauthorized();
   const { id } = await context.params;
@@ -71,10 +71,14 @@ export async function PATCH(request: Request, context: RouteContext) {
   return Response.json(serializeEntry(entry));
 }
 
-export async function DELETE(request: Request, context: RouteContext) {
+async function handleDELETE(request: Request, context: RouteContext) {
   const userId = await authenticateApiRequest(request);
   if (!userId) return unauthorized();
   const { id } = await context.params;
   const deleted = await deleteEntriesWithMedia(userId, { id });
   return deleted ? new Response(null, { status: 204 }) : notFound("Entry");
 }
+
+export const GET = apiRoute(handleGET);
+export const PATCH = apiRoute(handlePATCH);
+export const DELETE = apiRoute(handleDELETE);

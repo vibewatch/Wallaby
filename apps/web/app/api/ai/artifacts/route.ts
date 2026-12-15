@@ -1,7 +1,7 @@
 import { after } from "next/server";
 import { z } from "zod";
 
-import { invalidRequest, readJson } from "@/lib/api";
+import { apiError, apiRoute, invalidRequest, readJson } from "@/lib/api";
 import { authenticateApiRequest, unauthorized } from "@/lib/api-auth";
 import { artifactKinds, processArtifact, requestArtifact } from "@/lib/ai/artifacts";
 import { aiErrorResponse } from "@/lib/ai/http";
@@ -18,7 +18,7 @@ const body = z.object({
 }).strict();
 
 /** Queues a summary, Studio document, audio overview script, illustration, or translation, and starts it now. */
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   const userId = await authenticateApiRequest(request);
   if (!userId) return unauthorized();
   const json = await readJson(request);
@@ -37,13 +37,16 @@ export async function POST(request: Request) {
 }
 
 /** What was generated for an entry or a notebook, newest first. */
-export async function GET(request: Request) {
+async function handleGET(request: Request) {
   const userId = await authenticateApiRequest(request);
   if (!userId) return unauthorized();
   const url = new URL(request.url);
   const entryId = url.searchParams.get("entryId");
   const notebookId = url.searchParams.get("notebookId");
-  if (Boolean(entryId) === Boolean(notebookId)) return Response.json({ error: { code: "invalid_request", message: "Give an entryId or a notebookId" } }, { status: 400 });
+  if (Boolean(entryId) === Boolean(notebookId)) return apiError(400, "invalid_request", "Give an entryId or a notebookId");
   const artifacts = await db.aiArtifact.findMany({ where: { userId, entryId, notebookId }, orderBy: { createdAt: "desc" }, take: 100 });
   return Response.json({ items: artifacts.map(serializeArtifact) });
 }
+
+export const POST = apiRoute(handlePOST);
+export const GET = apiRoute(handleGET);

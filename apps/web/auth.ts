@@ -6,6 +6,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { verifyPasswordCredentials } from "@/lib/password-auth";
 import { consumeSignInGrant } from "@/lib/two-factor";
+import { log } from "@/lib/log";
 
 const credentialsSchema = z.object({
   username: z.string().trim().min(1).max(320),
@@ -72,15 +73,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     error(error) {
       const errorType = "type" in error && typeof error.type === "string" ? error.type : error.name;
       const expected = errorType === "CredentialsSignin";
-      const payload = {
-        level: expected ? "warn" : "error",
-        event: expected ? "auth.credentials_rejected" : "auth.error",
-        errorType,
-        message: expected ? "Credentials were rejected" : "Authentication failed unexpectedly",
-        timestamp: new Date().toISOString(),
-      };
-      if (expected) console.warn(JSON.stringify(payload));
-      else console.error(JSON.stringify(payload));
+      if (expected) log("warn", "auth.credentials_rejected", { errorType, message: "Credentials were rejected" });
+      else log("error", "auth.error", { errorType, message: "Authentication failed unexpectedly" }, error);
     },
   },
 });

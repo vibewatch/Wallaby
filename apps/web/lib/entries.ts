@@ -13,6 +13,7 @@ import { findSiteCredential } from "@/lib/site-credentials";
 import { escapeHtml, parseTags, stripHtml } from "@/lib/text";
 import { applyTaggingRules } from "@/lib/rules";
 import { guessTextLanguage } from "@/lib/text-language";
+import { log } from "@/lib/log";
 
 export { parseTags, stripHtml } from "@/lib/text";
 
@@ -146,13 +147,7 @@ export async function finalizeEntryCreation(userId: string, entryId: string, bef
   try { await localizeEntryImages(entryId, { beforePublish }); }
   catch (error) {
     if (beforePublish) throw error;
-    console.warn(JSON.stringify({
-      level: "warn",
-      event: "entry.image_capture.failed",
-      service: "wallaby",
-      errorType: error instanceof Error ? error.name : "UnknownError",
-      timestamp: new Date().toISOString(),
-    }));
+    log("warn", "entry.image_capture.failed", { entryId }, error);
   }
   if (beforePublish) {
     await db.$transaction(async (transaction) => {

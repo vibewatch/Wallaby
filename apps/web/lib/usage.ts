@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { db } from "@/lib/db";
 import { usageMetricsEnabled } from "@/lib/usage-preferences";
+import { log } from "@/lib/log";
 
 /**
  * Product metrics without a third party: what a reader did, never what they read. An event is a
@@ -62,7 +63,7 @@ export async function recordUsage(userId: string, events: UsageEventInput[], now
     if (rows.length) await db.usageEvent.createMany({ data: rows });
     return rows.length;
   } catch (error) {
-    console.error(JSON.stringify({ level: "error", event: "usage.record_failed", errorType: error instanceof Error ? error.name : "UnknownError" }));
+    log("error", "usage.record_failed", {}, error);
     return 0;
   }
 }

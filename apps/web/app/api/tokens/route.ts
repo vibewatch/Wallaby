@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { apiError } from "@/lib/api";
+import { apiError, apiRoute } from "@/lib/api";
 import { confirmTokenSignIn, signInForToken, type TokenSignIn } from "@/lib/api-tokens";
 
 const deviceName = z.string().trim().min(1).max(100);
@@ -12,7 +12,7 @@ const codeStep = z.object({ challenge: z.string().min(1).max(200), code: z.strin
  * revocable under Settings → API access. Send `{ username, password, deviceName }`; an account
  * with two-step verification answers `202` with a `challenge`, to send back with the `code`.
  */
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   const body = await request.json().catch(() => null);
   const code = codeStep.safeParse(body);
   if (code.success) return respond(await confirmTokenSignIn(code.data));
@@ -37,3 +37,5 @@ function respond(result: TokenSignIn): Response {
       return apiError(503, "two_factor_unavailable", result.message);
   }
 }
+
+export const POST = apiRoute(handlePOST);

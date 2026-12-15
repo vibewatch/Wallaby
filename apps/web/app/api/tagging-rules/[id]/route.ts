@@ -1,11 +1,11 @@
 import { authenticateApiRequest, unauthorized } from "@/lib/api-auth";
-import { invalidRequest, notFound, readJson } from "@/lib/api";
+import { apiRoute, invalidRequest, notFound, readJson } from "@/lib/api";
 import { db } from "@/lib/db";
 import { taggingRuleInput } from "@/lib/tagging-rule-input";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
-export async function PATCH(request: Request, context: RouteContext) {
+async function handlePATCH(request: Request, context: RouteContext) {
   const userId = await authenticateApiRequest(request);
   if (!userId) return unauthorized();
   const { id } = await context.params;
@@ -18,10 +18,13 @@ export async function PATCH(request: Request, context: RouteContext) {
   return Response.json(await db.taggingRule.findUniqueOrThrow({ where: { id }, select: { id: true, rule: true, tags: true } }));
 }
 
-export async function DELETE(request: Request, context: RouteContext) {
+async function handleDELETE(request: Request, context: RouteContext) {
   const userId = await authenticateApiRequest(request);
   if (!userId) return unauthorized();
   const { id } = await context.params;
   const deleted = await db.taggingRule.deleteMany({ where: { id, userId } });
   return deleted.count ? new Response(null, { status: 204 }) : notFound("Tagging rule");
 }
+
+export const PATCH = apiRoute(handlePATCH);
+export const DELETE = apiRoute(handleDELETE);

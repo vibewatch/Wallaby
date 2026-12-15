@@ -5,6 +5,7 @@ import { PHASE_PRODUCTION_SERVER } from "next/constants";
 
 import { contentSecurityPolicy } from "./lib/content-security-policy";
 import { validateProductionEnvironment } from "./lib/production-config";
+import { log } from "./lib/log";
 
 const workspaceRoot = path.join(import.meta.dirname, "..", "..");
 
@@ -21,7 +22,7 @@ const securityHeaders = [
 export default function nextConfig(phase: string): NextConfig {
   if (phase === PHASE_PRODUCTION_SERVER) {
     const { warnings } = validateProductionEnvironment();
-    for (const warning of warnings) console.warn(JSON.stringify({ level: "warn", event: "configuration.warning", message: warning }));
+    for (const warning of warnings) log("warn", "configuration.warning", { message: warning });
   }
 
   return {

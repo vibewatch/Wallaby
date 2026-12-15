@@ -1,5 +1,5 @@
 import { authenticateApiRequest, unauthorized } from "@/lib/api-auth";
-import { notFound } from "@/lib/api";
+import { apiRoute, notFound } from "@/lib/api";
 import { db } from "@/lib/db";
 import { readOriginalFile } from "@/lib/pdf-upload";
 
@@ -8,7 +8,7 @@ export const runtime = "nodejs";
 type RouteContext = { params: Promise<{ id: string }> };
 
 /** The file an entry was made from, as it was uploaded. */
-export async function GET(request: Request, context: RouteContext) {
+async function handleGET(request: Request, context: RouteContext) {
   const userId = await authenticateApiRequest(request);
   if (!userId) return unauthorized();
   const { id } = await context.params;
@@ -28,3 +28,5 @@ export async function GET(request: Request, context: RouteContext) {
     },
   });
 }
+
+export const GET = apiRoute(handleGET);
