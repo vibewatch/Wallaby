@@ -48,9 +48,9 @@ async function prune(): Promise<void> {
 async function retryUnfetched(): Promise<void> {
   try {
     const counts = await retryUnfetchedEntries();
-    if (counts.tried) console.info(JSON.stringify({ level: "info", event: "entries.unfetched_retried", service: "wallaby", ...counts, timestamp: new Date().toISOString() }));
+    if (counts.tried) log("info", "entries.unfetched_retried", counts);
   } catch (error) {
-    console.error(JSON.stringify({ level: "error", event: "entries.unfetched_retry_failed", service: "wallaby", errorType: error instanceof Error ? error.name : "UnknownError", timestamp: new Date().toISOString() }));
+    log("error", "entries.unfetched_retry_failed", {}, error);
   }
 }
 

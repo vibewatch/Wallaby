@@ -31,7 +31,8 @@ describe("extension connection boundaries", () => {
   });
 
   it("keeps HTTPS article parameters and makes safe reader links", () => {
-    expect(articleUrl("https://news.example.test/article?id=42#section")).toBe("https://news.example.test/article?id=42#section");
+    // A plain #fragment (a heading on the page) is not part of the article: one entry wherever it was shared from.
+    expect(articleUrl("https://news.example.test/article?id=42&utm_source=x#section")).toBe("https://news.example.test/article?id=42");
     expect(readerUrl(connection.baseUrl, "../../other")).toBe("https://reader.example.test/entries/..%2F..%2Fother");
     expect(tagLabels("Ideas, design, Ideas, , design thinking")).toEqual(["Ideas", "design", "design thinking"]);
   });
