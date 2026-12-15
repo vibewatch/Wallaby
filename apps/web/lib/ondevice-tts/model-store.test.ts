@@ -36,6 +36,15 @@ describe("speech model store", () => {
     }
   });
 
+  it("knows no file under an inherited property name, so such a request is a 404", async () => {
+    const fetcher = vi.fn(async () => new Response(bytes));
+    for (const [model, name] of [["constructor", "name"], ["__proto__", "toString"], ["toString", "length"], ["test-model", "constructor"], ["test-model", "__proto__"], ["test-model", "hasOwnProperty"]]) {
+      await expect(speechModelPath(model, name, { fetcher, files })).resolves.toBeNull();
+      await expect(speechModelPath(model, name, { fetcher })).resolves.toBeNull();
+    }
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
   it("downloads once, checks the hash, and serves the copy after that", async () => {
     const fetcher = vi.fn(async () => new Response(bytes));
     const [first, second] = await Promise.all([
