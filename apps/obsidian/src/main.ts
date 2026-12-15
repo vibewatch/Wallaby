@@ -1,5 +1,6 @@
 import { Notice, Plugin, PluginSettingTab, Setting, TFile, normalizePath, requestUrl, type App } from "obsidian";
 
+import { FailureNotices, newRequestId, requestFailure } from "./failures";
 import { instanceBase } from "./instance";
 import { syncHighlights, type ChangePage, type NoteStore, type SyncState, type WallabyClient } from "./sync";
 import { secretStoreOf, tokenSecretId, TokenStore } from "./token-store";
@@ -31,24 +32,27 @@ function instanceClient(settings: Settings): WallabyClient {
   if ("problem" in address) throw new Error(`${address.problem[0]!.toUpperCase()}${address.problem.slice(1)}.`);
   const { base } = address;
   // `requestUrl` has no timeout; a request that never answers would hold every later sync.
-  const get = (path: string) => {
+  // Each request carries a fresh `x-request-id`; a failure names it, so the instance's logs can find it.
+  const get = async (path: string) => {
     let timer = 0;
-    return Promise.race([
-      requestUrl({ url: `${base}${path}`, headers: { authorization: `Bearer ${settings.token.trim()}` }, throw: false }),
-      new Promise<never>((_, reject) => { timer = window.setTimeout(() => reject(new Error("Wallaby didn't answer within a minute")), requestTimeoutMs); }),
+    const requestId = newRequestId();
+    const response = await Promise.race([
+      requestUrl({ url: `${base}${path}`, headers: { authorization: `Bearer ${settings.token.trim()}`, "x-request-id": requestId }, throw: false }),
+      new Promise<never>((_, reject) => { timer = window.setTimeout(() => reject(new Error(`Wallaby didn't answer within a minute (request ${requestId})`)), requestTimeoutMs); }),
     ]).finally(() => window.clearTimeout(timer));
+    const fail = () => requestFailure(response.status, { json: () => response.json as unknown, header: response.headers["x-request-id"] ?? response.headers["X-Request-Id"] }, requestId);
+    return { response, fail };
   };
-  const failed = (status: number) => new Error(status === 401 ? "Wallaby didn't accept the token" : `Wallaby answered ${status}`);
   return {
     async changes(since) {
-      const response = await get(`/api/annotations${since ? `?since=${encodeURIComponent(since)}` : ""}`);
-      if (response.status !== 200) throw failed(response.status);
+      const { response, fail } = await get(`/api/annotations${since ? `?since=${encodeURIComponent(since)}` : ""}`);
+      if (response.status !== 200) throw fail();
       return response.json as ChangePage;
     },
     async markdown(entryId) {
-      const response = await get(`/api/entries/${encodeURIComponent(entryId)}/annotations/export.md`);
+      const { response, fail } = await get(`/api/entries/${encodeURIComponent(entryId)}/annotations/export.md`);
       if (response.status === 404) return null;
-      if (response.status !== 200) throw failed(response.status);
+      if (response.status !== 200) throw fail();
       return response.text;
     },
   };
@@ -78,6 +82,7 @@ export default class WallabyPlugin extends Plugin {
   data: Data = { settings: { ...defaults }, state: { cursor: null, notes: {} } };
   tokens!: TokenStore;
   private running: Promise<void> | null = null;
+  private failures = new FailureNotices();
 
   async onload() {
     this.tokens = new TokenStore(secretStoreOf(this.app), tokenSecretId(this.app.vault.getName()));
@@ -120,9 +125,13 @@ export default class WallabyPlugin extends Plugin {
         const result = await syncHighlights(instanceClient(this.data.settings), vaultStore(this.app), this.data.settings.folder, this.data.state);
         this.data.state = result.state;
         await this.persist();
+        this.failures.succeeded();
         if (manual || result.written.length) new Notice(result.written.length ? `Wallaby: updated ${result.written.length} ${result.written.length === 1 ? "note" : "notes"}.` : "Wallaby: your notes are up to date.");
       } catch (error) {
-        new Notice(`Wallaby: couldn't sync. ${error instanceof Error ? error.message : String(error)}`);
+        const message = `Wallaby: couldn't sync. ${error instanceof Error ? error.message : String(error)}`;
+        // Offline, an automatic sync fails every 30 minutes: the reader hears of it only when it keeps failing.
+        if (this.failures.failed(manual)) new Notice(message);
+        else console.debug(message);
       } finally {
         this.running = null;
       }

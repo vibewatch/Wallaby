@@ -19,6 +19,10 @@ Building and installing it is covered in [its README](../../apps/obsidian/README
 The plugin syncs when Obsidian starts and every 30 minutes. To sync at any
 other time, run **Wallaby: Sync highlights now** from the command palette.
 
+A sync you start yourself always reports how it went. An automatic sync that
+fails (while you are offline, say) stays quiet unless it fails three times in
+a row; you are then told once, until a sync succeeds again.
+
 ## What a note looks like
 
 Each note uses your template from **Settings → Highlights export** in Wallaby,
