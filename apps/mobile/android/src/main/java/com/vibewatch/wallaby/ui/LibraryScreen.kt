@@ -377,7 +377,12 @@ fun LibraryScreen(
         snackbarHost = { SnackbarHost(snackbar) },
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
-        // A newly offered "continue reading" card is inserted above the first article; bring it into view.
+        // Continue reading appears above the list once loaded, where the list's kept position would leave
+        // it just out of sight: bring it into view if the reader is at the top.
+        val firstContinued = state.reading.firstOrNull()?.id
+        LaunchedEffect(firstContinued) {
+            if (firstContinued != null && list.firstVisibleItemIndex <= 2) list.animateScrollToItem(0)
+        }
         PullToRefreshBox(isRefreshing = state.refreshing, onRefresh = model::refresh, modifier = Modifier.padding(padding).fillMaxSize()) {
             when {
                 state.items.isEmpty() && state.loading -> Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

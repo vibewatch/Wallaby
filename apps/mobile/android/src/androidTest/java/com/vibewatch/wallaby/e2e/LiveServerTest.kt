@@ -39,6 +39,7 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
@@ -59,6 +60,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.vibewatch.wallaby.MainActivity
 import com.vibewatch.wallaby.app.wallaby
 import com.vibewatch.wallaby.core.api.LibraryView
+import com.vibewatch.wallaby.core.api.Connection
+import com.vibewatch.wallaby.core.api.WallabyApi
 import com.vibewatch.wallaby.core.speech.NarrationStatus
 import com.vibewatch.wallaby.playback.PlaybackService
 import com.vibewatch.wallaby.widget.ListenWidgetUpdates
@@ -104,6 +107,7 @@ class LiveServerTest {
 
     @Before fun freshInstall() {
         assumeTrue("No test instance: pass -e wallabyUrl, wallabyToken, wallabyUsername, and wallabyPassword", address != null)
+        startFromTheSeededLibrary()
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         InstrumentationRegistry.getInstrumentation().runOnMainSync { context.wallaby.disconnect() }
         context.getSharedPreferences("intro", Context.MODE_PRIVATE).edit().clear().commit()
@@ -192,7 +196,11 @@ class LiveServerTest {
         compose.onNodeWithContentDescription("Filter by tag").performClick()
         // The sheet's row, not the article card that shows the tag too.
         val choice = hasText("#tides").and(hasTestTag("entry").not())
-        waitFor(choice)
+        // The library may still be settling after the reader (Continue reading comes into view): open again if missed.
+        runCatching { waitFor(choice, timeout = 10_000) }.onFailure {
+            compose.onNodeWithContentDescription("Filter by tag").performClick()
+            waitFor(choice)
+        }
         compose.onNode(choice).performClick()
         waitFor(hasContentDescription("Filtered by #tides"))
         compose.waitUntil(15_000) { compose.onAllNodesWithText("Why bees dance").fetchSemanticsNodes().isEmpty() }
@@ -315,7 +323,9 @@ class LiveServerTest {
         compose.onNodeWithTag("entries").performTouchInput { swipeDown() }
         val row = hasContentDescription("Continue A short history of bread, 50 percent read")
         waitFor(row)
-        compose.onNode(row).performClick()
+        // It comes into view at the top of the list, rather than just above it.
+        compose.waitForIdle()
+        compose.onNode(row).assertIsDisplayed().performClick()
         waitFor(hasTestTag("reader-${bread.id}"))
     }
 
@@ -500,6 +510,26 @@ class LiveServerTest {
         } finally {
             instrumentation.runOnMainSync { lock.set(false); AppLocks.save(context, lock) }
             device.executeShellCommand("locksettings clear --old 1357")
+        }
+    }
+
+    /**
+     * Each test starts from the seeded library, whatever ran before: the three articles unread and not
+     * started (else Continue reading fills up and pushes the list down), and no article saved since.
+     * Highlights, tags, the queue and books are kept; the gate checks them at the end.
+     */
+    private fun startFromTheSeededLibrary() = runBlocking {
+        val api = WallabyApi(Connection(address!!, arguments.getString("wallabyToken")!!))
+        val seeded = setOf("How tides work", "Why bees dance", "A short history of bread")
+        for (entry in api.entries(LibraryView.All, perPage = 100).items) {
+            when {
+                entry.title in seeded -> {
+                    if (entry.archived) api.update(entry.id, archived = false)
+                    if (entry.readingProgress > 0) api.progress(entry.id, fraction = 0.0)
+                }
+                // Saved by a test; books (with their passages) are kept.
+                !entry.archived && !entry.url.startsWith("https://book.wallaby.invalid/") -> api.delete(entry.id)
+            }
         }
     }
 

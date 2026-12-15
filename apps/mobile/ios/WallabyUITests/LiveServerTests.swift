@@ -31,7 +31,9 @@ final class LiveServerTests: XCTestCase {
         dismissPasswordOffer()
         let skip = app.buttons["intro-skip"]
         XCTAssertTrue(skip.waitForExistence(timeout: 60), "The introduction shows after connecting for the first time")
+        // A tap while the introduction is still sliding in can be lost: tap again if it stays.
         skip.tap()
+        if !skip.waitForNonExistence(timeout: 10) { skip.tap() }
         XCTAssertTrue(app.staticTexts["How tides work"].waitForExistence(timeout: 60), "The library lists the seeded articles")
     }
 
@@ -40,6 +42,7 @@ final class LiveServerTests: XCTestCase {
         let notNow = app.buttons["Not Now"]
         if notNow.waitForExistence(timeout: 10) {
             notNow.tap()
+            if !notNow.waitForNonExistence(timeout: 10) { notNow.tap() }
             XCTAssertTrue(notNow.waitForNonExistence(timeout: 10))
         }
     }
