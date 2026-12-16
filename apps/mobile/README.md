@@ -106,6 +106,10 @@ It runs in the `android-release` environment, which waits for an owner's approva
 - `ANDROID_KEY_ALIAS`
 - `ANDROID_KEY_PASSWORD`
 
+Release APKs are signed with the certificate `CN=Wallaby, O=Vibewatch`, SHA-256
+`f3f6592df4739c97554430f58e96e49bb06d19ba9c70f9751ecd69b800e769cf`. Check a download with
+`apksigner verify --print-certs wallaby.apk`.
+
 GitHub Releases is the only channel so far. Google Play (upload the AAB) and F-Droid (needs a
 reproducible build and a review of the ONNX Runtime binary) are still open decisions, and there is no
 in-app update check.
