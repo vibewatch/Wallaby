@@ -170,6 +170,14 @@ jobs:
           nohup npm run start -- --hostname 127.0.0.1 --port 3400 > .tmp/mobile-e2e/server.log 2>&1 &
           for attempt in $(seq 1 60); do curl -sf http://127.0.0.1:3400/api/health/live > /dev/null && break; sleep 2; done
           curl -sf -H "Authorization: Bearer $WALLABY_E2E_TOKEN" "http://127.0.0.1:3400/api/entries?view=unread" > /dev/null
+      - name: Build the minified release build for the voice tests
+        # Before the emulator starts, so R8 and packaging do not compete with it for the runner.
+        if: needs.changes.outputs.full == 'true'
+        working-directory: apps/mobile
+        run: |
+          df -h / | tail -1
+          ./gradlew --no-daemon --stacktrace -Pwallaby.testBuildType=release :android:assembleRelease :android:assembleReleaseAndroidTest
+          df -h / | tail -1
       - name: Test on an Android emulator
         env:
           FULL: ${{ needs.changes.outputs.full }}
