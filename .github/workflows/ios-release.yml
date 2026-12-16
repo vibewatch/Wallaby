@@ -1,0 +1,81 @@
+name: ios-release
+
+# Builds the iOS app of a release as an unsigned IPA, for the release workflow, which publishes it.
+# Unsigned, it does not install on an iPhone as it is: it is for re-signing with a sideloading tool
+# (Sideloadly, AltStore) and the user's own Apple ID (apps/mobile/README.md).
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: What to build, such as refs/tags/v1.2.3
+        type: string
+        required: true
+      version:
+        description: The version to build, such as 1.2.3
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  ipa:
+    runs-on: macos-26
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - name: Select the newest Xcode
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | grep -v -i beta | sort -V | tail -1)"
+          xcodebuild -version
+      - run: brew install xcodegen
+      - run: ios/scripts/fetch-onnxruntime.sh
+      - name: Write the version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: node ../../scripts/release/version.mjs apply "$VERSION"
+      - run: xcodegen generate
+        working-directory: apps/mobile/ios
+      - name: Archive without signing
+        working-directory: apps/mobile/ios
+        run: |
+          set -o pipefail
+          xcodebuild archive -project Wallaby.xcodeproj -scheme Wallaby -configuration Release \
+            -destination generic/platform=iOS -archivePath build/Wallaby.xcarchive \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" 2>&1 \
+            | grep -E "error:|warning: .*(sign|entitlement)|\*\*"
+      - name: Package the IPA
+        working-directory: apps/mobile/ios
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -Eeuo pipefail
+          app=build/Wallaby.xcarchive/Products/Applications/Wallaby.app
+          # What the app needs at run time: the share sheet and widget extensions, and the voice.
+          for part in PlugIns/WallabyShare.appex PlugIns/WallabyWidget.appex paradee/paradee_int8.onnx; do
+            [ -e "$app/$part" ] || { echo "::error::The app has no $part"; exit 1; }
+          done
+          [ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")" = "$VERSION" ] \
+            || { echo "::error::The app is not version $VERSION"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/ipa/Payload" "$RUNNER_TEMP/out"
+          cp -R "$app" "$RUNNER_TEMP/ipa/Payload/"
+          (cd "$RUNNER_TEMP/ipa" && zip -q -r -y "$RUNNER_TEMP/out/wallaby-ios-unsigned-$VERSION.ipa" Payload)
+          ls -l "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-ios
+          path: ${{ runner.temp }}/out/*
+          if-no-files-found: error

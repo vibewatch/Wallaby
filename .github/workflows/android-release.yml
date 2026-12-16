@@ -67,11 +67,15 @@ jobs:
           WALLABY_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           WALLABY_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         # The minified release build was tested on an emulator by the full CI the release relies on.
-        run: ./gradlew --no-daemon :android:assembleRelease :android:bundleRelease
+        # The APK goes only to phones, so it carries only arm64; the bundle keeps x86_64 too.
+        run: |
+          ./gradlew --no-daemon :android:bundleRelease
+          ./gradlew --no-daemon -Pwallaby.abis=arm64-v8a :android:assembleRelease
       - name: Check the signature
         run: |
           apk=android/build/outputs/apk/release/android-release.apk
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk" | grep -q "Signer #1 certificate"
+          ! unzip -l "$apk" | grep -q "lib/x86_64/" || { echo "::error::The APK carries x86_64"; exit 1; }
           mkdir -p "$RUNNER_TEMP/out"
           cp "$apk" "$RUNNER_TEMP/out/wallaby-$WALLABY_VERSION_NAME.apk"
           cp android/build/outputs/bundle/release/android-release.aab "$RUNNER_TEMP/out/wallaby-$WALLABY_VERSION_NAME.aab"

@@ -69,14 +69,16 @@ android {
         applicationId = "com.vibewatch.wallaby"
         minSdk = 26
         targetSdk = 37
-        // Release builds take their version from the android-v* tag (see .github/workflows/android-release.yml).
+        // Release builds take their version from the v* tag (see .github/workflows/android-release.yml).
         versionCode = providers.environmentVariable("WALLABY_VERSION_CODE").orNull?.toInt() ?: 1
         versionName = providers.environmentVariable("WALLABY_VERSION_NAME").orNull ?: "0.0.0-dev"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             // ONNX Runtime's native library is 36-45 MB per ABI. Phones are 64-bit Arm (Google Play
-            // requires 64-bit), and x86_64 covers the emulator.
-            abiFilters += listOf("arm64-v8a", "x86_64")
+            // requires 64-bit), and x86_64 covers the emulator. The published APK passes
+            // -Pwallaby.abis=arm64-v8a, since it only goes to phones; the bundle keeps both and Google
+            // Play hands each device its own.
+            abiFilters += providers.gradleProperty("wallaby.abis").getOrElse("arm64-v8a,x86_64").split(",")
         }
     }
 
