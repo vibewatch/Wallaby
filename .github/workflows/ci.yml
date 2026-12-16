@@ -1,0 +1,336 @@
+name: ci
+
+# Pushes to dev run what their changes touch. A pull request into main runs everything: that run is
+# what a release relies on (docs/development/releases.md). Run it by hand for everything on any branch.
+on:
+  push:
+    branches: [dev]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      full: ${{ steps.scope.outputs.full }}
+      web: ${{ steps.scope.outputs.web }}
+      extension: ${{ steps.scope.outputs.extension }}
+      android: ${{ steps.scope.outputs.android }}
+      ios: ${{ steps.scope.outputs.ios }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -Eeuo pipefail
+          all() { for k in full web extension android ios; do echo "$k=true" >> "$GITHUB_OUTPUT"; done; }
+          if [[ "$EVENT" == workflow_dispatch || "$BASE_REF" == main ]]; then all; exit 0; fi
+          base=${BASE_SHA:-$BEFORE}
+          if [[ -z "$base" || "$base" =~ ^0+$ ]] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then all; exit 0; fi
+          web=false extension=false android=false ios=false
+          while IFS= read -r file; do
+            case "$file" in
+              docs/*|*.md) ;;
+              apps/extension/*) extension=true ;;
+              apps/mobile/android/*) android=true ;;
+              apps/mobile/ios/*) ios=true ;;
+              apps/mobile/*) android=true ios=true ;;
+              .github/*|package.json|package-lock.json|scripts/*) web=true extension=true android=true ios=true ;;
+              *) web=true ;;
+            esac
+          done < <(git diff --name-only "$base" HEAD)
+          echo "full=false" >> "$GITHUB_OUTPUT"
+          for k in web extension android ios; do echo "$k=${!k}" | tee -a "$GITHUB_OUTPUT"; done
+
+  extensions:
+    needs: changes
+    if: needs.changes.outputs.extension == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium firefox
+      - name: Install Firefox WebDriver
+        run: |
+          curl -fsSL --retry 3 https://github.com/mozilla/geckodriver/releases/download/v0.37.1/geckodriver-v0.37.1-linux64.tar.gz -o "$RUNNER_TEMP/geckodriver.tar.gz"
+          echo "e815130ea95983e162ae91843b48d3a3ce991735635fce83a647afde21e09f7e  $RUNNER_TEMP/geckodriver.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/geckodriver.tar.gz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - run: npm run test:extension && npm run test:extension:firefox
+        env:
+          WALLABY_E2E_PORT: 3330
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: wallaby-browser-extensions
+          path: apps/extension/dist/wallaby-*.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure()
+        with:
+          name: browser-extension-test-results
+          path: apps/extension/test-results
+  android:
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+      - name: Install the Android platform
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-37.1" "build-tools;36.0.0" > /dev/null
+      - run: ./gradlew --no-daemon :shared:jvmTest :android:lintDebug :android:assembleDebug
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: wallaby-android-debug
+          path: apps/mobile/android/build/outputs/apk/debug/android-debug.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure()
+        with:
+          name: android-reports
+          path: |
+            apps/mobile/android/build/reports
+            apps/mobile/shared/build/reports
+  android-e2e:
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      # A throwaway instance on the runner for the end-to-end tests: SQLite, no AI provider.
+      # The emulator reaches the runner's loopback as 10.0.2.2.
+      DATABASE_URL: file:${{ github.workspace }}/apps/web/.tmp/mobile-e2e/wallaby.db
+      AUTH_SECRET: wallaby-mobile-e2e-auth-secret-with-at-least-32-characters
+      AUTH_TRUST_HOST: "true"
+      AUTH_URL: http://127.0.0.1:3400
+      WALLABY_MEDIA_DIR: ${{ github.workspace }}/apps/web/.tmp/mobile-e2e/media
+      WALLABY_ARCHIVE_FALLBACK: "false"
+      WALLABY_AI_PROVIDER: none
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install the Android platform
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-37.1" "build-tools;36.0.0" > /dev/null
+      - name: Let the emulator use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Start a seeded Wallaby instance
+        run: |
+          npm ci
+          echo "WALLABY_E2E_TOKEN=wb_mobile_e2e_$(openssl rand -hex 16)" >> "$GITHUB_ENV"
+          echo "WALLABY_E2E_PASSWORD=$(openssl rand -hex 16)" >> "$GITHUB_ENV"
+          export SITE_CREDENTIALS_KEY="$(openssl rand -base64 32)" TWO_FACTOR_KEY="$(openssl rand -base64 32)"
+          echo "SITE_CREDENTIALS_KEY=$SITE_CREDENTIALS_KEY" >> "$GITHUB_ENV"
+          echo "TWO_FACTOR_KEY=$TWO_FACTOR_KEY" >> "$GITHUB_ENV"
+          mkdir -p apps/web/.tmp/mobile-e2e
+          npm run db:generate -w @wallaby/web
+          npm run build -w @wallaby/web
+      - name: Seed and serve
+        working-directory: apps/web
+        run: |
+          npm run db:migrate
+          WALLABY_SEED_TOKEN="$WALLABY_E2E_TOKEN" WALLABY_SEED_PASSWORD="$WALLABY_E2E_PASSWORD" npx tsx scripts/seed-mobile-e2e.ts
+          nohup npm run start -- --hostname 127.0.0.1 --port 3400 > .tmp/mobile-e2e/server.log 2>&1 &
+          for attempt in $(seq 1 60); do curl -sf http://127.0.0.1:3400/api/health/live > /dev/null && break; sleep 2; done
+          curl -sf -H "Authorization: Bearer $WALLABY_E2E_TOKEN" "http://127.0.0.1:3400/api/entries?view=unread" > /dev/null
+      - name: Build the minified release build for the voice tests
+        # Before the emulator starts, so R8 and packaging do not compete with it for the runner.
+        if: needs.changes.outputs.full == 'true'
+        working-directory: apps/mobile
+        run: |
+          df -h / | tail -1
+          ./gradlew --no-daemon --stacktrace -Pwallaby.testBuildType=release :android:assembleRelease :android:assembleReleaseAndroidTest
+          df -h / | tail -1
+      - name: Test on an Android emulator
+        env:
+          FULL: ${{ needs.changes.outputs.full }}
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          working-directory: apps/mobile
+          # Before a release, the minified release build too (signed with the debug key), to catch R8
+          # rules that break the voice.
+          script: |
+            [ "$FULL" != true ] || ./gradlew --no-daemon -Pwallaby.testBuildType=release :android:connectedReleaseAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.vibewatch.wallaby.speech.VoiceModelTest,com.vibewatch.wallaby.speech.ChineseVoiceTest
+            ./gradlew --no-daemon :android:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.vibewatch.wallaby.e2e.LiveServerTest,com.vibewatch.wallaby.widget.ContinueListeningWidgetTest -Pandroid.testInstrumentationRunnerArguments.wallabyUrl=http://10.0.2.2:3400 -Pandroid.testInstrumentationRunnerArguments.wallabyToken="$WALLABY_E2E_TOKEN" -Pandroid.testInstrumentationRunnerArguments.wallabyUsername=mobile-reader -Pandroid.testInstrumentationRunnerArguments.wallabyPassword="$WALLABY_E2E_PASSWORD"
+      - name: Check what the app changed on the instance
+        run: |
+          grep -q 'tests="16"' apps/mobile/android/build/outputs/androidTest-results/connected/debug/*.xml || { echo "The live-server tests did not run"; exit 1; }
+          notes=$(curl -sf -H "Authorization: Bearer $WALLABY_E2E_TOKEN" http://127.0.0.1:3400/api/annotations)
+          echo "$notes" | python3 -c 'import json, sys; items = json.load(sys.stdin)["items"]; assert any(i["entry"]["title"] == "How tides work" and i.get("text") == "Remember the tides on Android" for i in items), items'
+          tagged=$(curl -sf -H "Authorization: Bearer $WALLABY_E2E_TOKEN" "http://127.0.0.1:3400/api/entries?tag=tides")
+          echo "$tagged" | python3 -c 'import json, sys; titles = [i["title"] for i in json.load(sys.stdin)["items"]]; assert titles == ["How tides work"], titles'
+          review=$(curl -sf -H "Authorization: Bearer $WALLABY_E2E_TOKEN" http://127.0.0.1:3400/api/review)
+          echo "$review" | python3 -c 'import json, sys; review = json.load(sys.stdin); assert review["reviewed"] >= 1 and not any("four centimetres" in i["annotation"]["quote"] for i in review["items"]), review'
+          books=$(curl -sf -H "Authorization: Bearer $WALLABY_E2E_TOKEN" http://127.0.0.1:3400/api/books)
+          echo "$books" | python3 -c 'import json, sys; books = json.load(sys.stdin)["items"]; assert [(b["title"], b["passages"]) for b in books] == [("The Sea Around Us", 1)], books'
+          echo "The instance has the app's highlight, note, tag, review answer, and book passage"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure()
+        with:
+          name: android-e2e-reports
+          path: |
+            apps/mobile/android/build/reports
+            apps/mobile/android/build/outputs/androidTest-results
+            apps/web/.tmp/mobile-e2e/server.log
+  ios:
+    needs: changes
+    if: needs.changes.outputs.ios == 'true'
+    runs-on: macos-26
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: apps/mobile
+    env:
+      # A throwaway instance on the runner for the end-to-end tests: SQLite, no AI provider.
+      DATABASE_URL: file:${{ github.workspace }}/apps/web/.tmp/mobile-e2e/wallaby.db
+      AUTH_SECRET: wallaby-mobile-e2e-auth-secret-with-at-least-32-characters
+      AUTH_TRUST_HOST: "true"
+      AUTH_URL: http://127.0.0.1:3400
+      WALLABY_MEDIA_DIR: ${{ github.workspace }}/apps/web/.tmp/mobile-e2e/media
+      WALLABY_ARCHIVE_FALLBACK: "false"
+      WALLABY_AI_PROVIDER: none
+      WALLABY_E2E_URL: http://127.0.0.1:3400
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+      - name: Select the newest Xcode
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | grep -v -i beta | sort -V | tail -1)"
+          xcodebuild -version
+      - run: brew install xcodegen
+      - run: ios/scripts/fetch-onnxruntime.sh
+      - run: ./gradlew --no-daemon :shared:iosSimulatorArm64Test
+      - name: Start a seeded Wallaby instance
+        working-directory: .
+        run: |
+          npm ci
+          echo "WALLABY_E2E_TOKEN=wb_mobile_e2e_$(openssl rand -hex 16)" >> "$GITHUB_ENV"
+          echo "WALLABY_E2E_PASSWORD=$(openssl rand -hex 16)" >> "$GITHUB_ENV"
+          export SITE_CREDENTIALS_KEY="$(openssl rand -base64 32)" TWO_FACTOR_KEY="$(openssl rand -base64 32)"
+          echo "SITE_CREDENTIALS_KEY=$SITE_CREDENTIALS_KEY" >> "$GITHUB_ENV"
+          echo "TWO_FACTOR_KEY=$TWO_FACTOR_KEY" >> "$GITHUB_ENV"
+          mkdir -p apps/web/.tmp/mobile-e2e
+          npm run db:generate -w @wallaby/web
+          npm run build -w @wallaby/web
+      - name: Seed and serve
+        working-directory: apps/web
+        run: |
+          npm run db:migrate
+          WALLABY_SEED_TOKEN="$WALLABY_E2E_TOKEN" WALLABY_SEED_PASSWORD="$WALLABY_E2E_PASSWORD" npx tsx scripts/seed-mobile-e2e.ts
+          nohup npm run start -- --hostname 127.0.0.1 --port 3400 > .tmp/mobile-e2e/server.log 2>&1 &
+          for attempt in $(seq 1 60); do curl -sf http://127.0.0.1:3400/api/health/live > /dev/null && break; sleep 2; done
+          curl -sf -H "Authorization: Bearer $WALLABY_E2E_TOKEN" "http://127.0.0.1:3400/api/entries?view=unread" > /dev/null
+      - run: xcodegen generate
+        working-directory: apps/mobile/ios
+      - name: Build and test on an iPhone simulator
+        working-directory: apps/mobile/ios
+        run: |
+          device=$(xcrun simctl list devices available --json | python3 -c 'import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          runtimes = sorted((k for k in devices if ".iOS-" in k), key=lambda k: [int(p) for p in k.rsplit(".iOS-", 1)[1].split("-")], reverse=True)
+          print(next(d["udid"] for k in runtimes for d in devices[k] if d["name"].startswith("iPhone")))')
+          echo "Simulator $device"
+          # A cold simulator can refuse the first UI-test launch ("Failed to get background
+          # assertion"): boot it fully first, and let Xcode retry a failed test once.
+          xcrun simctl boot "$device" || true
+          xcrun simctl bootstatus "$device" -b
+          # TEST_RUNNER_ variables reach the tests, which use the instance started above.
+          TEST_RUNNER_WALLABY_E2E_URL="$WALLABY_E2E_URL" TEST_RUNNER_WALLABY_E2E_TOKEN="$WALLABY_E2E_TOKEN" \
+          TEST_RUNNER_WALLABY_E2E_USERNAME=mobile-reader TEST_RUNNER_WALLABY_E2E_PASSWORD="$WALLABY_E2E_PASSWORD" \
+          xcodebuild test -project Wallaby.xcodeproj -scheme Wallaby -destination "id=$device" \
+            -retry-tests-on-failure -test-iterations 2 \
+            -derivedDataPath build/DerivedData -resultBundlePath build/Tests.xcresult \
+            CODE_SIGN_IDENTITY=- 2>&1 | grep -E "error:|Test Case|Executed|skipped|\*\*" ; exit ${PIPESTATUS[0]}
+      - name: Check what the app changed on the instance
+        working-directory: .
+        run: |
+          preferences=$(curl -sf -H "Authorization: Bearer $WALLABY_E2E_TOKEN" http://127.0.0.1:3400/api/preferences)
+          echo "$preferences" | python3 -c 'import json, sys; assert json.load(sys.stdin)["autoArchiveListened"] is True, "auto-archive was not saved"'
+          queue=$(curl -sf -H "Authorization: Bearer $WALLABY_E2E_TOKEN" http://127.0.0.1:3400/api/listen-queue)
+          echo "$queue" | python3 -c 'import json, sys; titles = [i["entry"]["title"] for i in json.load(sys.stdin)["items"] if i.get("entry")]; assert "Why bees dance" in titles, titles'
+          notes=$(curl -sf -H "Authorization: Bearer $WALLABY_E2E_TOKEN" http://127.0.0.1:3400/api/annotations)
+          echo "$notes" | python3 -c 'import json, sys; items = json.load(sys.stdin)["items"]; assert any(i["entry"]["title"] == "How tides work" and i.get("text") == "Remember the tides" for i in items), items'
+          tagged=$(curl -sf -H "Authorization: Bearer $WALLABY_E2E_TOKEN" "http://127.0.0.1:3400/api/entries?tag=oceans")
+          echo "$tagged" | python3 -c 'import json, sys; titles = [i["title"] for i in json.load(sys.stdin)["items"]]; assert titles == ["How tides work"], titles'
+          review=$(curl -sf -H "Authorization: Bearer $WALLABY_E2E_TOKEN" http://127.0.0.1:3400/api/review)
+          echo "$review" | python3 -c 'import json, sys; review = json.load(sys.stdin); assert review["reviewed"] >= 1 and not any("four centimetres" in i["annotation"]["quote"] for i in review["items"]), review'
+          unread=$(curl -sf -H "Authorization: Bearer $WALLABY_E2E_TOKEN" "http://127.0.0.1:3400/api/entries?view=unread")
+          echo "$unread" | python3 -c 'import json, sys; titles = {i["title"] for i in json.load(sys.stdin)["items"]}; assert {"Why bees dance", "A short history of bread"} <= titles, titles'
+          echo "The instance has the app's settings, queue, highlight, tag, review answer, and the articles brought back by Undo"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure()
+        with:
+          name: ios-reports
+          path: |
+            apps/mobile/ios/build/Tests.xcresult
+            apps/mobile/shared/build/reports
+            apps/web/.tmp/mobile-e2e/server.log
+  web:
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      # Everything before a release: the end-to-end suite, the audit, the container and PostgreSQL;
+      # otherwise lint, types, unit tests and the builds.
+      - run: npm run ${{ needs.changes.outputs.full == 'true' && 'release' || 'verify' }}
+        env:
+          DATABASE_URL: file:${{ runner.temp }}/wallaby-release.db

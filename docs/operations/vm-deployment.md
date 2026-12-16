@@ -178,16 +178,15 @@ For an operator-supplied initial account, the image also exposes
 
 ## Workflow behavior
 
-`.github/workflows/deploy-vm.yml` runs for each release, called by `publish.yml`
+`.github/workflows/deploy-vm.yml` runs for each release, called by `release.yml`
 with the new tag ([Releases](../development/releases.md)), or through manual dispatch:
 
 ```bash
 gh workflow run deploy-vm.yml --ref main
 ```
 
-Both paths require a successful release-gate run for the exact source commit; a
-release commit, which only writes versions and the changelog, is accepted when
-the commit it versions passed.
+Both paths require that the commit passed the full CI, itself or as the head of
+the pull request it merged (`scripts/release/verify-tested.sh`).
 The workflow builds a linux/amd64 PostgreSQL image, tags it with that commit, then deploys
 the immutable digest. The commit is embedded as `DEPLOYMENT_VERSION` at build
 time and supplied at runtime. A rollout lock prevents overlapping Wallaby
@@ -201,6 +200,5 @@ and the sign-in page. Azure Run Command's HTTP success alone is not accepted as
 deployment success: the remote script must emit a matching completion marker.
 
 If GitHub reports that a job never started because of billing or a spending
-limit, correct that account setting and rerun `release-gate` (on `main`, its success
-starts `publish` again). Do not bypass the
+limit, correct that account setting and rerun the failed jobs. Do not bypass the
 gate or move secret-bearing deployments to pull-request jobs.

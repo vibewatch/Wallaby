@@ -16,8 +16,8 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    # The signing secrets live in this environment: it waits for an approval, and runs only from main.
+    timeout-minutes: 30
+    # The signing secrets live in this environment, which runs only from main.
     environment: android-release
     defaults:
       run:
@@ -54,20 +54,6 @@ jobs:
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
       - name: Install the Android platform
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-37.1" "build-tools;36.0.0" > /dev/null
-      - name: Enable KVM for the emulator
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      # Signed with the debug key: no release secret is in reach of the emulator action.
-      - name: Speak with the minified release build on an emulator
-        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
-        with:
-          api-level: 35
-          arch: x86_64
-          target: google_apis
-          working-directory: apps/mobile
-          script: ./gradlew --no-daemon -Pwallaby.testBuildType=release :android:connectedReleaseAndroidTest
       - name: Restore the signing key
         env:
           KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -80,8 +66,8 @@ jobs:
           WALLABY_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           WALLABY_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           WALLABY_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        # A clean build, so the keep rules used only for the test above are not in the published app.
-        run: ./gradlew --no-daemon clean :android:assembleRelease :android:bundleRelease
+        # The minified release build was tested on an emulator by the full CI the release relies on.
+        run: ./gradlew --no-daemon :android:assembleRelease :android:bundleRelease
       - name: Check the signature
         run: |
           apk=android/build/outputs/apk/release/android-release.apk

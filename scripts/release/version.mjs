@@ -1,12 +1,13 @@
 #!/usr/bin/env node
-// Versions a release: the title of the pull request merged into main decides the next version, which
-// is then written everywhere a version is kept, with a CHANGELOG section. See docs/development/releases.md.
+// Versions a release. The tag is the only record of a version: the title of the pull request merged
+// into main decides the next one, and builds write it into their manifests. docs/development/releases.md.
 //
-//   node scripts/release/version.mjs next --title "feat: …"      prints the next version (x.y.z)
-//   node scripts/release/version.mjs apply 1.2.3 --title "…" --pr 42 --range v1.2.2..HEAD
-//   node scripts/release/version.mjs check-title "feat: …"       fails unless the title can version a release
+//   node scripts/release/version.mjs next --title "feat: …" [--last v1.2.2]   prints the next version
+//   node scripts/release/version.mjs apply 1.2.3          writes it into the manifests, for a build
+//   node scripts/release/version.mjs notes 1.2.3 --title "…" --pr 42 [--range v1.2.2..HEAD]
+//   node scripts/release/version.mjs check-title "feat: …"  fails unless the title can version a release
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync, existsSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -71,18 +72,11 @@ export function applyVersion(version) {
   replaceOnce("apps/mobile/ios/project.yml", /(CURRENT_PROJECT_VERSION:\s*)"[^"]+"/, `$1"${versionCode(version)}"`);
 }
 
-/** The CHANGELOG section of a release: the pull request that made it, then each change it brought. */
-export function changelogSection({ version, date, title, pr, commits }) {
-  const heading = `## v${version} (${date})`;
+/** A release's notes: the pull request that made it, then each change since the previous release. */
+export function releaseNotes({ title, pr, commits }) {
   const lead = pr ? `${title} (#${pr})` : title;
-  const items = commits.filter((subject) => !/^Merge (pull request|branch) /.test(subject) && !/^chore\(release\):/.test(subject));
-  return [heading, "", lead, "", ...items.map((subject) => `- ${subject}`), ""].join("\n").replace(/\n{3,}/g, "\n\n");
-}
-
-export function prependChangelog(existing, section) {
-  const head = "# Changelog\n\n";
-  const rest = existing.startsWith(head) ? existing.slice(head.length) : existing;
-  return `${head}${section}\n${rest}`.replace(/\n+$/, "\n");
+  const items = commits.filter((subject) => !/^Merge (pull request|branch) /.test(subject));
+  return items.length ? `${lead}\n\n${items.map((subject) => `- ${subject}`).join("\n")}\n` : `${lead}\n`;
 }
 
 function option(args, name) {
@@ -90,8 +84,13 @@ function option(args, name) {
   return at >= 0 ? args[at + 1] : undefined;
 }
 
-function currentVersion() {
-  return JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version;
+/** The version after [last] (a tag such as v1.2.2), or the repository's own for the first release. */
+function versionAfter(last, title, body) {
+  if (!last) {
+    bumpOf(title, body);
+    return JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version;
+  }
+  return nextVersion(last.replace(/^v/, ""), bumpOf(title, body));
 }
 
 function main(args) {
@@ -101,23 +100,21 @@ function main(args) {
     return;
   }
   if (command === "next") {
-    const title = option(rest, "title") ?? "";
-    console.log(nextVersion(currentVersion(), bumpOf(title, option(rest, "body") ?? "")));
+    console.log(versionAfter(option(rest, "last"), option(rest, "title") ?? "", option(rest, "body") ?? ""));
     return;
   }
   if (command === "apply") {
-    const version = rest[0];
-    const title = option(rest, "title") ?? "Release";
-    const range = option(rest, "range");
-    const subjects = execFileSync("git", ["log", "--no-merges", "--format=%s", ...(range ? [range] : ["-n", "50"])], { cwd: root, encoding: "utf8" })
-      .split("\n").filter(Boolean);
-    applyVersion(version);
-    const path = join(root, "CHANGELOG.md");
-    const section = changelogSection({ version, date: new Date().toISOString().slice(0, 10), title, pr: option(rest, "pr"), commits: subjects });
-    writeFileSync(path, prependChangelog(existsSync(path) ? readFileSync(path, "utf8") : "", section));
+    applyVersion(rest[0]);
     return;
   }
-  throw new Error("Usage: version.mjs next|apply|check-title …");
+  if (command === "notes") {
+    const range = option(rest, "range");
+    const subjects = execFileSync("git", ["log", "--no-merges", "--format=%s", ...(range ? [range] : ["-n", "30"])], { cwd: root, encoding: "utf8" })
+      .split("\n").filter(Boolean);
+    process.stdout.write(releaseNotes({ title: option(rest, "title") ?? "Release", pr: option(rest, "pr"), commits: subjects }));
+    return;
+  }
+  throw new Error("Usage: version.mjs next|apply|notes|check-title …");
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

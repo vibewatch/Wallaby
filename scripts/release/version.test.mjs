@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { bumpOf, changelogSection, nextVersion, parseTitle, prependChangelog, versionCode } from "./version.mjs";
+import { bumpOf, nextVersion, parseTitle, releaseNotes, versionCode } from "./version.mjs";
 
 describe("release versions", () => {
   it("reads conventional pull request titles", () => {
@@ -28,17 +28,13 @@ describe("release versions", () => {
     expect(() => versionCode("1.100.0")).toThrow(/below 100/);
   });
 
-  it("writes a changelog section without merges or earlier releases", () => {
-    const section = changelogSection({
-      version: "0.2.0",
-      date: "2026-12-16",
+  it("writes release notes without merge commits", () => {
+    const notes = releaseNotes({
       title: "feat: release pipeline",
       pr: "12",
-      commits: ["Add dev branch CI", "Merge pull request #11 from vibewatch/dev", "chore(release): v0.1.1 [skip ci]"],
+      commits: ["Add dev branch CI", "Merge pull request #11 from vibewatch/dev", "Fix the gate"],
     });
-    expect(section).toBe("## v0.2.0 (2026-12-16)\n\nfeat: release pipeline (#12)\n\n- Add dev branch CI\n");
-    expect(prependChangelog("# Changelog\n\n## v0.1.1 (2026-12-01)\n\nfix: a\n", section))
-      .toBe("# Changelog\n\n## v0.2.0 (2026-12-16)\n\nfeat: release pipeline (#12)\n\n- Add dev branch CI\n\n## v0.1.1 (2026-12-01)\n\nfix: a\n");
-    expect(prependChangelog("", section)).toBe(`# Changelog\n\n${section}`);
+    expect(notes).toBe("feat: release pipeline (#12)\n\n- Add dev branch CI\n- Fix the gate\n");
+    expect(releaseNotes({ title: "fix: a", commits: [] })).toBe("fix: a\n");
   });
 });
