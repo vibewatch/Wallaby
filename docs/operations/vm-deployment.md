@@ -185,9 +185,7 @@ with the new tag ([Releases](../development/releases.md)), or through manual dis
 gh workflow run deploy-vm.yml --ref main
 ```
 
-Both paths require a successful release-gate run for the exact source commit; a
-release commit, which only writes versions and the changelog, is accepted when
-the commit it versions passed.
+Both paths require a successful release-gate run for the exact source commit.
 The workflow builds a linux/amd64 PostgreSQL image, tags it with that commit, then deploys
 the immutable digest. The commit is embedded as `DEPLOYMENT_VERSION` at build
 time and supplied at runtime. A rollout lock prevents overlapping Wallaby

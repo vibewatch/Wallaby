@@ -9,7 +9,7 @@ flowchart LR
   D[push to dev] --> G1[release-gate]
   P[pull request dev → main] --> G2[release-gate + pr-title]
   G2 -- merge --> G3[release-gate on main]
-  G3 -- success --> V[publish: version, tag, CHANGELOG]
+  G3 -- success --> V[publish: version and tag]
   V --> DV[deploy-vm: the server]
   V --> AR[android-release: signed APK and AAB]
   V --> C[extensions and Obsidian plugin]
@@ -40,26 +40,28 @@ decides the version (`pr-title` checks it):
 The types are `feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `build`, `ci`, `chore`, `style`, and
 `revert`. The first release keeps the version the repository has.
 
-The `publish` workflow then writes the version into every place that keeps it: the six `package.json`
-files and `package-lock.json`, the extension's `manifest.ts`, the Obsidian `manifest.json`, and the iOS
-`MARKETING_VERSION`, with `CURRENT_PROJECT_VERSION` set to the build number
-(`major * 10000 + minor * 100 + patch`, which Android uses as its version code). It adds a section to
-`CHANGELOG.md` with the pull request's title and the commits since the previous tag, commits it all as
-`chore(release): vX.Y.Z`, tags that commit, and moves `dev` up to it. If `dev` already has newer
-commits, it can't move; merge `main` into `dev` to pick the release up.
+The tag is the only record of a version: `publish` tags the merge commit that passed the gate
+(`vX.Y.Z`, an annotated tag whose message is the release notes) and commits nothing, so `main`
+changes only through pull requests. The notes are the pull request's title and the commits since the
+previous tag. Each build writes the tag's version where it is needed: Android's `versionName`, with
+`major * 10000 + minor * 100 + patch` as its version code, and the extensions' and the Obsidian
+plugin's manifests (`version.mjs apply`). In the repository, the `package.json` files keep the first
+release's version. After tagging, `dev` moves up to the merge commit unless it already has newer
+commits; then it simply catches up with the next pull request.
 
-`node scripts/release/version.mjs next --title "feat: …"` prints the version a title would make.
+`node scripts/release/version.mjs next --title "feat: …" --last v0.4.2` prints the version a title
+would make.
 
 ## What a release does
 
-1. **Deploys the server** from the tag (`deploy-vm.yml`). The release commit is accepted because it
-   changes only versions and the changelog, and the commit it versions passed the release gate.
+1. **Deploys the server** from the tag (`deploy-vm.yml`), which points at a commit that passed the
+   release gate.
 2. **Builds the signed Android app** (`android-release.yml`) in the `android-release` environment,
    which **waits for an owner's approval** under the run's *Review deployments* button. Only there can
    the signing key be read.
 3. **Builds** the Chrome and Firefox extensions and the Obsidian plugin.
-4. **Publishes the GitHub Release** `vX.Y.Z` with all of them and `SHA256SUMS`, its notes taken from
-   the changelog.
+4. **Publishes the GitHub Release** `vX.Y.Z` with all of them, `SHA256SUMS`, and the notes. The
+   releases are the changelog.
 
 The iOS app is built and tested by the gate but not published: there is no App Store or TestFlight
 upload yet.

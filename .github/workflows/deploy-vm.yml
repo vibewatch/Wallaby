@@ -33,7 +33,6 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ inputs.ref || github.sha }}
-          fetch-depth: 2
       - name: Require a successful release gate for this commit
         id: source
         env:
@@ -46,14 +45,7 @@ jobs:
             gh run list --workflow release.yml --commit "$1" --event push --limit 20 --json conclusion \
               --jq '[.[] | select(.conclusion == "success")] | length | if . > 0 then 1 else 0 end'
           }
-          tested=$commit
-          # A release commit only writes versions and the changelog: the commit it versions is the one tested.
-          if [[ "$(git log -1 --format=%s)" == "chore(release): "* ]]; then
-            unexpected=$(git diff --name-only HEAD~1 HEAD | grep -Ev '^(CHANGELOG\.md|package-lock\.json|(apps/(web|extension|obsidian)/|packages/(shared|extractor)/)?package\.json|apps/extension/manifest\.ts|apps/obsidian/manifest\.json|apps/mobile/ios/project\.yml)$' || true)
-            test -z "$unexpected" || { echo "The release commit changes more than versions: $unexpected" >&2; exit 1; }
-            tested=$(git rev-parse HEAD~1)
-          fi
-          test "$(passed "$tested")" = 1 || { echo "$tested has not passed release-gate" >&2; exit 1; }
+          test "$(passed "$commit")" = 1 || { echo "$commit has not passed release-gate" >&2; exit 1; }
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
