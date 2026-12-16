@@ -77,8 +77,8 @@ are a Gradle and Xcode build in `apps/mobile`, outside the npm workspaces.
 
 ```mermaid
 flowchart LR
-  G[push to dev or main,<br/>pull requests] --> RG[release.yml<br/>verify, e2e, extensions,<br/>Android, iOS, image, PostgreSQL]
-  RG -- success on main --> PB[publish.yml<br/>version and tag]
+  G[push to dev,<br/>pull requests] --> RG[ci.yml<br/>verify, e2e, extensions,<br/>Android, iOS, image, PostgreSQL]
+  RG -- passed, then merged into main --> PB[release.yml<br/>version and tag]
   PB --> DV[deploy-vm.yml<br/>Azure login, Run Command]
   PB --> AR[android-release.yml<br/>signed APK and AAB]
   PB --> GR[GitHub Release]
@@ -88,14 +88,15 @@ flowchart LR
   M[manual run] --> IS[ios-screenshots.yml<br/>docs screenshots]
 ```
 
-- **`release.yml`**, the release gate, runs on every push to `dev` and `main` and on pull requests. It runs:
+- **`ci.yml`** runs for pull requests, everything for one into `main`, and for pushes to `dev` the jobs
+  their changes touch. The full run covers:
   - lint, types, unit and integration tests, and the build;
   - the Playwright suite and the extension builds;
   - the Android build and tests;
   - the iOS build, unit tests, and UI tests against a live seeded server;
   - the container image, checked against PostgreSQL.
-- **`publish.yml`** runs after the gate passes on `main`: it versions the release from the merged pull
-  request's title, tags the tested commit, and calls **`deploy-vm.yml`** (an immutable image, then `web` and `worker`
+- **`release.yml`** runs when a pull request merges into `main`: it checks the merge commit has the
+  files whose full CI passed, versions the release from the pull request's title, tags it, and calls **`deploy-vm.yml`** (an immutable image, then `web` and `worker`
   on the VM) and **`android-release.yml`**, then publishes the GitHub Release. See
   [Releases](../development/releases.md).
 - See [Production operations](../operations/production.md) and

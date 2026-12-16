@@ -1,23 +1,24 @@
 # Testing
 
-Every suite, what it covers, and how to run it. CI (`.github/workflows/release.yml`,
-on every pull request and push to `main`) runs:
+Every suite, what it covers, and how to run it. CI (`.github/workflows/ci.yml`)
+runs everything for a pull request into `main`, which is what a release relies on,
+and for a push to `dev` only the jobs its changes touch, with `npm run verify` for
+the web. The full run covers:
 
 - the web suites through `npm run release`: unit and integration, extraction
   corpus, browser end-to-end, container, and PostgreSQL;
 - the browser companion in Chromium and Firefox;
 - the shared mobile core on the JVM and the iOS simulator;
-- Android lint and a debug build, then on an emulator only `LiveServerTest`
+- Android lint and a debug build, then on an emulator the instrumented tests of
+  the minified release build (`VoiceModelTest` among them), and `LiveServerTest`
   and `ContinueListeningWidgetTest` against a seeded server;
 - iOS `xcodebuild test` (unit, system, UI, and live-server tests) against a
   seeded server.
 
-CI does not run the other Android instrumented tests (`BrowseTreeTest`,
-`VoiceModelTest`, `ChineseVoiceTest`), the billed AI prompt evaluation, or the
-library retrieval evaluation (`eval:library`). Tagging an Android release
-(`android-release.yml`) runs every Android instrumented test against the
-minified release build; without a server or the Chinese model files, the
-tests that need them are skipped.
+In the release build's run, the tests that need a server or the Chinese model
+files (`BrowseTreeTest`, `ChineseVoiceTest`) are skipped. CI does not run the
+billed AI prompt evaluation or the library retrieval evaluation
+(`eval:library`).
 
 | Suite | Where | Run |
 | --- | --- | --- |
@@ -120,9 +121,9 @@ tests. A manual screen-reader audit is still to be done.
   driven by a test.
 - **iOS system tests.** `SystemTests` speaks with the bundled voice and checks
   the shared core from Swift.
-- **Android release build.** `android-release.yml` runs the instrumented
-  tests, `VoiceModelTest` among them, against the minified release build, to
-  catch R8 rules that break the voice.
+- **Android release build.** The full CI runs the instrumented tests,
+  `VoiceModelTest` among them, against the minified release build, to catch R8
+  rules that break the voice, before a release signs that build.
 - **Android media browsing.** `BrowseTreeTest` checks what Android Auto and
   other media browsers see; it needs a connected app or `wallabyUrl` and
   `wallabyToken`.

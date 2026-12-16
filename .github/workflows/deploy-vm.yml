@@ -1,6 +1,6 @@
 name: Deploy VM
 
-# Called by the release workflow with the tag it just made; run by hand to redeploy main.
+# Called by the release workflow with the tag it just made; run by hand to redeploy the head of main.
 on:
   workflow_call:
     inputs:
@@ -33,20 +33,15 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ inputs.ref || github.sha }}
-      - name: Require a successful release gate for this commit
+          fetch-depth: 0
+      - name: Require code that passed the full CI
         id: source
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -Eeuo pipefail
-          commit=$(git rev-parse HEAD)
-          passed() {
-            # The status filter misses a run that succeeded on a rerun, so the conclusion is checked here.
-            gh run list --workflow release.yml --commit "$1" --event push --limit 20 --json conclusion \
-              --jq '[.[] | select(.conclusion == "success")] | length | if . > 0 then 1 else 0 end'
-          }
-          test "$(passed "$commit")" = 1 || { echo "$commit has not passed release-gate" >&2; exit 1; }
-          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          scripts/release/verify-tested.sh HEAD
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ghcr.io
