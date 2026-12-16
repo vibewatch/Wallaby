@@ -1,4 +1,7 @@
 name: ci
+# A pull request's run names its number and base: once it merges, GitHub no longer lists the pull
+# request on the run, and scripts/release/verify-tested.sh finds the run by this name.
+run-name: "${{ github.event_name == 'pull_request' && format('#{0} into {1}: {2}', github.event.pull_request.number, github.base_ref, github.event.pull_request.title) || '' }}"
 
 # Pushes to dev run what their changes touch. A pull request into main runs everything: that run is
 # what a release relies on (docs/development/releases.md). Run it by hand for everything on any branch.

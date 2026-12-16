@@ -44,6 +44,9 @@ ever receives such merges, so it adds nothing `dev` doesn't have. If it ever doe
 stops and says so: run `ci` by hand on `main` (`gh workflow run ci.yml --ref main`), whose full run is
 accepted too, and rerun the release.
 
+It finds that run by its name, `#NUMBER into main: title` (`run-name` in `ci.yml`): once a pull request
+merges, GitHub no longer lists it on its runs.
+
 ## Versions
 
 The title of the pull request into `main` names the kind of change, `type(scope)!: summary`, and that

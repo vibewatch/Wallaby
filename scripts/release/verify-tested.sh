@@ -10,9 +10,11 @@ repo=${GITHUB_REPOSITORY:?}
 
 # How many successful full CI runs COMMIT has (run by hand, or for a pull request into main); with a
 # pull request NUMBER, only those for that pull request. Runs for pushes to dev cover only what changed.
+# A pull request's run is found by its name (run-name in ci.yml), "#NUMBER into BASE: title", because
+# GitHub stops listing a pull request on its runs once it merges.
 passed() { # commit [number]
-  local filter='.event == "workflow_dispatch" or (.event == "pull_request" and any(.pull_requests[]; .base.ref == "main"))'
-  [[ -n "${2:-}" ]] && filter=".event == \"pull_request\" and any(.pull_requests[]; .number == $2 and .base.ref == \"main\")"
+  local filter='.event == "workflow_dispatch" or (.event == "pull_request" and (.display_title | test("^#[0-9]+ into main: ")))'
+  [[ -n "${2:-}" ]] && filter=".event == \"pull_request\" and (.display_title | startswith(\"#$2 into main: \"))"
   gh api "repos/$repo/actions/workflows/ci.yml/runs?head_sha=$1&status=success&per_page=50" \
     --jq "[.workflow_runs[] | select($filter)] | length"
 }
