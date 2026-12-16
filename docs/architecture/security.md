@@ -135,6 +135,21 @@ trusted.
   Instructions inside an article are treated as part of the article, not as
   commands.
 
+## The phone apps
+
+- **Connections** belong to an account: the apps ask `GET /api/me` whose a
+  token is, so changes kept offline for one account never reach another on the
+  same instance. Disconnecting or switching accounts clears the image and web
+  caches.
+- **App Lock** (Face ID, Touch ID, or the device credential) hides the app in
+  the app switcher. While it is on, nothing is indexed in Spotlight, Shortcuts
+  and Siri answer without article text, and the share sheet only confirms the
+  save, without the title, tags, or the reader's tag list. The listening
+  widget and Now Playing still name the article being read: the reader puts
+  them there, as with any audio app.
+- **Plain HTTP** works only in debug builds; release builds use HTTPS. Article
+  images on private addresses load only from the instance's own host.
+
 ## The browser companion
 
 - **Host access** is optional, and requested only for the connected instance's

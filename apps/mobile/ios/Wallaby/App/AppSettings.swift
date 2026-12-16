@@ -54,8 +54,8 @@ final class AppSettings {
 
     /// The app lock: Face ID, Touch ID or the passcode to open Wallaby.
     var appLock: Bool {
-        get { defaults.bool(forKey: "lock.on") }
-        set { defaults.set(newValue, forKey: "lock.on") }
+        get { LockFlag.on }
+        set { LockFlag.on = newValue }
     }
 
     /// Minutes away before the app lock asks again (0: every time).

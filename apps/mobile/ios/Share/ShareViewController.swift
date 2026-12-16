@@ -37,6 +37,8 @@ final class ShareModel {
     /// Tags picked on the card, the reader's tags to pick from, and whether the card was touched (it then stays open).
     var chosen: [String] = []
     var allTags: [String] = []
+    /// App Lock is on: the sheet confirms the save and shows nothing of the library.
+    let locked = LockFlag.on
     var typed = ""
     var held = false
     var savingTags = false
@@ -53,7 +55,7 @@ final class ShareModel {
         }
         let client = ShareClient(connection: stored)
         self.client = client
-        Task { allTags = (try? await client.tags()) ?? [] }
+        if !locked { Task { allTags = (try? await client.tags()) ?? [] } }
         do {
             if let pdf = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.pdf.identifier) }) {
                 outcome = .saving("PDF document")
@@ -207,11 +209,15 @@ struct ShareView: View {
                         }
                     }
                 case let .saved(_, title, existing, _):
+                    if model.locked {
+                        Label("Saved", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                    } else {
                     Label(existing ? "Already in your library" : "Saved", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
                     Text(title).font(.system(.title3, design: .serif)).lineLimit(3)
                     TagPickerView(chosen: model.chosen, suggestions: model.suggestions, typed: $model.typed, onAdd: model.add, onRemove: model.remove)
                         .onChange(of: model.typed) { _, _ in model.held = true }
-                    if model.link != nil {
+                    }
+                    if model.link != nil && !model.locked {
                         if let followed = model.followed {
                             Text(followed).font(.callout).foregroundStyle(.secondary)
                         } else {
@@ -222,8 +228,10 @@ struct ShareView: View {
                 case .kept:
                     Label("Saved on this phone", systemImage: "icloud.slash").foregroundStyle(.secondary)
                     Text("It goes to your library when you open Wallaby with a connection.").foregroundStyle(.secondary)
+                    if !model.locked {
                     TagPickerView(chosen: model.chosen, suggestions: model.suggestions, typed: $model.typed, onAdd: model.add, onRemove: model.remove)
                         .onChange(of: model.typed) { _, _ in model.held = true }
+                    }
                 case let .problem(title, message):
                     Label(title, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
                     Text(message).foregroundStyle(.secondary)
