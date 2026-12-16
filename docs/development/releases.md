@@ -20,7 +20,7 @@ flowchart LR
 
 | Workflow | Runs | Does |
 | --- | --- | --- |
-| `ci.yml` | pushes to `dev`, pull requests, by hand | A push to `dev` runs only the jobs its changes touch, and `npm run verify` for the web, so it answers in minutes. A pull request into `main`, or a run by hand, runs everything: `npm run release` (end-to-end, audit, container, PostgreSQL), the extensions in Chromium and Firefox, Android with the minified release build and the live-server tests on an emulator, and iOS against a live server. |
+| `ci.yml` | pushes to `dev`, pull requests, by hand | A push to `dev` runs only the jobs its changes touch, and `npm run verify` for the web, so it answers in minutes. A pull request into `main`, or a run by hand, runs everything: `npm run release` (end-to-end, audit, container, PostgreSQL), the extensions in Chromium and Firefox, Android with the voice tests on the minified release build and the live-server tests on an emulator, and iOS against a live server. |
 | `pr-title.yml` | pull requests into `main` | Checks the title names the kind of change (below). Separate, so editing a title doesn't rerun CI. |
 | `release.yml` | each merge into `main` | Verifies, versions, and tags the merge commit, then runs the three below and publishes the GitHub Release. |
 | `deploy-vm.yml` | called by `release.yml`; by hand to redeploy | Builds the image of the tag and deploys it to the VM. |

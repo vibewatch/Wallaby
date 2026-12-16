@@ -185,7 +185,7 @@ jobs:
           # Before a release, the minified release build too (signed with the debug key), to catch R8
           # rules that break the voice.
           script: |
-            [ "$FULL" != true ] || ./gradlew --no-daemon -Pwallaby.testBuildType=release :android:connectedReleaseAndroidTest
+            [ "$FULL" != true ] || ./gradlew --no-daemon -Pwallaby.testBuildType=release :android:connectedReleaseAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.vibewatch.wallaby.speech.VoiceModelTest,com.vibewatch.wallaby.speech.ChineseVoiceTest
             ./gradlew --no-daemon :android:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.vibewatch.wallaby.e2e.LiveServerTest,com.vibewatch.wallaby.widget.ContinueListeningWidgetTest -Pandroid.testInstrumentationRunnerArguments.wallabyUrl=http://10.0.2.2:3400 -Pandroid.testInstrumentationRunnerArguments.wallabyToken="$WALLABY_E2E_TOKEN" -Pandroid.testInstrumentationRunnerArguments.wallabyUsername=mobile-reader -Pandroid.testInstrumentationRunnerArguments.wallabyPassword="$WALLABY_E2E_PASSWORD"
       - name: Check what the app changed on the instance
         run: |

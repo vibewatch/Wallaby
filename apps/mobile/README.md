@@ -93,8 +93,9 @@ Each release ([docs/development/releases.md](../../docs/development/releases.md)
 `.github/workflows/android-release.yml` for its tag:
 
 - The version name comes from the tag (`v1.2.3`), and the version code is `major * 10000 + minor * 100 + patch`.
-- VoiceModelTest runs on an emulator against the minified release build, to catch R8 rules that break
-  the voice. Locally: `./gradlew -Pwallaby.testBuildType=release :android:connectedReleaseAndroidTest`.
+- The full CI ([ci.yml](../../.github/workflows/ci.yml)) has already run VoiceModelTest on an emulator against the
+  minified release build, to catch R8 rules that break the voice. Locally:
+  `./gradlew -Pwallaby.testBuildType=release :android:connectedReleaseAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.vibewatch.wallaby.speech.VoiceModelTest`.
   That flag adds `proguard-instrumented.pro`, so the published APK is built separately without it.
 - The signed APK and the AAB are attached to the release's GitHub Release.
 

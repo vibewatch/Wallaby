@@ -9,14 +9,14 @@ the web. The full run covers:
   corpus, browser end-to-end, container, and PostgreSQL;
 - the browser companion in Chromium and Firefox;
 - the shared mobile core on the JVM and the iOS simulator;
-- Android lint and a debug build, then on an emulator the instrumented tests of
-  the minified release build (`VoiceModelTest` among them), and `LiveServerTest`
-  and `ContinueListeningWidgetTest` against a seeded server;
+- Android lint and a debug build, then on an emulator the voice tests against
+  the minified release build, and `LiveServerTest` and
+  `ContinueListeningWidgetTest` against a seeded server;
 - iOS `xcodebuild test` (unit, system, UI, and live-server tests) against a
   seeded server.
 
-In the release build's run, the tests that need a server or the Chinese model
-files (`BrowseTreeTest`, `ChineseVoiceTest`) are skipped. CI does not run the
+In the release build's run, `ChineseVoiceTest` is skipped without the Chinese
+model files. CI does not run the
 billed AI prompt evaluation or the library retrieval evaluation
 (`eval:library`).
 
@@ -121,9 +121,11 @@ tests. A manual screen-reader audit is still to be done.
   driven by a test.
 - **iOS system tests.** `SystemTests` speaks with the bundled voice and checks
   the shared core from Swift.
-- **Android release build.** The full CI runs the instrumented tests,
-  `VoiceModelTest` among them, against the minified release build, to catch R8
-  rules that break the voice, before a release signs that build.
+- **Android release build.** The full CI runs `VoiceModelTest` and
+  `ChineseVoiceTest` against the minified release build, to catch R8 rules that
+  break the voice, before a release signs that build. Only the voice tests run
+  there: R8 strips and renames the app's internal members and the Compose test
+  libraries the other tests reach into, so they run against the debug build.
 - **Android media browsing.** `BrowseTreeTest` checks what Android Auto and
   other media browsers see; it needs a connected app or `wallabyUrl` and
   `wallabyToken`.
