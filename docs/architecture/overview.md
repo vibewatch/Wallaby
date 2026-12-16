@@ -77,23 +77,27 @@ are a Gradle and Xcode build in `apps/mobile`, outside the npm workspaces.
 
 ```mermaid
 flowchart LR
-  G[push to main] --> RG[release.yml<br/>verify, e2e, extensions,<br/>Android, iOS, image, PostgreSQL]
-  RG -- success --> DV[deploy-vm.yml<br/>Azure login, Run Command]
+  G[push to dev or main,<br/>pull requests] --> RG[release.yml<br/>verify, e2e, extensions,<br/>Android, iOS, image, PostgreSQL]
+  RG -- success on main --> PB[publish.yml<br/>version, tag, CHANGELOG]
+  PB --> DV[deploy-vm.yml<br/>Azure login, Run Command]
+  PB --> AR[android-release.yml<br/>signed APK and AAB]
+  PB --> GR[GitHub Release]
   DV --> VM[Webstack VM<br/>docker compose: web + worker]
   VM --- PG[(shared PostgreSQL)]
   VM --- CD[Caddy, TLS]
-  T[tag android-v*] --> AR[android-release.yml<br/>signed APK and AAB]
   M[manual run] --> IS[ios-screenshots.yml<br/>docs screenshots]
 ```
 
-- **`release.yml`**, the release gate, runs on every push to main. It runs:
+- **`release.yml`**, the release gate, runs on every push to `dev` and `main` and on pull requests. It runs:
   - lint, types, unit and integration tests, and the build;
   - the Playwright suite and the extension builds;
   - the Android build and tests;
   - the iOS build, unit tests, and UI tests against a live seeded server;
   - the container image, checked against PostgreSQL.
-- **`deploy-vm.yml`** runs only after the gate passes. It builds an immutable
-  image and starts `web` and `worker` on the VM.
+- **`publish.yml`** runs after the gate passes on `main`: it versions the release from the merged pull
+  request's title, tags it, and calls **`deploy-vm.yml`** (an immutable image, then `web` and `worker`
+  on the VM) and **`android-release.yml`**, then publishes the GitHub Release. See
+  [Releases](../development/releases.md).
 - See [Production operations](../operations/production.md) and
   [VM deployment](../operations/vm-deployment.md) for the deployment, and
   [Testing](../development/testing.md) for every suite.

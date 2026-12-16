@@ -6,3 +6,7 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # Changes land on dev and reach main in the next release.
+    target-branch: dev
+    commit-message:
+      prefix: "ci"

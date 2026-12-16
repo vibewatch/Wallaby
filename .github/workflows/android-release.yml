@@ -1,24 +1,23 @@
 name: android-release
 
-# Tag a commit `android-v1.2.3` to publish a signed APK and AAB as a GitHub Release.
-# Needs these repository secrets: ANDROID_KEYSTORE_BASE64 (the .jks, base64-encoded),
-# ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD.
+# Builds the signed APK and AAB of a release tag (v1.2.3) for the release workflow, which publishes
+# them. The signing secrets are in the android-release environment (apps/mobile/README.md).
 on:
-  push:
-    tags: ["android-v*"]
+  workflow_call:
+    inputs:
+      tag:
+        description: The release tag to build
+        type: string
+        required: true
 
 permissions:
-  contents: write
-
-concurrency:
-  group: android-release-${{ github.ref }}
-  cancel-in-progress: false
+  contents: read
 
 jobs:
   release:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    # The signing secrets live in this environment: it waits for an approval and takes only android-v* tags.
+    # The signing secrets live in this environment: it waits for an approval, and runs only from main.
     environment: android-release
     defaults:
       run:
@@ -26,19 +25,22 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          ref: refs/tags/${{ inputs.tag }}
           fetch-depth: 0
       - name: Release only what is on main
         run: |
           git fetch --no-tags origin main
-          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
-            echo "$GITHUB_REF_NAME points at a commit that is not on main" >&2
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "${{ inputs.tag }} points at a commit that is not on main" >&2
             exit 1
           fi
       - name: Read the version from the tag
+        env:
+          TAG: ${{ inputs.tag }}
         run: |
-          version="${GITHUB_REF_NAME#android-v}"
+          version="${TAG#v}"
           if ! [[ "$version" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
-            echo "Tags look like android-v1.2.3, not $GITHUB_REF_NAME" >&2
+            echo "Tags look like v1.2.3, not $TAG" >&2
             exit 1
           fi
           # 1.2.3 becomes 10203: increases with every release while minor and patch stay below 100.
@@ -87,15 +89,11 @@ jobs:
           mkdir -p "$RUNNER_TEMP/out"
           cp "$apk" "$RUNNER_TEMP/out/wallaby-$WALLABY_VERSION_NAME.apk"
           cp android/build/outputs/bundle/release/android-release.aab "$RUNNER_TEMP/out/wallaby-$WALLABY_VERSION_NAME.aab"
-          (cd "$RUNNER_TEMP/out" && sha256sum wallaby-* > SHA256SUMS)
-      - name: Publish the GitHub Release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP"/out/* \
-            --title "Wallaby for Android $WALLABY_VERSION_NAME" \
-            --notes "Install the APK on Android 8 or later. The AAB is for Google Play. Checksums are in SHA256SUMS." \
-            --verify-tag
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-android
+          path: ${{ runner.temp }}/out/wallaby-*
+          if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: failure()
         with:

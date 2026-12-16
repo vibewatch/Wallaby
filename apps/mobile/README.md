@@ -89,17 +89,18 @@ export WALLABY_ANDROID_KEYSTORE_PASSWORD=… WALLABY_ANDROID_KEY_ALIAS=… WALLA
 
 ### Releases
 
-Pushing a tag such as `android-v0.2.0` runs `.github/workflows/android-release.yml`:
+Each release ([docs/development/releases.md](../../docs/development/releases.md)) runs
+`.github/workflows/android-release.yml` for its tag:
 
-- The version name comes from the tag, and the version code is `major * 10000 + minor * 100 + patch`.
+- The version name comes from the tag (`v1.2.3`), and the version code is `major * 10000 + minor * 100 + patch`.
 - VoiceModelTest runs on an emulator against the minified release build, to catch R8 rules that break
   the voice. Locally: `./gradlew -Pwallaby.testBuildType=release :android:connectedReleaseAndroidTest`.
   That flag adds `proguard-instrumented.pro`, so the published APK is built separately without it.
-- The signed APK, the AAB and `SHA256SUMS` are attached to a GitHub Release.
+- The signed APK and the AAB are attached to the release's GitHub Release.
 
-It runs in the `android-release` environment, which waits for an owner's approval and accepts only
-`android-v*` tags; release tags can't be moved or deleted. Add these as secrets of that environment
-(Settings → Environments → android-release), not of the repository, so no other workflow can read them:
+It runs in the `android-release` environment, which waits for an owner's approval and runs only from
+`main`. Its secrets are of that environment (Settings → Environments → android-release), not of the
+repository, so no other workflow can read them:
 
 - `ANDROID_KEYSTORE_BASE64`: the keystore, base64-encoded.
 - `ANDROID_KEYSTORE_PASSWORD`

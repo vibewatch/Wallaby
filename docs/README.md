@@ -57,6 +57,7 @@ For contributors.
 | --- | --- |
 | [Setup](development/setup.md) | Running Wallaby locally and checking a change |
 | [Testing](development/testing.md) | Every test suite and how to run it |
+| [Releases](development/releases.md) | The dev and main branches, versions, and what a release publishes |
 | [Documentation](development/documentation.md) | How these docs are organized, and how to retake the screenshots |
 
 ## Reference

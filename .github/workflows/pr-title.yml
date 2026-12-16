@@ -1,0 +1,22 @@
+name: pr-title
+
+# A pull request into main versions the release it makes: its title must say what kind of change it
+# is (docs/development/releases.md).
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  pr-title:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Check the title names the kind of change
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: node scripts/release/version.mjs check-title "$TITLE"
