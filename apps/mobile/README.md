@@ -98,8 +98,7 @@ Each release ([docs/development/releases.md](../../docs/development/releases.md)
   That flag adds `proguard-instrumented.pro`, so the published APK is built separately without it.
 - The signed APK and the AAB are attached to the release's GitHub Release.
 
-It runs in the `android-release` environment, which waits for an owner's approval and runs only from
-`main`. Its secrets are of that environment (Settings → Environments → android-release), not of the
+It runs in the `android-release` environment, which only workflows running from `main` can enter. Its secrets are of that environment (Settings → Environments → android-release), not of the
 repository, so no other workflow can read them:
 
 - `ANDROID_KEYSTORE_BASE64`: the keystore, base64-encoded.

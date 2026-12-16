@@ -57,8 +57,7 @@ would make.
 1. **Deploys the server** from the tag (`deploy-vm.yml`), which points at a commit that passed the
    release gate.
 2. **Builds the signed Android app** (`android-release.yml`) in the `android-release` environment,
-   which **waits for an owner's approval** under the run's *Review deployments* button. Only there can
-   the signing key be read.
+   which only workflows running from `main` can enter. Only there can the signing key be read.
 3. **Builds** the Chrome and Firefox extensions and the Obsidian plugin.
 4. **Publishes the GitHub Release** `vX.Y.Z` with all of them, `SHA256SUMS`, and the notes. The
    releases are the changelog.

@@ -17,7 +17,7 @@ jobs:
   release:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    # The signing secrets live in this environment: it waits for an approval, and runs only from main.
+    # The signing secrets live in this environment, which runs only from main.
     environment: android-release
     defaults:
       run:
