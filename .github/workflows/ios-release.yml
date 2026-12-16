@@ -68,8 +68,11 @@ jobs:
           for part in PlugIns/WallabyShare.appex PlugIns/WallabyWidget.appex paradee/paradee_int8.onnx; do
             [ -e "$app/$part" ] || { echo "::error::The app has no $part"; exit 1; }
           done
-          [ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")" = "$VERSION" ] \
-            || { echo "::error::The app is not version $VERSION"; exit 1; }
+          # The extensions must carry the app's version, or iOS refuses them.
+          for bundle in "$app" "$app/PlugIns/WallabyShare.appex" "$app/PlugIns/WallabyWidget.appex"; do
+            found=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$bundle/Info.plist")
+            [ "$found" = "$VERSION" ] || { echo "::error::$(basename "$bundle") is version $found, not $VERSION"; exit 1; }
+          done
           mkdir -p "$RUNNER_TEMP/ipa/Payload" "$RUNNER_TEMP/out"
           cp -R "$app" "$RUNNER_TEMP/ipa/Payload/"
           (cd "$RUNNER_TEMP/ipa" && zip -q -r -y "$RUNNER_TEMP/out/wallaby-ios-unsigned-$VERSION.ipa" Payload)
