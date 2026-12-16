@@ -97,7 +97,9 @@ Pushing a tag such as `android-v0.2.0` runs `.github/workflows/android-release.y
   That flag adds `proguard-instrumented.pro`, so the published APK is built separately without it.
 - The signed APK, the AAB and `SHA256SUMS` are attached to a GitHub Release.
 
-It needs these repository secrets:
+It runs in the `android-release` environment, which waits for an owner's approval and accepts only
+`android-v*` tags; release tags can't be moved or deleted. Add these as secrets of that environment
+(Settings → Environments → android-release), not of the repository, so no other workflow can read them:
 
 - `ANDROID_KEYSTORE_BASE64`: the keystore, base64-encoded.
 - `ANDROID_KEYSTORE_PASSWORD`

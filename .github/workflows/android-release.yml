@@ -18,6 +18,8 @@ jobs:
   release:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    # The signing secrets live in this environment: it waits for an approval and takes only android-v* tags.
+    environment: android-release
     defaults:
       run:
         working-directory: apps/mobile
