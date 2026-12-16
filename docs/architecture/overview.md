@@ -81,6 +81,7 @@ flowchart LR
   RG -- passed, then merged into main --> PB[release.yml<br/>version and tag]
   PB --> DV[deploy-vm.yml<br/>Azure login, Run Command]
   PB --> AR[android-release.yml<br/>signed APK and AAB]
+  PB --> IR[ios-release.yml<br/>unsigned IPA]
   PB --> GR[GitHub Release]
   DV --> VM[Webstack VM<br/>docker compose: web + worker]
   VM --- PG[(shared PostgreSQL)]
@@ -97,7 +98,7 @@ flowchart LR
   - the container image, checked against PostgreSQL.
 - **`release.yml`** runs when a pull request merges into `main`: it checks the merge commit has the
   files whose full CI passed, versions the release from the pull request's title, tags it, and calls **`deploy-vm.yml`** (an immutable image, then `web` and `worker`
-  on the VM) and **`android-release.yml`**, then publishes the GitHub Release. See
+  on the VM), **`android-release.yml`**, and **`ios-release.yml`**, then publishes the GitHub Release. See
   [Releases](../development/releases.md).
 - See [Production operations](../operations/production.md) and
   [VM deployment](../operations/vm-deployment.md) for the deployment, and

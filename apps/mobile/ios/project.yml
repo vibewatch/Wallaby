@@ -39,6 +39,9 @@ targets:
     info:
       path: Wallaby/Info.plist
       properties:
+        # XcodeGen writes 1.0 and 1 otherwise; the release writes these (scripts/release/version.mjs).
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDisplayName: Wallaby
         UILaunchScreen: {}
         UIApplicationSupportsIndirectInputEvents: true
@@ -109,6 +112,9 @@ targets:
     info:
       path: Share/Info.plist
       properties:
+        # XcodeGen writes 1.0 and 1 otherwise; the release writes these (scripts/release/version.mjs).
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDisplayName: Wallaby
         WallabyKeychainGroup: $(AppIdentifierPrefix)com.vibewatch.wallaby.shared
         NSExtension:
@@ -143,6 +149,9 @@ targets:
     info:
       path: WallabyWidget/Info.plist
       properties:
+        # XcodeGen writes 1.0 and 1 otherwise; the release writes these (scripts/release/version.mjs).
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDisplayName: Wallaby
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension

@@ -25,6 +25,7 @@ jobs:
       actions: read
     outputs:
       tag: ${{ steps.release.outputs.tag }}
+      version: ${{ steps.release.outputs.version }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -70,6 +71,7 @@ jobs:
             git push origin HEAD:refs/heads/dev
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: steps.release.outputs.tag != ''
         with:
@@ -98,6 +100,16 @@ jobs:
     secrets: inherit
     permissions:
       contents: read
+
+  ios:
+    needs: version
+    if: needs.version.outputs.tag != ''
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ios-release.yml
+    with:
+      ref: refs/tags/${{ needs.version.outputs.tag }}
+      version: ${{ needs.version.outputs.version }}
 
   clients:
     needs: version
@@ -133,7 +145,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: [version, android, clients]
+    needs: [version, android, ios, clients]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -151,6 +163,8 @@ jobs:
       - name: Publish the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          # No checkout here, so gh is told the repository.
+          GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.version.outputs.tag }}
         run: |
           set -Eeuo pipefail
@@ -160,8 +174,12 @@ jobs:
           cp "$RUNNER_TEMP/notes.md" notes.md
           cat >> notes.md <<'NOTES'
 
-          The server is deployed from this tag. Attached: the Android APK (Android 8 or later) and the AAB for
-          Google Play, the Chrome and Firefox extensions, and the Obsidian plugin. Checksums are in SHA256SUMS;
-          the APK's signing certificate is listed in apps/mobile/README.md.
+          The server is deployed from this tag. Attached: the Android APK (Android 8 or later, 64-bit Arm) and
+          the AAB for Google Play, the unsigned iOS IPA, the Chrome and Firefox extensions, and the Obsidian
+          plugin. Checksums are in SHA256SUMS; the APK's signing certificate is listed in apps/mobile/README.md.
+
+          The IPA is not signed, so it does not install on an iPhone as it is: re-sign it with a sideloading
+          tool such as Sideloadly or AltStore and your own Apple ID. With a free Apple ID the app expires
+          after 7 days and has to be re-signed.
           NOTES
           gh release create "$TAG" wallaby-* SHA256SUMS --title "Wallaby $TAG" --notes-file notes.md --verify-tag
