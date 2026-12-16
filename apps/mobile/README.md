@@ -52,6 +52,17 @@ To run on a phone, set your team in the project's signing settings. The app and
 its share extension share the Keychain group `com.vibewatch.wallaby.shared`,
 and all three targets share the App Group `group.com.vibewatch.wallaby`.
 
+### iOS releases
+
+Each release ([docs/development/releases.md](../../docs/development/releases.md)) runs
+`.github/workflows/ios-release.yml` for its tag. It archives the app for devices without signing
+and attaches it to the GitHub Release as `wallaby-ios-unsigned-X.Y.Z.ipa`. Without an Apple
+Developer Program membership there is nothing to sign it with, so it does not install on an iPhone
+as it is: re-sign it with a sideloading tool (Sideloadly, AltStore) and your own Apple ID. With a
+free Apple ID the app expires after 7 days and has to be re-signed, and the share extension and
+widget need the App Group, which a free Apple ID may not allow. Publishing through TestFlight needs
+a paid membership.
+
 ## Build Android
 
 Requires JDK 17 and the Android SDK with platform `android-37.1`
@@ -97,7 +108,9 @@ Each release ([docs/development/releases.md](../../docs/development/releases.md)
   minified release build, to catch R8 rules that break the voice. Locally:
   `./gradlew -Pwallaby.testBuildType=release :android:connectedReleaseAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.vibewatch.wallaby.speech.VoiceModelTest`.
   That flag adds `proguard-instrumented.pro`, so the published APK is built separately without it.
-- The signed APK and the AAB are attached to the release's GitHub Release.
+- The signed APK and the AAB are attached to the release's GitHub Release. The APK carries only
+  64-bit Arm (`-Pwallaby.abis=arm64-v8a`), since x86_64 is only for the emulator and would add
+  20 MB; the AAB keeps both, and Google Play hands each device its own.
 
 It runs in the `android-release` environment, which only workflows running from `main` can enter. Its secrets are of that environment (Settings → Environments → android-release), not of the
 repository, so no other workflow can read them:

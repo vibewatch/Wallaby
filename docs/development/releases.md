@@ -11,8 +11,10 @@ flowchart LR
   C2 -- merge --> R[release: verify, version, tag]
   R --> DV[deploy-vm: the server]
   R --> AR[android-release: signed APK and AAB]
+  R --> IR[ios-release: unsigned IPA]
   R --> CL[extensions and Obsidian plugin]
   AR --> GR[GitHub Release vX.Y.Z]
+  IR --> GR
   CL --> GR
 ```
 
@@ -22,9 +24,10 @@ flowchart LR
 | --- | --- | --- |
 | `ci.yml` | pushes to `dev`, pull requests, by hand | A push to `dev` runs only the jobs its changes touch, and `npm run verify` for the web, so it answers in minutes. A pull request into `main`, or a run by hand, runs everything: `npm run release` (end-to-end, audit, container, PostgreSQL), the extensions in Chromium and Firefox, Android with the voice tests on the minified release build and the live-server tests on an emulator, and iOS against a live server. |
 | `pr-title.yml` | pull requests into `main` | Checks the title names the kind of change (below). Separate, so editing a title doesn't rerun CI. |
-| `release.yml` | each merge into `main` | Verifies, versions, and tags the merge commit, then runs the three below and publishes the GitHub Release. |
+| `release.yml` | each merge into `main` | Verifies, versions, and tags the merge commit, then runs the four below and publishes the GitHub Release. |
 | `deploy-vm.yml` | called by `release.yml`; by hand to redeploy | Builds the image of the tag and deploys it to the VM. |
 | `android-release.yml` | called by `release.yml` | Signs the APK and AAB in the `android-release` environment, which only `main` can enter and the only place the signing key can be read. |
+| `ios-release.yml` | called by `release.yml` | Archives the iOS app as an unsigned IPA, for re-signing with a sideloading tool ([apps/mobile/README.md](../../apps/mobile/README.md#ios-releases)). |
 | `ios-screenshots.yml` | by hand | Retakes the documentation's iOS screenshots. |
 
 ## Branches
@@ -75,10 +78,11 @@ would make.
 
 ## What a release publishes
 
-The GitHub Release `vX.Y.Z` has the signed Android APK (Android 8 or later) and AAB, the Chrome and
-Firefox extensions, the Obsidian plugin, and `SHA256SUMS`. The server is deployed from the same tag.
-The iOS app is built and tested by CI but not published: there is no App Store or TestFlight upload
-yet.
+The GitHub Release `vX.Y.Z` has the signed Android APK (Android 8 or later, 64-bit Arm) and AAB, the
+unsigned iOS IPA, the Chrome and Firefox extensions, the Obsidian plugin, and `SHA256SUMS`. The
+server is deployed from the same tag. The IPA has to be re-signed before it installs on an iPhone
+([apps/mobile/README.md](../../apps/mobile/README.md#ios-releases)); there is no App Store or
+TestFlight upload, which needs a paid Apple Developer Program membership.
 
 ## Redeploying
 
