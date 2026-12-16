@@ -47,7 +47,8 @@ jobs:
         run: |
           set -Eeuo pipefail
           commit=$(git rev-parse HEAD)
-          passed=$(gh run list --workflow release.yml --commit "$commit" --status success --event push --limit 1 --json databaseId --jq length)
+          # The status filter misses a run that succeeded on a rerun, so the conclusion is checked here.
+          passed=$(gh run list --workflow release.yml --commit "$commit" --event push --limit 20 --json conclusion --jq '[.[] | select(.conclusion == "success")] | length | if . > 0 then 1 else 0 end')
           test "$passed" = 1 || { echo "This commit has not passed release-gate" >&2; exit 1; }
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
