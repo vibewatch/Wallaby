@@ -81,12 +81,12 @@ jobs:
       - run: npm run test:extension && npm run test:extension:firefox
         env:
           WALLABY_E2E_PORT: 3330
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: wallaby-browser-extensions
           path: apps/extension/dist/wallaby-*.zip
           if-no-files-found: error
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: browser-extension-test-results
@@ -109,12 +109,12 @@ jobs:
       - name: Install the Android platform
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-37.1" "build-tools;36.0.0" > /dev/null
       - run: ./gradlew --no-daemon :shared:jvmTest :android:lintDebug :android:assembleDebug
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: wallaby-android-debug
           path: apps/mobile/android/build/outputs/apk/debug/android-debug.apk
           if-no-files-found: error
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: android-reports
@@ -210,7 +210,7 @@ jobs:
           books=$(curl -sf -H "Authorization: Bearer $WALLABY_E2E_TOKEN" http://127.0.0.1:3400/api/books)
           echo "$books" | python3 -c 'import json, sys; books = json.load(sys.stdin)["items"]; assert [(b["title"], b["passages"]) for b in books] == [("The Sea Around Us", 1)], books'
           echo "The instance has the app's highlight, note, tag, review answer, and book passage"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: android-e2e-reports
@@ -311,7 +311,7 @@ jobs:
           unread=$(curl -sf -H "Authorization: Bearer $WALLABY_E2E_TOKEN" "http://127.0.0.1:3400/api/entries?view=unread")
           echo "$unread" | python3 -c 'import json, sys; titles = {i["title"] for i in json.load(sys.stdin)["items"]}; assert {"Why bees dance", "A short history of bread"} <= titles, titles'
           echo "The instance has the app's settings, queue, highlight, tag, review answer, and the articles brought back by Undo"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: ios-reports
