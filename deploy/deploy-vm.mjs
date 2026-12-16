@@ -34,6 +34,8 @@ const applicationEnv = (process.env.APPLICATION_ENV || "").replace(/\n?$/, "\n")
 const files = {
   "deploy.sh": readFileSync(new URL("deploy-vm.sh", import.meta.url)),
   "compose.yml": readFileSync(new URL("docker-compose.vm.yml", import.meta.url)),
+  "backup.py": readFileSync(new URL("wallaby-backup.py", import.meta.url)),
+  "backup-public-key.asc": readFileSync(new URL("backup-public-key.asc", import.meta.url)),
   "application.env": Buffer.from(applicationEnv),
   "registry-user": Buffer.from(required("REGISTRY_USER")),
   "registry-token": Buffer.from(required("REGISTRY_TOKEN")),
@@ -43,7 +45,7 @@ const script = [
   "set -Eeuo pipefail",
   "umask 077",
   'work=$(mktemp -d /tmp/wallaby-deploy.XXXXXXXX)',
-  'trap \'rm -f -- "$work/deploy.sh" "$work/compose.yml" "$work/application.env" "$work/registry-user" "$work/registry-token" "$work/staged.env" "$work/previous.caddy" "$work/wallaby.caddy" "$work/docker/config.json"; if [[ -d "$work/docker" ]]; then rmdir -- "$work/docker"; fi; rmdir -- "$work"\' EXIT',
+  'trap \'rm -f -- "$work/deploy.sh" "$work/compose.yml" "$work/backup.py" "$work/backup-public-key.asc" "$work/application.env" "$work/registry-user" "$work/registry-token" "$work/staged.env" "$work/previous.caddy" "$work/wallaby.caddy" "$work/docker/config.json"; if [[ -d "$work/docker" ]]; then rmdir -- "$work/docker"; fi; rmdir -- "$work"\' EXIT',
   ...Object.entries(files).map(([name, bytes]) => `printf '%s' '${bytes.toString("base64")}' | base64 --decode > "$work/${name}"`),
   // Its own path, so the deployment can remove the earlier run-command scripts but not this one.
   `bash "$work/deploy.sh" '${image}' '${commit}' "$work" "$(readlink -f -- "$0")"`,

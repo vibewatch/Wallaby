@@ -21,3 +21,4 @@ apps/web/public/tts/
 # SQLite in WAL mode
 *.db-wal
 *.db-shm
+__pycache__/

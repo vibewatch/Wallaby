@@ -8,7 +8,9 @@ Like EduLoop, production uses the shared host's PostgreSQL 16 server, with a
 dedicated `app_wallaby` database and restricted role. Wallaby also needs a
 continuous import worker and persistent article media, so it owns an
 app-specific rollout using the same Azure Run Command transport. It does not
-change EduLoop's database or the global Caddy configuration. SQLite remains
+change EduLoop's database. The global Caddy configuration has server timeouts,
+set once by hand for every site on the host: request headers within 10 s, a
+body within 10 min, idle connections closed after 2 min. SQLite remains
 available for local development, but production images are built for PostgreSQL.
 
 ## Runtime and storage
@@ -32,11 +34,33 @@ logs, and automatic restart. Only the web service publishes a port, and only on
 | Chromium | Disabled in this profile; ordinary HTTP extraction works without it |
 
 The application does not need a new Azure Storage account to serve articles or
-images. The VM's existing off-host backup storage can also hold Wallaby backups,
-and its current `webstack-backup` job's `pg_dumpall` covers the new PostgreSQL
-database. **It still does not protect Wallaby's media or encryption keys.**
-Verify off-host backup delivery and restoration before treating it as disaster
-recovery.
+images. The VM's `webstack-backup` job's nightly `pg_dumpall` covers the
+PostgreSQL database. In addition, `wallaby-backup.timer` (installed by every
+deployment) runs `deploy/wallaby-backup.py` at 03:30 Asia/Shanghai: it packs a
+`pg_dump` of `app_wallaby`, the media, and `app.env` (whose keys decrypt site
+credentials and two-factor secrets), encrypts the archive with GnuPG to
+`deploy/backup-public-key.asc`, and uploads it with the VM's managed identity to
+the `wallaby-backups` container of the Webstack backup storage account. That
+container is private, reachable only through the account's private endpoint,
+and has a 30-day time-based immutability policy: nothing in it can be replaced
+or deleted for 30 days, not even with the VM's identity, so a compromised VM
+can neither read old archives nor destroy them. Archives older than 35 days are
+removed. The identity has Storage Blob Data Contributor on that container only.
+
+The private key is **not** on the VM. Keep it offline (a password manager or a
+hardware token); without it no archive can be restored. To restore, download
+an archive from the Azure portal (or `az storage blob download` from inside the
+private network), then:
+
+```bash
+gpg --import wallaby-backup-private.asc
+gpg --decrypt wallaby-20261216T193000Z.tar.gpg | tar -x
+pg_restore --clean --if-exists --no-owner --dbname app_wallaby app_wallaby.dump
+```
+
+Failures are logged as `BACKUP FAILED` under the `wallaby-backup` tag. The
+policy is unlocked, so an Azure administrator can still shorten it; lock it
+(`az storage container immutability-policy lock`) to make it permanent.
 
 Rollouts take a consistent, root-only pre-upgrade archive under
 `/data/backups/wallaby/` after stopping only Wallaby's two containers, plus a

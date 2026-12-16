@@ -231,6 +231,51 @@ caddy validate --config /etc/caddy/Caddyfile
 systemctl reload caddy
 trap - ERR
 
+# Nightly off-host backup: the database, media and app.env, encrypted to a key whose private half is
+# not on this VM, into the immutable wallaby-backups container (docs/operations/vm-deployment.md).
+install -d -m 0755 /etc/wallaby
+install -m 0644 "$payload/backup-public-key.asc" /etc/wallaby/backup-public-key.asc
+install -m 0755 "$payload/backup.py" /usr/local/sbin/wallaby-backup
+cat > /etc/systemd/system/wallaby-backup.service <<'UNIT'
+[Unit]
+Description=Wallaby encrypted backup to Azure Blob
+After=network-online.target postgresql.service
+Wants=network-online.target
+OnFailure=wallaby-backup-failure.service
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=/usr/bin/flock -n /run/lock/wallaby-backup.lock /usr/local/sbin/wallaby-backup
+TimeoutStartSec=2h
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+UNIT
+cat > /etc/systemd/system/wallaby-backup-failure.service <<'UNIT'
+[Unit]
+Description=Report a Wallaby backup failure
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/logger -p daemon.err -t wallaby-backup "BACKUP FAILED: inspect journalctl -u wallaby-backup.service"
+UNIT
+cat > /etc/systemd/system/wallaby-backup.timer <<'UNIT'
+[Unit]
+Description=Nightly Wallaby backup
+
+[Timer]
+OnCalendar=*-*-* 03:30:00 Asia/Shanghai
+Persistent=true
+RandomizedDelaySec=300
+Unit=wallaby-backup.service
+
+[Install]
+WantedBy=timers.target
+UNIT
+systemctl daemon-reload
+systemctl enable --now wallaby-backup.timer
+
 # Every deployment adds a backup pair and an image. Keep the ten newest backups of each kind, and only
 # the running and previous Wallaby images, so the disks do not fill over time. Pruning never fails a
 # deployment that is already healthy.
