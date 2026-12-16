@@ -22,6 +22,8 @@ model User {
   passwordHash      String?
   role              Role      @default(USER)
   sessionVersion    Int       @default(0)
+  /// Part of every signed image link (lib/media-access.ts): raised to cancel the links already handed out.
+  mediaLinkVersion  Int       @default(0)
   twoFactorMethod   String    @default("NONE")
   twoFactorSecret   String?
   /// The last TOTP time step accepted, so a code cannot be used twice (RFC 6238 §5.2).
@@ -126,7 +128,9 @@ model Entry {
   /// The Internet Archive snapshot the content was read from, when the site refused or no longer had the page.
   snapshotUrl       String?
   snapshotAt        DateTime?
-  shareToken        String?   @unique
+  /// A public link's token is derived from this nonce (lib/share-links.ts); only its hash is stored, for the lookup.
+  shareNonce        String?
+  shareTokenHash    String?   @unique
   sharedAt          DateTime?
   readingProgress   Float     @default(0)
   readingProgressAt DateTime?

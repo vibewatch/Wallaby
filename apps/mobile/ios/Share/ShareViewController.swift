@@ -67,7 +67,7 @@ final class ShareModel {
                 outcome = .problem("No link to save", "There is no web address in what was shared.")
             }
         } catch where SavedOffline.isOffline(error) && link != nil {
-            SavedOffline.add(url: link!)
+            SavedOffline.add(url: link!, owner: stored.owner)
             outcome = .kept(link!)
             Task {
                 try? await Task.sleep(for: .seconds(6))
@@ -136,7 +136,7 @@ final class ShareModel {
     func finish() {
         // Kept offline: the tags wait with the link.
         if case let .kept(url) = outcome {
-            if !chosen.isEmpty { SavedOffline.add(url: url, tags: chosen) }
+            if !chosen.isEmpty, let owner = client?.connection.owner { SavedOffline.add(url: url, tags: chosen, owner: owner) }
             close?()
             return
         }

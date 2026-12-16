@@ -69,7 +69,8 @@ struct HighlightListeningIntent: AppIntent {
         guard let quote = try await AppModel.shared.highlightListening() else {
             return .result(dialog: "Wallaby isn't reading an article right now.")
         }
-        return .result(dialog: "Highlighted: \(quote)")
+        // With App Lock on, Siri doesn't read the article's words to whoever holds the phone.
+        return .result(dialog: AppModel.shared.settings.appLock ? "Highlighted." : "Highlighted: \(quote)")
     }
 }
 
@@ -83,12 +84,17 @@ struct SaveLinkIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
         guard let graph = AppModel.shared.graph else { throw WallabyIntentError.notConnected }
+        // With App Lock on, the shortcut neither reads the pasteboard nor says what was saved: it may
+        // be run by someone else holding the phone.
+        let locked = AppModel.shared.settings.appLock
+        if locked && url == nil { return .result(dialog: "Open Wallaby to save the link you copied.") }
         guard let link = url ?? UIPasteboard.general.url ?? UIPasteboard.general.string.flatMap(URL.init(string:)), link.scheme == "https" || link.scheme == "http" else {
             return .result(dialog: "There's no link to save.")
         }
         guard let saved = try await graph.library.save(url: link.absoluteString, tags: []) else {
             return .result(dialog: "Saved on this phone. It goes to your library when you're back online.")
         }
+        if locked { return .result(dialog: "Saved to Wallaby.") }
         return .result(dialog: saved.created ? "Saved “\(saved.entry.displayTitle)”." : "“\(saved.entry.displayTitle)” is already in your library.")
     }
 }

@@ -21,6 +21,8 @@ describe("reader CSS preferences", () => {
     expect(() => sanitizeReaderCss("body { display: none }")).toThrow("declarations only");
     expect(() => sanitizeReaderCss("background: url(https://tracker.example/pixel)")).toThrow("external resources");
     expect(() => sanitizeReaderCss("color: red;</style><script>alert(1)</script>")).toThrow("declarations only");
+    // A CSS escape spells url( without the letters.
+    expect(() => sanitizeReaderCss("background: \\75rl(//tracker.example/pixel)")).toThrow("external resources");
   });
 });
 

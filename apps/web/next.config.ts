@@ -30,6 +30,9 @@ export default function nextConfig(phase: string): NextConfig {
     deploymentId: process.env.DEPLOYMENT_VERSION?.trim() || undefined,
     poweredByHeader: false,
     reactStrictMode: true,
+    // Wallaby makes its own thumbnails (/media/<id>?w=) and never uses next/image; turning the
+    // optimizer off makes /_next/image a 404 instead of an endpoint that fetches and decodes images.
+    images: { unoptimized: true },
     experimental: {
       serverActions: {
         bodySizeLimit: "20mb",

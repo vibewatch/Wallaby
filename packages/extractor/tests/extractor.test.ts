@@ -47,6 +47,21 @@ describe("Extractor", () => {
     expect(html).not.toContain("<script");
   });
 
+  it("keeps a page's ids and classes from posing as the reader's own", () => {
+    const html = new Extractor().cleanupHtml(
+      `<article><p id="annotation-x" class="dialog selection-annotation language-js">${"An article with its own anchors. ".repeat(60)}<a href="#notes">Notes</a></p><h2 id="notes">Notes</h2><a name="old">Old anchor</a></article>`,
+      "https://example.com/saved",
+    );
+
+    expect(html).toContain('id="user-content-annotation-x"');
+    expect(html).toContain('class="language-js"');
+    expect(html).not.toContain("dialog");
+    expect(html).not.toContain("selection-annotation");
+    expect(html).toContain('href="#user-content-notes"');
+    expect(html).toContain('id="user-content-notes"');
+    expect(html).toContain('name="user-content-old"');
+  });
+
   it("cleans prefetched content without logging in or following publisher pagination", async () => {
     const extractor = new Extractor({
       fetcher: { async fetch() { throw new Error("Prefetched content must not make network requests"); } },

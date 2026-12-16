@@ -63,6 +63,14 @@ class ArticleImagesTest {
         // Redirects are followed, a few at most.
         assertEquals("data:image/png;base64,AQEBAQEBAQEBAQ==", api.image("https://img.example/moved.jpg", 100))
         assertNull(api.image("https://img.example/loop.jpg", 100))
+        // Nothing on the phone's own network, unless it is the instance.
+        asked.clear()
+        assertNull(api.image("http://192.168.1.1/admin.png", 100))
+        assertNull(api.image("http://localhost:8080/x.png", 100))
+        assertTrue(asked.isEmpty(), "private addresses are never fetched")
+        val onLan = WallabyApi(Connection("http://192.168.1.20:3000", "secret-token", null), transport)
+        onLan.image("/media/b", 100)
+        assertEquals("http://192.168.1.20:3000/media/b", asked.last().first)
         assertTrue(asked.none { (_, headers) -> headers.values.any { "secret-token" in it } })
     }
 }

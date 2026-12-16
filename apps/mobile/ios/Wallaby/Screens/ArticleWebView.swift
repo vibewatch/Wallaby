@@ -133,7 +133,21 @@ struct ArticleWebView: UIViewRepresentable {
                 if url.scheme == "http" || url.scheme == "https" { await UIApplication.shared.open(url) }
                 return .cancel
             }
-            return action.navigationType == .other ? .allow : .cancel
+            // Only the article itself (loadHTMLString, or a fragment move within it). A meta refresh, a
+            // form or a script sending the page elsewhere is cancelled; frames inside the article
+            // load as they would.
+            guard action.navigationType == .other else { return .cancel }
+            guard action.targetFrame?.isMainFrame ?? false else { return .allow }
+            return isArticle(action.request.url) ? .allow : .cancel
+        }
+
+        /// The page loadHTMLString shows: the base address, with or without a fragment.
+        private func isArticle(_ url: URL?) -> Bool {
+            guard let url else { return true }
+            guard let base = parent.baseURL else { return url.absoluteString == "about:blank" }
+            guard var page = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return false }
+            page.fragment = nil
+            return page.url == base
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {

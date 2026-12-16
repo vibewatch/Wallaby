@@ -47,7 +47,7 @@ export async function captureVideo(id: string): Promise<CapturedVideo | null> {
   if (track) {
     try {
       const url = new URL(track.baseUrl!, location.origin);
-      if (url.hostname.endsWith("youtube.com")) {
+      if (url.protocol === "https:" && (url.hostname === "youtube.com" || url.hostname.endsWith(".youtube.com"))) {
         url.searchParams.set("fmt", "json3");
         const response = await fetch(url, { credentials: "include" });
         const body = response.ok ? await response.text() : "";

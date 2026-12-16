@@ -17,7 +17,7 @@ When you create a token in Settings you choose:
 - **Access**: *Read and write* (the default, and what every token made before this choice existed has), or *Read only*. A read-only token may make `GET` and `HEAD` requests; any other method answers `403 insufficient_scope`. Use it for dashboards, backups, and scripts that only export.
 - **Expiry**: never, 30 days, 90 days, or 1 year. An expired token answers `401 access_denied` like a revoked one.
 
-The token list shows each token's access, when it was created and last used, and when it expires. Tokens issued by [`POST /api/tokens`](#post-apitokens) to the phone apps are read and write and never expire.
+The token list shows each token's access, when it was created and last used, and when it expires. Tokens issued by [`POST /api/tokens`](#post-apitokens) to the phone apps are read and write and expire after 365 days; the app then asks to sign in again. Turning two-step sign-in on or off, or a password reset, revokes every token.
 
 ### `POST /api/tokens`
 
@@ -32,6 +32,10 @@ Signs in with a username (or email) and password for a new personal token, the w
 - `400 invalid_request` for a body that is neither shape, `401 invalid_credentials` for a wrong username or password, `401 invalid_code` for a wrong or expired code, `429 rate_limited` after repeated failures (the same limits as signing in on the web), and `503 two_factor_unavailable` when the instance can't send the emailed code.
 
 Unlike the rest of the API, this endpoint reads the body as JSON whatever its `Content-Type`, ignores unknown fields, and answers a body that is not JSON with `400 invalid_request` (not `invalid_json`). `deviceName` is 1–100 characters. Responses are never cached.
+
+### `GET /api/me`
+
+Returns the account the token belongs to, `{ "id": "…", "username": "reader" }`, never cached. The phone apps check it when connecting, so a connection to another account on the same instance never receives the previous account's offline changes or cached data.
 
 ## Conventions
 

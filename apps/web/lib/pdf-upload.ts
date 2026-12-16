@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, posix } from "node:path";
 
-import { extractPdf, PdfTooLongError, ScannedPdfError } from "@wallaby/extractor";
+import { extractPdf, PdfTimeoutError, PdfTooLongError, ScannedPdfError } from "@wallaby/extractor";
 
 import { getMediaRoot, resolveMediaPath } from "@/lib/article-images";
 import { db } from "@/lib/db";
@@ -59,6 +59,7 @@ export async function savePdfUpload(userId: string, input: { bytes: Uint8Array; 
   } catch (error) {
     if (error instanceof ScannedPdfError) throw new PdfUploadError("pdf_scanned", error.message, 422);
     if (error instanceof PdfTooLongError) throw new PdfUploadError("pdf_too_large", error.message, 413);
+    if (error instanceof PdfTimeoutError) throw new PdfUploadError("pdf_too_large", error.message, 413);
     throw new PdfUploadError("pdf_invalid", "Wallaby could not read this PDF. It may be damaged or password-protected.", 422);
   }
 

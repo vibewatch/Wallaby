@@ -19,7 +19,11 @@ export function hashFeedToken(token: string): string {
 export async function issueFeedToken(userId: string): Promise<string> {
   const token = randomBytes(24).toString("base64url");
   const feedTokenHash = hashFeedToken(token);
-  await db.userPreference.upsert({ where: { userId }, create: { userId, feedTokenHash }, update: { feedTokenHash } });
+  // The old address's image links, which feed readers keep, stop working with it.
+  await db.$transaction([
+    db.userPreference.upsert({ where: { userId }, create: { userId, feedTokenHash }, update: { feedTokenHash } }),
+    db.user.update({ where: { id: userId }, data: { mediaLinkVersion: { increment: 1 } } }),
+  ]);
   return token;
 }
 
@@ -50,12 +54,13 @@ export async function renderPrivateFeed(request: Request, input: { username: str
   const url = new URL(request.url);
   const title = input.tag ? `Wallaby · tag #${input.tag}` : `Wallaby · ${view}`;
   const format = url.searchParams.get("format")?.toLowerCase() === "rss" ? "rss" : "atom";
-  return format === "rss" ? rssResponse(entries, title, url) : atomResponse(entries, title, url, page, pages, input.page !== undefined);
+  const sign = (html: string) => withMediaAccess(html, user, { days: mediaLinkDays.feed });
+  return format === "rss" ? rssResponse(entries, title, url, sign) : atomResponse(entries, title, url, page, pages, input.page !== undefined, sign);
 }
 
 type FeedEntry = Awaited<ReturnType<typeof db.entry.findMany>>[number];
 
-function atomResponse(entries: FeedEntry[], title: string, url: URL, page: number, pages: number, hasPageSegment: boolean): Response {
+function atomResponse(entries: FeedEntry[], title: string, url: URL, page: number, pages: number, hasPageSegment: boolean, sign: (html: string) => string): Response {
   const updated = entries[0]?.updatedAt ?? new Date(0);
   const pageUrl = (target: number) => {
     const next = new URL(url);
@@ -72,12 +77,12 @@ function atomResponse(entries: FeedEntry[], title: string, url: URL, page: numbe
     page > 1 ? `<link href="${escapeXml(pageUrl(page - 1))}" rel="previous" />` : "",
     page < pages ? `<link href="${escapeXml(pageUrl(page + 1))}" rel="next" />` : "",
   ].join("");
-  const items = entries.map((entry) => `<entry><id>${escapeXml(entry.uid ?? entry.id)}</id><title>${escapeXml(entry.title)}</title><link href="${escapeXml(entry.url)}" rel="alternate" /><published>${entry.createdAt.toISOString()}</published><updated>${entry.updatedAt.toISOString()}</updated><summary>${escapeXml(entry.summary ?? "")}</summary><content type="html"><![CDATA[${xmlCdata(withMediaAccess(entry.content, entry.userId, { days: mediaLinkDays.feed }))}]]></content></entry>`).join("");
+  const items = entries.map((entry) => `<entry><id>${escapeXml(entry.uid ?? entry.id)}</id><title>${escapeXml(entry.title)}</title><link href="${escapeXml(entry.url)}" rel="alternate" /><published>${entry.createdAt.toISOString()}</published><updated>${entry.updatedAt.toISOString()}</updated><summary>${escapeXml(entry.summary ?? "")}</summary><content type="html"><![CDATA[${xmlCdata(sign(entry.content))}]]></content></entry>`).join("");
   return xmlResponse(`<?xml version="1.0" encoding="utf-8"?><feed xmlns="http://www.w3.org/2005/Atom"><id>${escapeXml(pageUrl(1))}</id><title>${escapeXml(title)}</title><updated>${updated.toISOString()}</updated><generator>Wallaby</generator>${links}${items}</feed>`, "application/atom+xml");
 }
 
-function rssResponse(entries: FeedEntry[], title: string, url: URL): Response {
-  const items = entries.map((entry) => `<item><guid isPermaLink="false">${escapeXml(entry.uid ?? entry.id)}</guid><title>${escapeXml(entry.title)}</title><link>${escapeXml(entry.url)}</link><pubDate>${entry.createdAt.toUTCString()}</pubDate><description><![CDATA[${xmlCdata(withMediaAccess(entry.content, entry.userId, { days: mediaLinkDays.feed }))}]]></description></item>`).join("");
+function rssResponse(entries: FeedEntry[], title: string, url: URL, sign: (html: string) => string): Response {
+  const items = entries.map((entry) => `<item><guid isPermaLink="false">${escapeXml(entry.uid ?? entry.id)}</guid><title>${escapeXml(entry.title)}</title><link>${escapeXml(entry.url)}</link><pubDate>${entry.createdAt.toUTCString()}</pubDate><description><![CDATA[${xmlCdata(sign(entry.content))}]]></description></item>`).join("");
   return xmlResponse(`<?xml version="1.0" encoding="utf-8"?><rss version="2.0"><channel><title>${escapeXml(title)}</title><link>${escapeXml(url.toString())}</link><description>${escapeXml(title)} private reading feed</description>${items}</channel></rss>`, "application/rss+xml");
 }
 

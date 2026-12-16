@@ -2,7 +2,8 @@ import { randomBytes } from "node:crypto";
 
 import { hash } from "bcryptjs";
 
-import { accountThrottleKey, checkThrottle, clearThrottle, recordThrottleFailure, throttleRules } from "@/lib/auth-throttle";
+import { passwordIssue } from "@/lib/administrator";
+import { checkThrottle, clearAccountThrottle, recordThrottleFailure, throttleRules } from "@/lib/auth-throttle";
 import { db } from "@/lib/db";
 import { sha256Hex } from "@/lib/hash";
 import { isInstanceEmailConfigured, sendInstanceEmail } from "@/lib/mail";
@@ -93,6 +94,8 @@ export async function isPasswordResetTokenValid(token: string, now = new Date())
  */
 export async function resetPassword(token: string, password: string, now = new Date()): Promise<"reset" | "invalid"> {
   if (!wellFormed(token)) return "invalid";
+  const weak = passwordIssue(password);
+  if (weak) throw new Error(weak);
   const record = await db.passwordResetToken.findUnique({ where: { tokenHash: sha256Hex(token) }, select: { id: true, userId: true, expiresAt: true } });
   if (!record || record.expiresAt <= now) return "invalid";
   const passwordHash = await hash(password, 12);
@@ -110,7 +113,7 @@ export async function resetPassword(token: string, password: string, now = new D
   });
   if (!user) return "invalid";
   // Failed guesses at the old password should not lock out the new one.
-  await clearThrottle(accountThrottleKey(user.id));
+  await clearAccountThrottle(user.id);
   return "reset";
 }
 

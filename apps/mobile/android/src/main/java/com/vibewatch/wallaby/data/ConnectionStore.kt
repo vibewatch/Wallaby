@@ -13,9 +13,9 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * The instance address and API token. The token is encrypted with an AES-GCM
- * key that lives in the Android Keystore and never leaves it, so a copy of the
- * app's data does not reveal it. The address is stored as is.
+ * The instance address, API token, and the account the token belongs to. The token is encrypted
+ * with an AES-GCM key that lives in the Android Keystore and never leaves it, so a copy of the
+ * app's data does not reveal it. The address and account id are stored as is.
  */
 class ConnectionStore(context: Context) {
     private val preferences = context.getSharedPreferences("connection", Context.MODE_PRIVATE)
@@ -24,11 +24,11 @@ class ConnectionStore(context: Context) {
         val baseUrl = preferences.getString("baseUrl", null) ?: return null
         val sealed = preferences.getString("token", null) ?: return null
         val token = runCatching { open(sealed) }.getOrNull() ?: return null
-        return Connection(baseUrl, token)
+        return Connection(baseUrl, token, preferences.getString("account", null))
     }
 
     fun save(connection: Connection) {
-        preferences.edit { putString("baseUrl", connection.baseUrl).putString("token", seal(connection.token)) }
+        preferences.edit { putString("baseUrl", connection.baseUrl).putString("token", seal(connection.token)).putString("account", connection.account) }
     }
 
     fun clear() {

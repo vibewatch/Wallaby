@@ -299,8 +299,9 @@ test("repeated password failures persistently throttle sign-in", async ({ page }
   } });
   try {
     await prisma.authThrottle.create({ data: {
+      // One short of the account's ceiling from every address together.
       key: accountThrottleKey(user.id),
-      failures: 7,
+      failures: 99,
       windowStartedAt: new Date(),
     } });
     await page.goto("/auth/signin");
@@ -423,7 +424,7 @@ test("an account can update its profile and password, reset data, and delete its
 
     const passwordForm = page.locator(".account-form").nth(1);
     await passwordForm.getByLabel("Current password").fill(oldPassword);
-    await passwordForm.getByLabel("New password", { exact: true }).fill(newPassword);
+    await passwordForm.getByLabel("New password (16 characters or more)").fill(newPassword);
     await passwordForm.getByLabel("Confirm new password").fill(newPassword);
     await passwordForm.getByRole("button", { name: "Change password" }).click();
     await expect(page).toHaveURL(/\/auth\/signin/);
@@ -665,7 +666,7 @@ test("downloaded article media is private to its owner, signed for apps, public 
 
     // A shared entry's images load on its public page.
     const shareToken = `media-share-${unique}`;
-    await prisma.entry.update({ where: { id: entryId }, data: { shareToken, sharedAt: new Date() } });
+    await prisma.entry.update({ where: { id: entryId }, data: { shareNonce: randomUUID(), shareTokenHash: createHash("sha256").update(shareToken).digest("hex"), sharedAt: new Date() } });
     const shared = await anonymousApi.get(`/media/${imageId}`);
     expect(shared.status()).toBe(200);
     expect(shared.headers()["cache-control"]).toBe("public, max-age=3600");
@@ -929,7 +930,7 @@ test("the Wallaby API honours its JSON contract for entries, notes, tags, and ru
   expect(patched.status()).toBe(200);
   const changed = await patched.json() as ApiEntry;
   expect(changed).toMatchObject({ title: `Renamed ${unique}`, tags: ["portable"], archived: true });
-  expect(changed.shareUrl).toMatch(/^\/share\/[\w-]{32}$/);
+  expect(changed.shareUrl).toMatch(/^\/share\/[\w-]{43}$/);
   expect((await page.request.get(changed.shareUrl!)).status()).toBe(200);
 
   // One error shape; JSON bodies only; unknown fields are rejected rather than ignored.

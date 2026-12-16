@@ -37,12 +37,12 @@ test("a forgotten password can be reset from an emailed link", async ({ page }, 
 
     await page.goto(link!);
     await expect(page.locator('meta[name="referrer"]')).toHaveAttribute("content", "no-referrer");
-    await page.getByLabel("New password", { exact: true }).fill("fresh passphrase");
+    await page.getByLabel("New password (16 characters or more)").fill("fresh passphrase");
     await page.getByLabel("Confirm new password").fill("different passphrase");
     await page.getByRole("button", { name: "Set new password" }).click();
     await expect(page.locator(".form-error[role=alert]")).toContainText("do not match");
     // Password fields are cleared after a failed submission.
-    await page.getByLabel("New password", { exact: true }).fill("fresh passphrase");
+    await page.getByLabel("New password (16 characters or more)").fill("fresh passphrase");
     await page.getByLabel("Confirm new password").fill("fresh passphrase");
     await page.getByRole("button", { name: "Set new password" }).click();
     await expect(page).toHaveURL(/\/auth\/signin\?reset=1$/);

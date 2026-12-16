@@ -137,13 +137,15 @@ struct ConnectView: View {
             signIn(normalized)
             return
         }
-        let connection = Connection(baseUrl: normalized, token: token.trimmingCharacters(in: .whitespacesAndNewlines))
+        let connection = Connection(baseUrl: normalized, token: token.trimmingCharacters(in: .whitespacesAndNewlines), account: nil)
         connecting = true
         Task {
             defer { connecting = false }
             do {
-                try await ClientsKt.wallabyApi(connection: connection).verify()
-                app.connect(connection)
+                // The token's account goes with the connection, so another account's token on the
+                // same instance never receives this one's offline changes.
+                let account = try await ClientsKt.wallabyApi(connection: connection).verify()
+                app.connect(Connection(baseUrl: connection.baseUrl, token: connection.token, account: account.id))
             } catch {
                 self.error = error.message
             }

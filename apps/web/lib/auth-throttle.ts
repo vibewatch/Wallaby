@@ -74,13 +74,32 @@ export function identityThrottleKey(identifier: string): string {
 }
 
 /**
- * An account's password failures, wherever the password was typed: the sign-in form (by
- * username or by email, which count together), the token endpoint, and the current-password
- * checks in Settings. Cleared by a correct password.
+ * An account's password failures from everywhere together: the sign-in form (by username or
+ * by email, which count together), the token endpoint, and the current-password checks in
+ * Settings. Its ceiling is high, so strangers cannot lock the owner out; the low limits are per
+ * client address (see [throttleRules]).
  */
 export function accountThrottleKey(userId: string): string {
   return `account:${userId}`;
 }
+
+/** One client address's password failures against an account (`unknown` when the address is not known). */
+export function accountAddressThrottleKey(userId: string, headers?: HeaderSource): string {
+  const address = clientAddress(headers);
+  return `account:${userId}:${address ? sha256Hex(address) : "unknown"}`;
+}
+
+/** Wrong current passwords typed in Settings by a signed-in browser. */
+export function accountSettingsThrottleKey(userId: string): string {
+  return `account:${userId}:settings`;
+}
+
+/** Ends every password counter of an account, after its owner proved control another way (a reset link). */
+export async function clearAccountThrottle(userId: string): Promise<void> {
+  await db.authThrottle.deleteMany({ where: { OR: [{ key: accountThrottleKey(userId) }, { key: { startsWith: `account:${userId}:` } }] } });
+}
+
+const accountPasswordCeiling: ThrottleRule["maximum"] = 100;
 
 /** An account's wrong two-step codes. A correct password does not clear it, so new challenges give no new guesses. */
 export function twoFactorThrottleKey(userId: string): string {
@@ -94,14 +113,20 @@ function addressRule(headers: HeaderSource, prefix: string, maximum: number): Th
 
 /** The rules each kind of attempt counts against. */
 export const throttleRules = {
-  /** Password sign-in: per account (or per typed identifier when none matches) and per address. */
+  /**
+   * Password sign-in: eight failures per account and client address, a hundred per account from
+   * everywhere, and forty per address whatever account was tried. An identifier that matches no
+   * account counts on its own key instead.
+   */
   signIn(subject: { userId: string } | { identifier: string }, headers?: HeaderSource): ThrottleRule[] {
-    const key = "userId" in subject ? accountThrottleKey(subject.userId) : identityThrottleKey(subject.identifier);
-    return [{ key, maximum: 8 }, ...addressRule(headers, "address", 40)];
+    const account = "userId" in subject
+      ? [{ key: accountAddressThrottleKey(subject.userId, headers), maximum: 8 }, { key: accountThrottleKey(subject.userId), maximum: accountPasswordCeiling }]
+      : [{ key: identityThrottleKey(subject.identifier), maximum: 8 }];
+    return [...account, ...addressRule(headers, "address", 40)];
   },
-  /** A current password typed in Settings: the account's password budget, shared with sign-in. */
+  /** A current password typed in Settings: eight on its own counter, and the account's ceiling shared with sign-in. */
   currentPassword(userId: string): ThrottleRule[] {
-    return [{ key: accountThrottleKey(userId), maximum: 8 }];
+    return [{ key: accountSettingsThrottleKey(userId), maximum: 8 }, { key: accountThrottleKey(userId), maximum: accountPasswordCeiling }];
   },
   /** Wrong two-step codes: ten an hour per account, whatever challenge they were sent to. */
   twoFactor(userId: string): ThrottleRule[] {

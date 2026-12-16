@@ -4,9 +4,13 @@
     <cloud-backup>
         <exclude domain="sharedpref" path="." />
         <exclude domain="file" path="offline/" />
+        <exclude domain="file" path="offline-key" />
+        <exclude domain="file" path="speech-models/" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="." />
         <exclude domain="file" path="offline/" />
+        <exclude domain="file" path="offline-key" />
+        <exclude domain="file" path="speech-models/" />
     </device-transfer>
 </data-extraction-rules>

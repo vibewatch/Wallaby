@@ -125,8 +125,8 @@ fun ConnectScreen(notice: String? = null, initialAddress: String = "", onConnect
         busy = true
         scope.launch {
             try {
-                WallabyApi(connection).verify()
-                onConnected(connection)
+                val account = WallabyApi(connection).verify()
+                onConnected(connection.copy(account = account.id))
             } catch (problem: Exception) {
                 error = problem.message ?: resources.getString(R.string.connect_failed)
             } finally {

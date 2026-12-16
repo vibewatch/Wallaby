@@ -39,6 +39,25 @@ class WallabyApplication : Application() {
         connections.load()?.let { open(it) }
     }
 
+    /**
+     * Forgets the pictures and pages cached outside the sealed offline store: the image cache on disk
+     * (private pictures, with their signed addresses), the reader's web view cache, and the previews in
+     * memory. Then a fresh, empty image cache is opened.
+     */
+    private fun forgetCachedPages() {
+        PreviewImages.clear()
+        // WebView wants the main thread; a rejected token disconnects from whichever thread asked.
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            runCatching { android.webkit.WebView(this).apply { clearCache(true); destroy() } }
+            runCatching { android.webkit.WebStorage.getInstance().deleteAllData() }
+            runCatching { android.webkit.CookieManager.getInstance().removeAllCookies(null) }
+        }
+        chores.execute {
+            runCatching { android.net.http.HttpResponseCache.getInstalled()?.delete() }
+            runCatching { android.net.http.HttpResponseCache.install(java.io.File(cacheDir, "images"), 32L * 1024 * 1024) }
+        }
+    }
+
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         PreviewImages.trim(level)
@@ -58,13 +77,16 @@ class WallabyApplication : Application() {
         }
 
     fun connect(connection: Connection) {
-        // Another instance (a connect link): what this phone keeps, and changes not yet sent, belong
-        // to the one before. They are parked for it (sent if the phone connects to it again), so the new one never receives them.
-        mutableGraph.value?.takeIf { it.connection.baseUrl != connection.baseUrl }?.let { previous ->
+        // Another instance or another account on it (a connect link, signing in as someone else): what
+        // this phone keeps, and changes not yet sent, belong to the one before. They are parked for it
+        // (sent if the phone connects as it again), so the new one never receives them; the pictures
+        // and pages cached for it go.
+        mutableGraph.value?.takeIf { it.connection.owner != connection.owner }?.let { previous ->
             BackgroundWork.cancel(this)
             previous.close()
             previous.library.clearKeepingChanges()
             mutableGraph.value = null
+            forgetCachedPages()
         }
         connections.save(connection)
         rejected.value = null
@@ -83,10 +105,12 @@ class WallabyApplication : Application() {
         mutableGraph.value = null
         connections.clear()
         if (!keepChanges) KeystoreSealer.forget(filesDir)
+        forgetCachedPages()
         ListenWidgetUpdates.show(this, ListenWidgets.disconnected)
     }
 
     private fun open(connection: Connection) {
+        PreviewImages.instanceHost = com.vibewatch.wallaby.core.api.hostOf(connection.baseUrl)
         mutableGraph.value?.close()
         mutableGraph.value = AppGraph(this, connection) {
             rejected.value = connection.baseUrl

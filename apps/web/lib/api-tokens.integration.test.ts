@@ -22,6 +22,8 @@ let apiAuth: typeof import("./api-auth");
 let api: typeof import("./api");
 let metrics: typeof import("./metrics");
 
+const request = (method: string, token: string) => new Request("https://wallaby.example/api/entries", { method, headers: { authorization: `Bearer ${token}` } });
+
 beforeAll(async () => {
   directory = await mkdtemp(join(tmpdir(), "wallaby-api-tokens-"));
   process.env.DATABASE_URL = `file:${join(directory, "tokens.db")}`;
@@ -53,6 +55,8 @@ describe("signing an app in for a personal API token", () => {
     expect(signedIn.token).toMatch(/^wby_/);
     const stored = await db.apiToken.findUniqueOrThrow({ where: { tokenHash: hashOf(signedIn.token) } });
     expect(stored).toMatchObject({ userId: user.id, name: "Pixel 9 (Android app)" });
+    // An app's sign-in lasts a year; signing in again makes a new token.
+    expect(Math.round((stored.expiresAt!.getTime() - Date.now()) / 86_400_000)).toBe(365);
 
     expect(await tokens.signInForToken({ username: "phone-reader", password: "wrong", deviceName: "x" })).toEqual({ status: "invalid" });
     expect(await tokens.signInForToken({ username: "nobody", password: "wrong", deviceName: "x" })).toEqual({ status: "invalid" });
@@ -89,7 +93,6 @@ describe("signing an app in for a personal API token", () => {
 });
 
 describe("personal API tokens", () => {
-  const request = (method: string, token: string) => new Request("https://wallaby.example/api/entries", { method, headers: { authorization: `Bearer ${token}` } });
 
   it("default to write access and no expiry", async () => {
     const user = await dbModule.db.user.create({ data: { username: "scripting-reader" } });
@@ -126,6 +129,19 @@ describe("personal API tokens", () => {
     expect(await apiAuth.authenticateApiRequest(request("GET", token))).toBeNull();
     expect(await apiAuth.authenticateApiRequest(request("GET", "wby_not-a-token"))).toBeNull();
     expect(metrics.authFailures.get({ kind: "api_token" })).toBe(before + 2);
+  });
+});
+
+describe("GET /api/me", () => {
+  it("names the token's account and nothing else, uncached", async () => {
+    const { GET } = await import("@/app/api/me/route");
+    const user = await dbModule.db.user.create({ data: { username: "phone-owner", email: "owner@example.test" } });
+    const token = await tokens.issueApiToken(user.id, "Phone", { scope: "read" });
+    const response = await GET(request("GET", token));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toEqual({ id: user.id, username: "phone-owner" });
+    expect((await GET(request("GET", "wby_not-a-token"))).status).toBe(401);
   });
 });
 

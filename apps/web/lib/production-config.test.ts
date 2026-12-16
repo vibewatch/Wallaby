@@ -5,6 +5,7 @@ import { ProductionConfigurationError, validateProductionEnvironment } from "@/l
 const valid = {
   AUTH_SECRET: "a-production-secret-that-is-longer-than-thirty-two-characters",
   DATABASE_URL: "file:/srv/wallaby/wallaby.db",
+  AUTH_URL: "https://reader.example.test",
 };
 
 describe("production configuration", () => {
@@ -77,6 +78,15 @@ describe("production configuration", () => {
     expect(() => validateProductionEnvironment({ ...valid, AUTH_URL: "http://127.0.0.1:3100" })).not.toThrow();
     expect(() => validateProductionEnvironment({ ...valid, AUTH_URL: "http://reader.example.test" })).toThrow(/HTTPS/);
     expect(() => validateProductionEnvironment({ ...valid, AUTH_URL: "https://reader.example.test/auth" })).toThrow(/without path/);
+  });
+
+  it("requires AUTH_URL, a long metrics token when one is set, and warns about unencrypted mail", () => {
+    expect(() => validateProductionEnvironment({ ...valid, AUTH_URL: "" })).toThrow(/AUTH_URL is required/);
+    expect(() => validateProductionEnvironment({ ...valid, WALLABY_METRICS_TOKEN: "short-token" })).toThrow(/WALLABY_METRICS_TOKEN/);
+    expect(validateProductionEnvironment({ ...valid, WALLABY_METRICS_TOKEN: "k".repeat(32) })).toEqual({ warnings: [] });
+    const mail = { ...valid, TWO_FACTOR_SMTP_HOST: "mail.internal", TWO_FACTOR_EMAIL_FROM: "wallaby@reader.example.test" };
+    expect(validateProductionEnvironment({ ...mail, TWO_FACTOR_SMTP_SECURITY: "none" }).warnings).toEqual([expect.stringMatching(/unencrypted/)]);
+    expect(validateProductionEnvironment({ ...mail, TWO_FACTOR_SMTP_SECURITY: "starttls" }).warnings).toEqual([]);
   });
 
   it("validates optional encryption material and reports relative database storage", () => {

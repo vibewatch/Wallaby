@@ -4,11 +4,13 @@ import WallabyCore
 
 /// Puts the articles kept on the phone, with their text and highlights, in the system's search, and
 /// opens the one picked there. Only what is kept offline is indexed, and it all goes on disconnect.
+/// Nothing is indexed while App Lock is on: system search would show titles and text without it.
 enum Spotlight {
     static let domain = "articles"
 
     /// Replaces the index with the articles kept now, so evicted ones leave it too.
     static func reindex(_ graph: WallabyGraph) {
+        guard !AppSettings().appLock else { return clear() }
         let items = graph.library.searchableArticles().map(item)
         let index = CSSearchableIndex.default()
         index.deleteSearchableItems(withDomainIdentifiers: [domain]) { _ in

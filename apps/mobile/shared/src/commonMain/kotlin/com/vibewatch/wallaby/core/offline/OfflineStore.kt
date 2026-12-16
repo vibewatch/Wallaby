@@ -459,8 +459,9 @@ class OfflineStore(
     }
 
     /**
-     * Connected to [baseUrl]. Changes kept from a connection to another instance are parked for it
-     * (sent if the phone connects to that one again); changes parked for this one come back. The
+     * Connected as [baseUrl] (an instance's account, [com.vibewatch.wallaby.core.api.Connection.owner]).
+     * Changes kept from a connection to another instance, or another account on it, are parked for it
+     * (sent if the phone connects as that one again); changes parked for this one come back. The
      * owner is forgotten last, so if the app stops halfway the next start finishes the move rather
      * than sending one instance's changes to another.
      */

@@ -41,7 +41,8 @@ export function sanitizeReaderCss(value: string): string | null {
   const input = value.trim();
   if (!input) return null;
   if (input.length > 20_000) throw new Error("Custom reader CSS is limited to 20,000 characters");
-  if (/[{}<>@]/.test(input) || /(?:url|expression|image-set)\s*\(/i.test(input) || /javascript:|behavior\s*:|-moz-binding/i.test(input)) {
+  // A backslash escape (\75rl\28) would spell url( past the check below.
+  if (/[{}<>@\\]/.test(input) || /(?:url|expression|image-set)\s*\(/i.test(input) || /javascript:|behavior\s*:|-moz-binding/i.test(input)) {
     throw new Error("Custom reader CSS may contain declarations only and cannot load external resources");
   }
   const declarations = input.split(";").map((part) => part.trim()).filter(Boolean);

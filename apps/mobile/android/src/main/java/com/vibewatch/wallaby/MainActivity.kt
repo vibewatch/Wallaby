@@ -17,6 +17,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,6 +33,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vibewatch.wallaby.app.AppGraph
 import com.vibewatch.wallaby.app.wallaby
+import com.vibewatch.wallaby.core.api.Account
 import com.vibewatch.wallaby.core.api.Connection
 import com.vibewatch.wallaby.core.api.WallabyApi
 import com.vibewatch.wallaby.core.api.connectionLink
@@ -225,19 +227,32 @@ class MainActivity : FragmentActivity() {
     @Composable
     private fun ConfirmConnection(candidate: Connection, current: Connection?) {
         val host = URI(candidate.baseUrl).host
+        val sameInstance = current?.baseUrl == candidate.baseUrl
+        // On the instance already connected, whose the new token is: a link to someone else's
+        // account there must say so. (Another instance isn't asked anything before the reader agrees.)
+        val account by produceState<Result<Account>?>(null, candidate) {
+            if (sameInstance) value = runCatching { WallabyApi(candidate).verify() }
+        }
+        val otherAccount = account?.getOrNull()?.takeIf { sameInstance && it.id != current?.account }
         AlertDialog(
             onDismissRequest = { pendingLink.value = null },
             title = { Text(stringResource(R.string.main_connect_title, host)) },
             text = {
-                val replaces = current?.let { if (it.baseUrl == candidate.baseUrl) stringResource(R.string.main_connect_replaces_token) else stringResource(R.string.main_connect_replaces_host, URI(it.baseUrl).host) }.orEmpty()
+                val replaces = when {
+                    current == null -> ""
+                    !sameInstance -> stringResource(R.string.main_connect_replaces_host, URI(current.baseUrl).host)
+                    account == null -> stringResource(R.string.main_connect_checking)
+                    otherAccount != null -> stringResource(R.string.main_connect_other_account, otherAccount.username)
+                    else -> stringResource(R.string.main_connect_replaces_token)
+                }
                 Text(stringResource(R.string.main_connect_text, host, replaces))
             },
             confirmButton = {
-                TextButton(onClick = {
+                TextButton(enabled = !sameInstance || account != null, onClick = {
                     pendingLink.value = null
                     lifecycleScope.launch {
                         runCatching { WallabyApi(candidate).verify() }
-                            .onSuccess { linkError.value = null; wallaby.connect(candidate) }
+                            .onSuccess { linkError.value = null; wallaby.connect(candidate.copy(account = it.id)) }
                             .onFailure { problem ->
                                 if (current == null) linkError.value = problem.message
                                 else Toast.makeText(this@MainActivity, problem.message ?: getString(R.string.connect_failed), Toast.LENGTH_LONG).show()

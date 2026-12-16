@@ -545,6 +545,8 @@
     <string name="main_connect_text">This link connects Wallaby to %1$s with a new API token.%2$s Continue only if you created it in your own Wallaby\'s settings.</string>
     <string name="main_connect_replaces_token">\u0020It replaces this phone\'s current token for it.</string>
     <string name="main_connect_replaces_host">\u0020It replaces your connection to %1$s.</string>
+    <string name="main_connect_other_account">\u0020It is for another account on it, %1$s: what this phone keeps for your account is set aside, and changes not yet sent wait for your account.</string>
+    <string name="main_connect_checking">\u0020Checking which account it is for…</string>
     <string name="main_saved_offline">Saved on this phone: it goes to your library when you’re back online.</string>
     <string name="main_saved">Saved “%1$s”</string>
     <string name="main_save_failed">The link could not be saved.</string>

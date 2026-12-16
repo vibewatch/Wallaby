@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import { PrismaClient } from "@prisma/client";
 import { expect, test } from "@playwright/test";
@@ -123,7 +123,7 @@ test("pages run only nonce-bearing scripts, so markup that slipped into an artic
   const { id } = await created.json() as { id: string };
   const shareToken = randomUUID();
   // Write past the sanitizer on purpose: the policy is the second line of defense.
-  await prisma.entry.update({ where: { id }, data: { shareToken, sharedAt: new Date(), content: '<p>Policy fixture.</p><img src="data:," onerror="window.__wallabyInjected = true"><script>window.__wallabyInjected = true</script>' } });
+  await prisma.entry.update({ where: { id }, data: { shareNonce: randomUUID(), shareTokenHash: createHash("sha256").update(shareToken).digest("hex"), sharedAt: new Date(), content: '<p>Policy fixture.</p><img src="data:," onerror="window.__wallabyInjected = true"><script>window.__wallabyInjected = true</script>' } });
   const anonymous = await browser.newContext();
   try {
     const response = await page.goto(`/entries/${id}`);

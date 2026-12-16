@@ -1,4 +1,4 @@
-import { Braces, ChartNoAxesColumn, Download, Headphones, Highlighter, KeyRound, LockKeyhole, Mail, Newspaper, Play, Route, Rss, Save, SlidersHorizontal, Sparkles, Tags, Trash2, Upload } from "lucide-react";
+import { Braces, ChartNoAxesColumn, Download, Headphones, Highlighter, KeyRound, LockKeyhole, LogOut, Mail, Newspaper, Play, Route, Rss, Save, SlidersHorizontal, Sparkles, Tags, Trash2, Upload } from "lucide-react";
 import type { Metadata } from "next";
 
 import Link from "@/components/link";
@@ -12,7 +12,7 @@ import { NewsletterInboxSettings } from "@/components/newsletter-inbox-settings"
 import { ListeningSettings } from "@/components/listening/listening-settings";
 import { TwoFactorSettings } from "@/components/two-factor-settings";
 import { defaultAnnotationTemplate, templatePlaceholders } from "@/lib/annotation-markdown";
-import { deleteIgnoreOriginRule, deleteSiteCredential, deleteTag, deleteTaggingRule, importTaggingRules, renameTag, resetTaggingRules, revokeApiToken, runTaggingRules, saveAnnotationTemplate, saveUsageMetrics, saveIgnoreOriginRule, saveSiteCredential, saveTaggingRule, updateFeedLimit, updateIgnoreOriginRule, updatePreferences, updateTaggingRule } from "@/lib/actions";
+import { deleteIgnoreOriginRule, deleteSiteCredential, deleteTag, deleteTaggingRule, importTaggingRules, renameTag, resetTaggingRules, revokeApiToken, runTaggingRules, saveAnnotationTemplate, saveUsageMetrics, saveIgnoreOriginRule, saveSiteCredential, saveTaggingRule, signOutEverywhere, updateFeedLimit, updateIgnoreOriginRule, updatePreferences, updateTaggingRule } from "@/lib/actions";
 import { requireUser } from "@/lib/auth-user";
 import { planState } from "@/lib/billing/entitlements";
 import { db } from "@/lib/db";
@@ -51,6 +51,13 @@ export default async function SettingsPage() {
       <header className="settings-header"><p className="eyebrow">Personalize Wallaby</p><h1>Settings</h1><p>Make your library feel like your own reading room.</p></header>
       <AccountSettings profile={profile} />
       <TwoFactorSettings method={twoFactorMethod} email={profile.email} encryptionReady={isTwoFactorEncryptionConfigured()} emailReady={isTwoFactorEmailConfigured()} recoveryCodeCount={recoveryCodeCount} trustedDeviceCount={trustedDeviceCount} />
+      <section className="settings-section" id="sessions">
+        <div className="settings-label"><LogOut size={18} /><div><h2>Signed-in browsers</h2><p>Each browser stays signed in for a week after it was last used.</p></div></div>
+        <div className="settings-content">
+          <p className="rule-help">Signing out everywhere ends every browser session, this one included, and cancels image links already handed out. Connected apps such as the phone apps and the browser companion stay connected; revoke them under API access.</p>
+          <form action={signOutEverywhere}><button className="secondary-button">Sign out of all browsers</button></form>
+        </div>
+      </section>
       <section className="settings-section" id="plan">
         <div className="settings-label"><Sparkles size={18} /><div><h2>Plan</h2><p>Wallaby Studio: summaries, questions, notebooks, and listening.</p></div></div>
         <div className="settings-content">
@@ -195,7 +202,7 @@ export default async function SettingsPage() {
       <section className="settings-section">
         <div className="settings-label"><Braces size={18} /><div><h2>API access</h2><p>Personal tokens for the browser companion and your own scripts.</p></div></div>
         <div className="settings-content">
-          <p className="rule-help">A read-only token can list and read but not change anything. Changing your password keeps tokens working; a password reset by email or by an administrator revokes them all.</p>
+          <p className="rule-help">A read-only token can list and read but not change anything. Changing your password keeps tokens and the apps connected with them working: revoke any you no longer trust here. A password reset by email or by an administrator, and turning two-step sign-in on or off, revoke them all. The phone apps sign in for a token that lasts a year.</p>
           <p className="rule-help">Using Chrome or Firefox? <a href="https://github.com/vibewatch/Wallaby/tree/main/extensions" target="_blank" rel="noreferrer">Install the Wallaby browser companion</a> and create a dedicated token below to connect it.</p>
           <CreateTokenForm />
           <div className="token-list">

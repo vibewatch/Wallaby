@@ -5,18 +5,19 @@ import { notFound } from "next/navigation";
 
 import { db } from "@/lib/db";
 import { originalHref } from "@/lib/original-link";
+import { isShareToken, shareTokenHash } from "@/lib/share-links";
 
 type PageProps = { params: Promise<{ token: string }> };
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { token } = await params;
-  const entry = await db.entry.findUnique({ where: { shareToken: token }, select: { title: true, summary: true } });
+  const entry = isShareToken(token) ? await db.entry.findUnique({ where: { shareTokenHash: shareTokenHash(token) }, select: { title: true, summary: true } }) : null;
   return { title: entry?.title ?? "Shared entry", description: entry?.summary ?? undefined };
 }
 
 export default async function SharedEntryPage({ params }: PageProps) {
   const { token } = await params;
-  const entry = await db.entry.findUnique({ where: { shareToken: token } });
+  const entry = isShareToken(token) ? await db.entry.findUnique({ where: { shareTokenHash: shareTokenHash(token) } }) : null;
   if (!entry) notFound();
   const authors = Array.isArray(entry.publishedBy) ? entry.publishedBy.filter((value): value is string => typeof value === "string") : [];
 

@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android 11 and older: the same rule as data_extraction_rules.xml, neither the connection nor the offline store is backed up. -->
+<!-- Android 11 and older: the same rule as data_extraction_rules.xml, neither the connection, the offline store, its key nor the voices are backed up. -->
 <full-backup-content>
     <exclude domain="sharedpref" path="." />
     <exclude domain="file" path="offline/" />
+    <exclude domain="file" path="offline-key" />
+    <exclude domain="file" path="speech-models/" />
 </full-backup-content>

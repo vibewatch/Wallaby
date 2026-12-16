@@ -55,7 +55,12 @@ class AccountSignIn(private val baseUrl: String, private val deviceName: String,
             throw WallabyException("Could not reach your Wallaby instance. Check the address and your connection.", cause = error)
         }
         return when (response.status) {
-            201 -> SignInStep.Connected(Connection(baseUrl, json.decodeFromString(IssuedToken.serializer(), response.body).token))
+            201 -> {
+                val token = json.decodeFromString(IssuedToken.serializer(), response.body).token
+                // Whose the token is, so the phone never hands one account's kept changes to another.
+                val account = WallabyApi(Connection(baseUrl, token), transport).verify()
+                SignInStep.Connected(Connection(baseUrl, token, account.id))
+            }
             202 -> json.decodeFromString(TwoFactorChallenge.serializer(), response.body).let { SignInStep.NeedsCode(it.challenge, it.method, it.destination) }
             404 -> throw WallabyException("This instance doesn’t offer signing in from the app yet. Create an API token in its Settings instead.", 404, "not_found")
             else -> {

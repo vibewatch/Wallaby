@@ -148,7 +148,8 @@ export async function confirmTotpSetup(userId: string, code: string): Promise<{ 
     db.trustedDevice.deleteMany({ where: { userId } }),
     db.twoFactorChallenge.deleteMany({ where: { userId } }),
     db.signInGrant.deleteMany({ where: { userId } }),
-    db.session.deleteMany({ where: { userId } }),
+    // Apps signed in before the change sign in again under the new rules.
+    db.apiToken.deleteMany({ where: { userId } }),
     db.twoFactorSetup.deleteMany({ where: { id: setup.id, userId } }),
   ];
   if (recoveryCodeHashes.length) operations.push(db.recoveryCode.createMany({ data: recoveryCodeHashes.map((codeHash) => ({ userId, codeHash })) }));
@@ -201,7 +202,8 @@ export async function confirmEmailSetup(userId: string, code: string): Promise<{
     db.trustedDevice.deleteMany({ where: { userId } }),
     db.twoFactorChallenge.deleteMany({ where: { userId } }),
     db.signInGrant.deleteMany({ where: { userId } }),
-    db.session.deleteMany({ where: { userId } }),
+    // Apps signed in before the change sign in again under the new rules.
+    db.apiToken.deleteMany({ where: { userId } }),
     db.twoFactorSetup.deleteMany({ where: { id: setup.id, userId } }),
   ]);
   return { ok: true };
@@ -215,7 +217,8 @@ export async function disableTwoFactor(userId: string): Promise<void> {
     db.trustedDevice.deleteMany({ where: { userId } }),
     db.recoveryCode.deleteMany({ where: { userId } }),
     db.signInGrant.deleteMany({ where: { userId } }),
-    db.session.deleteMany({ where: { userId } }),
+    // Apps signed in before the change sign in again under the new rules.
+    db.apiToken.deleteMany({ where: { userId } }),
   ]);
 }
 

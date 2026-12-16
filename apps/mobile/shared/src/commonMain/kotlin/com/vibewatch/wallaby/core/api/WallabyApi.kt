@@ -25,7 +25,18 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import kotlin.random.Random
 
-data class Connection(val baseUrl: String, val token: String)
+/**
+ * The instance and token the app talks to, and [account], the id of the account the token belongs
+ * to (from `GET /api/me`). Changes kept on the phone belong to the instance and account together.
+ */
+data class Connection(val baseUrl: String, val token: String, val account: String? = null) {
+    /** Whose the changes kept on the phone are: this instance's account. */
+    val owner: String get() = account?.let { "$baseUrl#$it" } ?: baseUrl
+}
+
+/** The account a token belongs to. */
+@kotlinx.serialization.Serializable
+data class Account(val id: String, val username: String)
 
 /** A request body and its media type. */
 class HttpBody(val bytes: ByteArray, val contentType: String) {
@@ -81,15 +92,15 @@ internal val json = Json { ignoreUnknownKeys = true; explicitNulls = false; coer
 /** The Wallaby JSON API (docs/reference/api.md), authenticated with a personal API token. */
 class WallabyApi(private val connection: Connection, private val transport: HttpTransport = KtorTransport()) {
     val baseUrl: String get() = connection.baseUrl
+    /** Whose the changes kept on the phone are ([Connection.owner]). */
+    val owner: String get() = connection.owner
 
     /** Called when the instance rejects the token: it was revoked or the password was reset. */
     var onRejected: (() -> Unit)? = null
 
-    /** Confirms the address is a Wallaby instance and the token is accepted. */
+    /** Confirms the address is a Wallaby instance and the token is accepted; returns whose it is. */
     @Throws(Exception::class)
-    suspend fun verify() {
-        get<EntryPage>("entries?perPage=1")
-    }
+    suspend fun verify(): Account = get("me")
 
     // Library
 
@@ -430,7 +441,11 @@ class WallabyApi(private val connection: Connection, private val transport: Http
         val bytes = okio.Buffer()
         var response: HttpResponse
         var hops = 0
+        val instanceHost = hostOf(connection.baseUrl)
         while (true) {
+            // Not a device on the phone's own network, unless that is where the instance is.
+            val host = hostOf(url) ?: return null
+            if (host != instanceHost && isPrivateHost(host)) return null
             bytes.clear()
             response = try {
                 transport.download(url, mapOf("Accept" to "image/*")) { chunk, count ->

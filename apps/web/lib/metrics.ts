@@ -173,7 +173,7 @@ export const apiRoutePatterns = [
   "/annotations", "/annotations/[id]", "/annotations/export.zip", "/auth/[...nextauth]", "/billing/webhook", "/books", "/books/passages",
   "/briefings/latest", "/entries", "/entries/[id]", "/entries/[id]/annotations", "/entries/[id]/annotations/export.md", "/entries/[id]/original",
   "/entries/[id]/paragraphs", "/entries/[id]/progress", "/entries/[id]/speech", "/entries/[id]/summary", "/feeds", "/feeds/[id]", "/feeds/opml",
-  "/health/live", "/health/ready", "/listen-queue", "/listen-queue/[id]", "/listen-queue/bulk", "/metrics", "/preferences", "/review", "/review/[id]",
+  "/health/live", "/health/ready", "/listen-queue", "/listen-queue/[id]", "/listen-queue/bulk", "/me", "/metrics", "/preferences", "/review", "/review/[id]",
   "/speech-models/[model]/[...file]", "/tagging-rules", "/tagging-rules/[id]", "/tags", "/tags/[id]", "/tokens", "/usage",
 ];
 

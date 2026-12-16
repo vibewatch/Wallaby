@@ -22,11 +22,11 @@ export function SetupForm() {
       </label>
       <label>
         <span>Password (16 characters or more)</span>
-        <input name="password" type="password" autoComplete="new-password" required minLength={16} maxLength={200} />
+        <input name="password" type="password" autoComplete="new-password" required minLength={16} maxLength={72} />
       </label>
       <label>
         <span>Confirm password</span>
-        <input name="confirmPassword" type="password" autoComplete="new-password" required minLength={16} maxLength={200} />
+        <input name="confirmPassword" type="password" autoComplete="new-password" required minLength={16} maxLength={72} />
       </label>
       {state.error ? <p className="form-error" role="alert">{state.error}</p> : null}
       <button className="primary-button full-button" disabled={pending}>{pending ? "Creating…" : "Create administrator"}</button>

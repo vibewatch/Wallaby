@@ -115,6 +115,9 @@ class ShareActivity : ComponentActivity() {
             ?: sharedLink(intent.dataString)
         val graph = wallaby.graph
         val connection = graph?.connection
+        // With App Lock on, the card says only that the link was saved: no title, tags or feed, which
+        // anyone holding the unlocked-for-sharing phone could otherwise read.
+        val locked = wallaby.appLock.enabled
         setContent {
             WallabyTheme {
                 var outcome by remember { mutableStateOf<Outcome>(Outcome.Saving) }
@@ -144,7 +147,7 @@ class ShareActivity : ComponentActivity() {
                         followBusy = false
                     }
                 }
-                LaunchedEffect(graph) { if (graph != null) allTags = runCatching { graph.library.tags() }.getOrDefault(emptyList()) }
+                LaunchedEffect(graph) { if (graph != null && !locked) allTags = runCatching { graph.library.tags() }.getOrDefault(emptyList()) }
                 /** Saves the tags picked on the card, added to any the article already has, then closes. */
                 fun finishWithTags(entry: Entry) {
                     if (chosen.isEmpty() || graph == null) { finish(); return }
@@ -193,15 +196,16 @@ class ShareActivity : ComponentActivity() {
                             AnimatedContent(outcome, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "outcome") { current ->
                                 when (current) {
                                     Outcome.Saving -> Status(null, stringResource(R.string.share_saving), if (pdf != null) stringResource(R.string.share_pdf_document) else link?.let { runCatching { java.net.URI(it).host }.getOrNull() })
-                                    is Outcome.Saved -> Saved(current.entry, current.existing, connection?.baseUrl.orEmpty())
+                                    is Outcome.Saved -> if (locked) Status(Icons.Rounded.Check, stringResource(R.string.share_saved), null)
+                                        else Saved(current.entry, current.existing, connection?.baseUrl.orEmpty())
                                     is Outcome.Kept -> Status(Icons.Rounded.CloudOff, stringResource(R.string.share_kept_title), stringResource(R.string.share_kept))
                                     is Outcome.Problem -> Status(if (current.connect) Icons.Rounded.LinkOff else Icons.Rounded.ErrorOutline, current.title, current.message, error = true)
                                 }
                             }
-                            (outcome as? Outcome.Kept)?.let {
+                            (outcome as? Outcome.Kept)?.takeUnless { locked }?.let {
                                 TagPicker(chosen, allTags, onChange = { chosen = it; held = true }, suggestionLimit = 6, modifier = Modifier.onFocusChanged { if (it.hasFocus) held = true })
                             }
-                            (outcome as? Outcome.Saved)?.let { saved ->
+                            (outcome as? Outcome.Saved)?.takeUnless { locked }?.let { saved ->
                                 // Touching the tags keeps the card open.
                                 TagPicker(
                                     chosen,

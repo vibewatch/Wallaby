@@ -1,6 +1,7 @@
 import ImageIO
 import SwiftUI
 import UIKit
+import WallabyCore
 
 /// A small picture for a list row. It is decoded once, off the main thread and only as large as it
 /// is drawn (a preview from another site can be thousands of pixels wide), and kept decoded in
@@ -38,12 +39,22 @@ enum Thumbnails {
         return cache
     }()
 
+    /// The connected instance's host, which may be on the reader's own network; set by [AppModel].
+    static var instanceHost: String?
+
     static func cached(_ url: URL) -> UIImage? { decoded.object(forKey: url as NSURL) }
+
+    /// Forgets every decoded picture: the phone was disconnected or switched to another account.
+    static func clear() { decoded.removeAllObjects() }
 
     /// The picture at [url], decoded so that its shorter side is about [fill] pixels: enough to fill a
     /// square of that size. The bytes come through URLSession's cache, so it is downloaded once.
     static func load(_ url: URL, fill: CGFloat) async -> UIImage? {
         if let kept = cached(url) { return kept }
+        // A preview address comes from the article: one on this phone's own network (the router, a
+        // printer) is never fetched, unless it is the instance itself.
+        guard let host = url.host?.lowercased() else { return nil }
+        if host != instanceHost, AddressesKt.isPrivateHost(host: host) { return nil }
         guard let (data, response) = try? await URLSession.shared.data(from: url) else { return nil }
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { return nil }
         let image = await Task.detached(priority: .utility) { downsample(data, fill: fill) }.value

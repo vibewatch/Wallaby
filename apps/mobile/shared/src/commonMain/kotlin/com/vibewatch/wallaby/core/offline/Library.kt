@@ -57,7 +57,7 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
     private val syncLock = Mutex()
 
     init {
-        store.adoptChanges(api.baseUrl)
+        store.adoptChanges(api.owner)
     }
 
     /**
@@ -950,7 +950,7 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
      * The instance refused the token (revoked, or the password was reset): everything kept goes,
      * except the changes still to send, which are sent once the phone connects to it again.
      */
-    fun clearKeepingChanges() = store.clear(keepChangesFor = api.baseUrl)
+    fun clearKeepingChanges() = store.clear(keepChangesFor = api.owner)
 
     /** How many changes made offline haven't reached the instance, to mention before disconnecting. */
     fun unsentChanges(): Int = store.changes().size

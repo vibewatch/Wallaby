@@ -1,0 +1,8 @@
+# Actions are pinned to commits (a moved tag can't swap the code that sees the repository's
+# secrets); Dependabot proposes the newer commits.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

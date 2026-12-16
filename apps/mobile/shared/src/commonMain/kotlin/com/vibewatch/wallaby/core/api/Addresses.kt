@@ -78,3 +78,35 @@ internal fun decodeQueryComponent(value: String): String {
     }
     return bytes.toByteArray().decodeToString()
 }
+
+/** The host of an http(s) [address], lowercase and without brackets, or null. */
+fun hostOf(address: String): String? =
+    addressPattern.matchEntire(address)?.groupValues?.get(2)?.substringAfterLast('@')
+        ?.let { hostPattern.matchEntire(it)?.groupValues?.get(1) }?.lowercase()?.removePrefix("[")?.removeSuffix("]")
+
+/**
+ * Whether [host] names this device or a private network by itself: an IP address that is loopback,
+ * private, link-local, carrier-grade NAT or unspecified, or a name such as `localhost` or `*.local`.
+ * An article's pictures from such hosts are not fetched (unless the instance itself is there), so an
+ * article can't make the phone send requests to the devices around it. Names that only resolve to
+ * such an address are checked where the phone resolves them.
+ */
+fun isPrivateHost(host: String): Boolean {
+    val name = host.lowercase().removePrefix("[").removeSuffix("]").trimEnd('.')
+    if (name == "localhost" || name.endsWith(".localhost") || name.endsWith(".local") || name.endsWith(".internal") || name.endsWith(".home.arpa")) return true
+    val v4 = name.split('.').takeIf { parts -> parts.size == 4 && parts.all { it.isNotEmpty() && it.length <= 3 && it.all(Char::isDigit) } }?.map { it.toInt() }
+    if (v4 != null) return isPrivateIpv4(v4)
+    if (':' !in name) return false
+    // IPv6: loopback, unspecified, unique local (fc00::/7), link-local (fe80::/10), and IPv4-mapped.
+    if (name == "::1" || name == "::") return true
+    val first = name.substringBefore(':').ifEmpty { "0" }
+    val head = first.toIntOrNull(16) ?: return false
+    if (head and 0xfe00 == 0xfc00 || head and 0xffc0 == 0xfe80) return true
+    val mapped = Regex("""^::ffff:(\d+\.\d+\.\d+\.\d+)$""").matchEntire(name)?.groupValues?.get(1)
+    return mapped != null && isPrivateHost(mapped)
+}
+
+private fun isPrivateIpv4(octets: List<Int>): Boolean {
+    val (a, b) = octets
+    return a == 0 || a == 10 || a == 127 || (a == 169 && b == 254) || (a == 172 && b in 16..31) || (a == 192 && b == 168) || (a == 100 && b in 64..127)
+}

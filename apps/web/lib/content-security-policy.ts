@@ -18,6 +18,8 @@ export function contentSecurityPolicy(nonce?: string): string {
     "font-src 'self' data:",
     `connect-src 'self'${development ? " ws: wss:" : ""}`,
     "worker-src 'self' blob:",
+    // Only the video embeds the article sanitizer keeps (sandboxed there); no other page can be framed.
+    "frame-src https://www.youtube.com https://www.youtube-nocookie.com https://player.vimeo.com",
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",

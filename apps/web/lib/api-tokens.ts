@@ -22,6 +22,9 @@ export async function issueApiToken(userId: string, name: string, options: { sco
   return token;
 }
 
+/** App sign-ins (POST /api/tokens) last a year; signing in again issues a fresh token. */
+export const appTokenDays = 365;
+
 export type TokenSignIn =
   | { status: "issued"; token: string }
   | { status: "two_factor"; challenge: string; method: "TOTP" | "EMAIL"; destination?: string }
@@ -53,7 +56,7 @@ export async function signInForToken(
     const pending = await getLoginChallenge(challenge);
     return { status: "two_factor", challenge, method: user.twoFactorMethod, destination: pending?.destination };
   }
-  return { status: "issued", token: await issueApiToken(user.id, input.deviceName) };
+  return { status: "issued", token: await issueApiToken(user.id, input.deviceName, { expiresInDays: appTokenDays }) };
 }
 
 /** Finishes a two-step sign-in with the authenticator, emailed, or recovery [code]. */
@@ -62,5 +65,5 @@ export async function confirmTokenSignIn(input: { challenge: string; code: strin
   if (!verified.ok) return verified.limited ? { status: "limited", message: verified.error } : { status: "code_invalid", message: verified.error };
   const user = await consumeSignInGrant(verified.grant);
   if (!user) return { status: "code_invalid", message: "This sign-in expired. Start again." };
-  return { status: "issued", token: await issueApiToken(user.id, input.deviceName) };
+  return { status: "issued", token: await issueApiToken(user.id, input.deviceName, { expiresInDays: appTokenDays }) };
 }

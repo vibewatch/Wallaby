@@ -122,7 +122,7 @@ final class SystemTests: XCTestCase {
             throw XCTSkip("No test instance: set TEST_RUNNER_WALLABY_E2E_URL and TEST_RUNNER_WALLABY_E2E_TOKEN")
         }
         let app = AppModel.shared
-        app.connect(Connection(baseUrl: address, token: token))
+        app.connect(Connection(baseUrl: address, token: token, account: nil))
         defer { app.disconnect() }
         let graph = try XCTUnwrap(app.graph)
         let briefing = try await graph.api.latestBriefing()
@@ -157,7 +157,7 @@ final class SystemTests: XCTestCase {
             throw XCTSkip("No test instance: set TEST_RUNNER_WALLABY_E2E_URL and TEST_RUNNER_WALLABY_E2E_TOKEN")
         }
         let app = AppModel.shared
-        app.connect(Connection(baseUrl: address, token: token))
+        app.connect(Connection(baseUrl: address, token: token, account: nil))
         defer { app.disconnect() }
         let graph = try XCTUnwrap(app.graph)
         let listed = try await graph.api.entries(view: .unread, query: "", page: 1, perPage: 30, tag: nil, site: nil, order: .newest, length: nil).items
@@ -196,7 +196,7 @@ final class SystemTests: XCTestCase {
             throw XCTSkip("No test instance: set TEST_RUNNER_WALLABY_E2E_URL and TEST_RUNNER_WALLABY_E2E_TOKEN")
         }
         let app = AppModel.shared
-        app.connect(Connection(baseUrl: address, token: token))
+        app.connect(Connection(baseUrl: address, token: token, account: nil))
         defer { app.disconnect() }
         app.settings.offlineEnabled = true
         let graph = try XCTUnwrap(app.graph)

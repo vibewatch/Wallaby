@@ -133,7 +133,6 @@ describe("resetPassword", () => {
     const user = await createUser();
     const first = tokenFrom((await requestLink(user.username)).sent[0].url);
     const second = tokenFrom((await requestLink(user.username)).sent[0].url);
-    await dbModule.db.session.create({ data: { sessionToken: randomUUID(), userId: user.id, expires: new Date(Date.now() + 60_000) } });
     await dbModule.db.trustedDevice.create({ data: { userId: user.id, tokenHash: randomUUID(), expiresAt: new Date(Date.now() + 60_000) } });
     await dbModule.db.apiToken.create({ data: { userId: user.id, name: "Browser extension", tokenHash: randomUUID() } });
     await throttle.recordThrottleFailure(throttle.throttleRules.signIn({ userId: user.id }));
@@ -144,12 +143,12 @@ describe("resetPassword", () => {
     const updated = await dbModule.db.user.findUniqueOrThrow({ where: { id: user.id } });
     expect(await compare("a new passphrase", updated.passwordHash!)).toBe(true);
     expect(updated.sessionVersion).toBe(user.sessionVersion + 1);
+    expect(updated.mediaLinkVersion).toBe(user.mediaLinkVersion + 1);
     expect(updated.twoFactorMethod).toBe(user.twoFactorMethod);
-    expect(await dbModule.db.session.count({ where: { userId: user.id } })).toBe(0);
     expect(await dbModule.db.trustedDevice.count({ where: { userId: user.id } })).toBe(0);
     // A recovery assumes compromise, so personal API tokens end with the sessions.
     expect(await dbModule.db.apiToken.count({ where: { userId: user.id } })).toBe(0);
-    expect(await dbModule.db.authThrottle.count({ where: { key: throttle.accountThrottleKey(user.id) } })).toBe(0);
+    expect(await dbModule.db.authThrottle.count({ where: { key: { startsWith: throttle.accountThrottleKey(user.id) } } })).toBe(0);
 
     expect(await reset.resetPassword(first, "another passphrase")).toBe("invalid");
     expect(await reset.isPasswordResetTokenValid(second)).toBe(false);

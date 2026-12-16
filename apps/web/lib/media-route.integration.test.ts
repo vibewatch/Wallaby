@@ -68,7 +68,7 @@ describe("/media/[id]", () => {
     expect(anonymous.headers.get("cache-control")).toBe("no-store");
     session.userId = (await dbModule.db.user.create({ data: { username: `other-${randomUUID().slice(0, 8)}` } })).id;
     expect((await get(`/media/${id}`)).status).toBe(404);
-    expect((await get(`/media/${id}?access=${mediaAccess.mediaAccessToken(randomUUID(), session.userId)}`)).status).toBe(404);
+    expect((await get(`/media/${id}?access=${mediaAccess.mediaAccessToken(randomUUID(), { id: session.userId, mediaLinkVersion: 0 })}`)).status).toBe(404);
   });
 
   it("is served privately to its owner, by session or API token", async () => {
@@ -86,22 +86,25 @@ describe("/media/[id]", () => {
   it("is served with a signed link, as the API's entries carry", async () => {
     const { user, id } = await storedImage();
     session.userId = "";
-    const signed = mediaAccess.withMediaAccess(`/media/${id}`, user.id);
+    const signed = mediaAccess.withMediaAccess(`/media/${id}`, { id: user.id, mediaLinkVersion: 0 });
     const response = await get(signed);
     expect(response.status).toBe(200);
     // A link signed for someone else's content (a path pasted into their article) opens nothing.
-    expect((await get(mediaAccess.withMediaAccess(`/media/${id}`, randomUUID()))).status).toBe(404);
+    expect((await get(mediaAccess.withMediaAccess(`/media/${id}`, { id: randomUUID(), mediaLinkVersion: 0 }))).status).toBe(404);
     expect(response.headers.get("cache-control")).toContain("private");
+    // Moving the owner's link version on (feed rotation, a reset, signing out everywhere) cancels it.
+    await dbModule.db.user.update({ where: { id: user.id }, data: { mediaLinkVersion: { increment: 1 } } });
+    expect((await get(signed)).status).toBe(404);
   });
 
   it("is served to anyone while its entry is shared, and not after", async () => {
     const { entry, id } = await storedImage();
     session.userId = "";
-    await dbModule.db.entry.update({ where: { id: entry.id }, data: { shareToken: randomUUID() } });
+    await dbModule.db.entry.update({ where: { id: entry.id }, data: { shareNonce: randomUUID(), shareTokenHash: randomUUID() } });
     const shared = await get(`/media/${id}`);
     expect(shared.status).toBe(200);
     expect(shared.headers.get("cache-control")).toBe("public, max-age=3600");
-    await dbModule.db.entry.update({ where: { id: entry.id }, data: { shareToken: null } });
+    await dbModule.db.entry.update({ where: { id: entry.id }, data: { shareNonce: null, shareTokenHash: null } });
     expect((await get(`/media/${id}`)).status).toBe(404);
   });
 

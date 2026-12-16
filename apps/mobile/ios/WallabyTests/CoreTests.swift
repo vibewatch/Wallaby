@@ -14,10 +14,10 @@ final class CoreTests: XCTestCase {
     /// The widget reads what the app writes: the shared core's JSON, decoded by the widget's own type.
     func testLinksSharedOfflineWaitInTheAppGroupWithTheirTags() {
         _ = SavedOffline.take()
-        SavedOffline.add(url: "https://example.com/a", tags: ["bees"])
-        SavedOffline.add(url: "https://example.com/b")
-        SavedOffline.add(url: "https://example.com/a", tags: ["Bees", "later"])
-        XCTAssertEqual(SavedOffline.all(), [.init(url: "https://example.com/a", tags: ["bees", "later"]), .init(url: "https://example.com/b", tags: [])])
+        SavedOffline.add(url: "https://example.com/a", tags: ["bees"], owner: "https://read.example.com#u1")
+        SavedOffline.add(url: "https://example.com/b", owner: "https://read.example.com#u1")
+        SavedOffline.add(url: "https://example.com/a", tags: ["Bees", "later"], owner: "https://read.example.com#u1")
+        XCTAssertEqual(SavedOffline.all(), [.init(url: "https://example.com/a", tags: ["bees", "later"], owner: "https://read.example.com#u1"), .init(url: "https://example.com/b", tags: [], owner: "https://read.example.com#u1")])
         XCTAssertEqual(SavedOffline.take().count, 2)
         XCTAssertTrue(SavedOffline.all().isEmpty, "taken links leave the App Group")
         XCTAssertTrue(SavedOffline.isOffline(URLError(.notConnectedToInternet)))
@@ -65,9 +65,11 @@ final class CoreTests: XCTestCase {
     func testStoredConnectionRoundTrips() {
         ConnectionStore.clear()
         XCTAssertNil(ConnectionStore.load())
-        let stored = StoredConnection(baseUrl: "https://read.example.com", token: "wb_test")
+        let stored = StoredConnection(baseUrl: "https://read.example.com", token: "wb_test", account: "u1")
         ConnectionStore.save(stored)
         XCTAssertEqual(ConnectionStore.load(), stored)
+        XCTAssertEqual(stored.owner, "https://read.example.com#u1")
+        XCTAssertEqual(StoredConnection(baseUrl: "https://read.example.com", token: "wb_test", account: nil).owner, "https://read.example.com")
         ConnectionStore.clear()
         XCTAssertNil(ConnectionStore.load())
     }

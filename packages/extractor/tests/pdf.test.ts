@@ -1,7 +1,7 @@
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 
-import { extractPdf, PdfTooLongError, ScannedPdfError } from "../src";
+import { extractPdf, PdfTimeoutError, PdfTooLongError, ScannedPdfError } from "../src";
 import { headerFooterPdf, prose, scannedPdf, singleColumnPdf, twoColumnPdf } from "./pdf-fixtures";
 
 async function buildPdf(configure: (pdf: PDFDocument) => Promise<void> | void): Promise<Uint8Array> {
@@ -70,6 +70,10 @@ describe("extractPdf", () => {
 
   it("refuses documents over the page limit", async () => {
     await expect(extractPdf(await headerFooterPdf(), { maxPages: 2 })).rejects.toThrow(PdfTooLongError);
+  });
+
+  it("stops reading a PDF that takes too long", async () => {
+    await expect(extractPdf(await headerFooterPdf(), { timeoutMs: 0 })).rejects.toThrow(PdfTimeoutError);
   });
 
   it("escapes HTML-significant characters in extracted text", async () => {

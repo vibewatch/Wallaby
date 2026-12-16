@@ -25,7 +25,7 @@ describe("entry filter contract", () => {
       language: "fr",
       httpStatus: 200,
       annotations: { some: {} },
-      shareToken: { not: null },
+      shareNonce: { not: null },
       tags: { some: { slug: "research" } },
     });
     expect(entryWhere("user-1", filters, 100, null).OR).toHaveLength(4);

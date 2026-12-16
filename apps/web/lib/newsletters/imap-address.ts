@@ -6,7 +6,7 @@ import { resolvePublicAddresses, type AddressResolver } from "@wallaby/extractor
 const systemResolver: AddressResolver = async (hostname) =>
   (await lookup(hostname, { all: true, verbatim: true })).map(({ address }) => address);
 
-function privateHostsAllowed(): boolean {
+export function privateHostsAllowed(): boolean {
   return ["1", "true", "yes", "on"].includes(process.env.WALLABY_IMAP_ALLOW_PRIVATE_HOSTS?.trim().toLowerCase() ?? "");
 }
 

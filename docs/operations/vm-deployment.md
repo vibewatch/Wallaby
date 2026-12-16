@@ -139,7 +139,10 @@ Deployment creates the initial `admin` account with a random password. Its
 one-time credentials are in root-only
 `/data/apps/wallaby/bootstrap.env` on the VM, not in Actions logs or the running
 web container's environment. Retrieve them through the existing administrator
-access, sign in, change the password, and remove that bootstrap file. Repeated
+access within a day, sign in, and change the password: the first deployment
+more than a day later deletes that file. Each deployment also deletes the
+earlier Azure run-command scripts (they contain the application settings) from
+`/var/lib/waagent/run-command/download`, keeping only its own. Repeated
 bootstrap never resets an existing administrator or promotes another account.
 **No setup command creates demo accounts or sample articles.** `db:seed` now
 initializes only instance configuration and redirect-origin rules.

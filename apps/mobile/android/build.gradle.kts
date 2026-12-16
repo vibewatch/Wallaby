@@ -101,7 +101,10 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             if (testingRelease) proguardFiles("proguard-instrumented.pro")
-            if (hasReleaseSigning) signingConfig = signingConfigs.getByName("release")
+            // The minified build tested on an emulator is signed with the debug key, so the release
+            // key is never on the machine while the test (and the emulator action) runs.
+            if (testingRelease) signingConfig = signingConfigs.getByName("debug")
+            else if (hasReleaseSigning) signingConfig = signingConfigs.getByName("release")
         }
     }
 

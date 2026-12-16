@@ -8,7 +8,7 @@ import { db } from "@/lib/db";
 import { connectTags, finalizeEntryCreation, hashUrl, readingTime } from "@/lib/entries";
 import { getExtractor } from "@/lib/extractor";
 import { newsletterUrl } from "@/lib/local-sources";
-import { imapAddress } from "@/lib/newsletters/imap-address";
+import { imapAddress, privateHostsAllowed } from "@/lib/newsletters/imap-address";
 import { parseNewsletter, senderAllowed, type Newsletter } from "@/lib/newsletters/message";
 import { decryptSecret, encryptSecret } from "@/lib/secret-box";
 import { escapeHtml, parseTags, stripHtml } from "@/lib/text";
@@ -52,6 +52,8 @@ export async function saveNewsletterInbox(userId: string, input: NewsletterInbox
   const host = input.host.trim().toLowerCase();
   if (!/^[a-z0-9.-]{1,253}$/.test(host) && !isIP(host)) throw new NewsletterInboxError("Enter the mail server's host name, such as imap.example.com");
   if (!Number.isInteger(input.port) || input.port < 1 || input.port > 65_535) throw new NewsletterInboxError("Enter a port from 1 to 65535");
+  // Mail servers answer on the IMAP ports; any other port would let the mailbox setting probe other services.
+  if (!privateHostsAllowed() && input.port !== 143 && input.port !== 993) throw new NewsletterInboxError("Use the mail server's IMAP port: 993 (TLS) or 143");
   const username = input.username.trim();
   if (!username || username.length > 320) throw new NewsletterInboxError("Enter the mailbox's username");
   const importedFolder = (input.importedFolder ?? "").trim() || "Imported";
@@ -100,7 +102,8 @@ function failureMessage(error: unknown): string {
   if (failure?.code === "ECONNREFUSED" || failure?.code === "ETIMEDOUT") return "The mail server could not be reached";
   if (failure?.code === "NoConnection" || failure?.code === "ClosedAfterConnectText") return "The mail server closed the connection";
   if (error instanceof NewsletterInboxError || error instanceof TypeError) return error.message;
-  return (failure?.responseText || failure?.message || "The mailbox could not be checked").slice(0, 300);
+  // Not the server's own words: they would tell a reader what answers at an address.
+  return "The mailbox could not be checked";
 }
 
 /** Saves one newsletter, once per Message-ID. Returns null when it was already saved. */

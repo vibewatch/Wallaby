@@ -3,21 +3,29 @@ import LocalAuthentication
 import Observation
 import UIKit
 import WallabyCore
+import WebKit
 import WidgetKit
 
 /// A wallaby://connect link waiting for the reader to confirm it: any web page can open one.
 struct PendingLink: Identifiable {
     let address: String
     let token: String
+    /// The token's account, looked up only when the link is for the instance already connected (no
+    /// request goes to another host before the reader agrees).
+    var account: Account?
     var id: String { address }
     var host: String { URL(string: address)?.host ?? address }
 
     func message(replacing current: Connection?) -> String {
         var text = "This link connects Wallaby to \(host) with a new API token."
         if let current {
-            text += current.baseUrl == address
-                ? " It replaces this phone's current token for it."
-                : " It replaces your connection to \(URL(string: current.baseUrl)?.host ?? current.baseUrl)."
+            if current.baseUrl != address {
+                text += " It replaces your connection to \(URL(string: current.baseUrl)?.host ?? current.baseUrl)."
+            } else if let account, account.id != current.account {
+                text += " It is for another account on it, \(account.username): what this phone keeps for your account is set aside, and changes not yet sent wait for your account."
+            } else {
+                text += " It replaces this phone's current token for it."
+            }
         }
         return text + " Continue only if you created it in your own Wallaby's settings."
     }
@@ -89,20 +97,22 @@ final class AppModel {
             UserDefaults.standard.removeObject(forKey: "intro.seen")
         }
         if let stored = ConnectionStore.load() {
-            open(Connection(baseUrl: stored.baseUrl, token: stored.token))
+            open(Connection(baseUrl: stored.baseUrl, token: stored.token, account: stored.account))
         }
     }
 
     func connect(_ connection: Connection) {
-        // Another instance (a connect link): what this phone keeps, and changes not yet sent, belong
-        // to the one before. They are parked for it (sent if the phone connects to it again), so the new one never receives them.
-        if let previous = graph, previous.connection.baseUrl != connection.baseUrl {
+        // Another instance or another account on it (a connect link): what this phone keeps, and
+        // changes not yet sent, belong to the one before. They are parked for it (sent if the phone
+        // connects to it again), so the new one never receives them.
+        if let previous = graph, previous.connection.owner != connection.owner {
             let library = previous.library
             close()
             library.clearKeepingChanges()
             Spotlight.clear()
+            forgetCachedPages()
         }
-        ConnectionStore.save(StoredConnection(baseUrl: connection.baseUrl, token: connection.token))
+        ConnectionStore.save(StoredConnection(baseUrl: connection.baseUrl, token: connection.token, account: connection.account))
         rejectedAddress = nil
         linkError = nil
         open(connection)
@@ -117,9 +127,19 @@ final class AppModel {
         close()
         if keepChanges { library?.clearKeepingChanges() } else { library?.clear() }
         ConnectionStore.clear()
+        SavedOffline.clear()
         BackgroundRefresh.cancel()
         Spotlight.clear()
+        forgetCachedPages()
         publishWidget(ListenWidgets.shared.disconnected.toJson())
+    }
+
+    /// Pictures and pages the last connection fetched (thumbnails, article images, cookies a page
+    /// set) don't outlive it.
+    private func forgetCachedPages() {
+        Thumbnails.clear()
+        URLCache.shared.removeAllCachedResponses()
+        WKWebsiteDataStore.default().removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) {}
     }
 
     /// The widget's button: pauses, resumes, or starts what is up next.
@@ -142,16 +162,26 @@ final class AppModel {
             return
         }
         guard let link = try? AddressesKt.connectionLink(link: url.absoluteString) else { return }
-        pendingLink = PendingLink(address: link.address, token: link.token)
+        let pending = PendingLink(address: link.address, token: link.token, account: nil)
+        // For the instance already connected, the dialog says when the token is another account's.
+        guard graph?.connection.baseUrl == pending.address else {
+            pendingLink = pending
+            return
+        }
+        Task {
+            var looked = pending
+            looked.account = try? await ClientsKt.wallabyApi(connection: Connection(baseUrl: pending.address, token: pending.token, account: nil)).verify()
+            pendingLink = looked
+        }
     }
 
     func confirm(_ link: PendingLink) {
         pendingLink = nil
-        let candidate = Connection(baseUrl: link.address, token: link.token)
+        let candidate = Connection(baseUrl: link.address, token: link.token, account: nil)
         Task {
             do {
-                try await ClientsKt.wallabyApi(connection: candidate).verify()
-                connect(candidate)
+                let account = try await ClientsKt.wallabyApi(connection: candidate).verify()
+                connect(Connection(baseUrl: candidate.baseUrl, token: candidate.token, account: account.id))
             } catch {
                 linkError = error.localizedDescription
             }
@@ -212,6 +242,8 @@ final class AppModel {
         settings.appLockMinutes = minutes
         lock.set(on: on, minutes: Int32(minutes))
         locked = lock.locked
+        // Locked, the articles leave system search; unlocked again, the next refresh puts them back.
+        if on { Spotlight.clear() } else if let graph { Spotlight.reindex(graph) }
     }
 
     func becameActive() {
@@ -236,7 +268,9 @@ final class AppModel {
     @MainActor
     func handOverSavedOffline() async {
         guard let graph else { return }
-        let links = SavedOffline.all()
+        // Only links shared to this connection: one shared to another account stays for it.
+        let owner = graph.connection.owner
+        let links = SavedOffline.all().filter { $0.owner == owner }
         guard !links.isEmpty else { return }
         for link in links { graph.library.keepToSave(url: link.url, tags: link.tags) }
         SavedOffline.remove(links)
@@ -281,6 +315,7 @@ final class AppModel {
 
     private func open(_ connection: Connection) {
         close()
+        Thumbnails.instanceHost = URL(string: connection.baseUrl)?.host?.lowercased()
         let graph = WallabyGraph(
             connection: connection,
             storeDirectory: OfflineFiles.directory().path,

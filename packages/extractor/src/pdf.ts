@@ -6,9 +6,19 @@ import { layoutPdfText, type PdfBlock, type PdfPageText } from "./pdf-layout";
 export type PdfLimits = {
   /** Documents with more pages are refused (default 500). */
   maxPages?: number;
+  /** Reading stops after this long (default 60 s), so a crafted PDF can't keep the server busy. */
+  timeoutMs?: number;
 };
 
 export const DEFAULT_PDF_MAX_PAGES = 500;
+export const DEFAULT_PDF_TIMEOUT_MS = 60_000;
+
+export class PdfTimeoutError extends Error {
+  constructor() {
+    super("This PDF took too long to read");
+    this.name = "PdfTimeoutError";
+  }
+}
 const MAX_TEXT_LENGTH = 2_000_000;
 /** Fewer readable characters per page than this means the pages are pictures of text. */
 const SCANNED_CHARACTERS_PER_PAGE = 16;
@@ -44,17 +54,38 @@ export class PdfTooLongError extends Error {
 export async function extractPdf(bytes: Uint8Array, limits: PdfLimits = {}): Promise<ExtractedPdf> {
   const maxPages = limits.maxPages ?? DEFAULT_PDF_MAX_PAGES;
   const task = getDocument({ data: bytes.slice(), useSystemFonts: true, disableFontFace: true, isEvalSupported: false });
-  const document = await task.promise;
+  const deadline = Date.now() + (limits.timeoutMs ?? DEFAULT_PDF_TIMEOUT_MS);
+  // PDF.js works in steps that yield to the event loop: each is raced against what is left of the time.
+  const timely = async <T>(step: Promise<T>): Promise<T> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const left = deadline - Date.now();
+    if (left <= 0) {
+      void step.catch(() => undefined);
+      throw new PdfTimeoutError();
+    }
+    try {
+      return await Promise.race([step, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new PdfTimeoutError()), left); })]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  let document: Awaited<typeof task.promise>;
+  try {
+    document = await timely(task.promise);
+  } catch (error) {
+    await task.destroy();
+    throw error;
+  }
   try {
     if (document.numPages > maxPages) throw new PdfTooLongError(document.numPages, maxPages);
-    const metadata = await document.getMetadata();
+    const metadata = await timely(document.getMetadata());
     const info = metadata.info as Record<string, unknown>;
     const pages: PdfPageText[] = [];
     let characters = 0;
     for (let pageNumber = 1; pageNumber <= document.numPages && characters < MAX_TEXT_LENGTH; pageNumber += 1) {
-      const page = await document.getPage(pageNumber);
+      const page = await timely(document.getPage(pageNumber));
       const [, , width, height] = page.view;
-      const content = await page.getTextContent();
+      const content = await timely(page.getTextContent());
       const runs = content.items.flatMap((item) => {
         if (!("str" in item) || !item.str) return [];
         const [a, b, c, d, x, y] = item.transform as number[];
@@ -80,7 +111,7 @@ export async function extractPdf(bytes: Uint8Array, limits: PdfLimits = {}): Pro
       pages: document.numPages,
     };
   } finally {
-    await document.destroy();
+    await task.destroy();
   }
 }
 

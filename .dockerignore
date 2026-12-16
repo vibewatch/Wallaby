@@ -9,8 +9,8 @@
 **/*.db
 **/*.db-journal
 **/*.tsbuildinfo
-**/.env
-**/.env.local
+**/.env*
+!**/.env.example
 **/storage
 .git
 .github

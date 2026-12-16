@@ -42,8 +42,11 @@ describe("email challenges and trusted devices", () => {
       setupCode = code;
     });
     expect((await twoFactor.confirmEmailSetup(user.id, setupCode === "000000" ? "000001" : "000000")).ok).toBe(false);
+    await db.apiToken.create({ data: { userId: user.id, name: "Phone", tokenHash: `before-${user.id}` } });
     expect((await twoFactor.confirmEmailSetup(user.id, setupCode)).ok).toBe(true);
     expect((await db.user.findUniqueOrThrow({ where: { id: user.id } })).twoFactorMethod).toBe("EMAIL");
+    // Apps signed in without the second step sign in again with it.
+    expect(await db.apiToken.count({ where: { userId: user.id } })).toBe(0);
 
     let loginCode = "";
     const challengeToken = await twoFactor.createLoginChallenge(user.id, "EMAIL", async ({ code, purpose }) => {
@@ -63,6 +66,10 @@ describe("email challenges and trusted devices", () => {
     expect(await twoFactor.isTrustedDevice(user.id, device.token)).toBe(true);
     expect(await twoFactor.revokeTrustedDevices(user.id)).toBe(1);
     expect(await twoFactor.isTrustedDevice(user.id, device.token)).toBe(false);
+
+    await db.apiToken.create({ data: { userId: user.id, name: "Phone", tokenHash: `during-${user.id}` } });
+    await twoFactor.disableTwoFactor(user.id);
+    expect(await db.apiToken.count({ where: { userId: user.id } })).toBe(0);
   });
 });
 

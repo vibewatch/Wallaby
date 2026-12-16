@@ -16,7 +16,9 @@ const grantSchema = z.object({ grant: z.string().min(32).max(128) });
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   adapter: PrismaAdapter(db),
-  session: { strategy: "jwt" },
+  // A week, renewed at most daily while in use: a cookie taken from a browser stops working a week
+  // after its last use, and "Sign out of all browsers" in Settings ends every one at once.
+  session: { strategy: "jwt", maxAge: 7 * 24 * 60 * 60, updateAge: 24 * 60 * 60 },
   pages: { signIn: "/auth/signin" },
   providers: [
     Credentials({

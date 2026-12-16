@@ -39,14 +39,17 @@ services:
       args:
         INSTALL_CHROMIUM: "${INSTALL_CHROMIUM:-false}"
     image: wallaby
+    # Only this machine reaches it; put an HTTPS reverse proxy in front to serve other devices.
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     environment: *wallaby-environment
     volumes:
       - wallaby-storage:/app/storage
     init: true
     security_opt:
       - no-new-privileges:true
+    cap_drop:
+      - ALL
     stop_grace_period: 30s
     restart: unless-stopped
     logging: *logging
@@ -71,6 +74,8 @@ services:
     init: true
     security_opt:
       - no-new-privileges:true
+    cap_drop:
+      - ALL
     stop_grace_period: 30s
     restart: unless-stopped
     logging: *logging

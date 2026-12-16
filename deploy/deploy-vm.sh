@@ -2,10 +2,12 @@
 set -Eeuo pipefail
 umask 077
 
-[[ $EUID -eq 0 && $# -eq 3 ]] || { echo "Run as root with IMAGE COMMIT PAYLOAD_DIRECTORY" >&2; exit 1; }
+[[ $EUID -eq 0 && ( $# -eq 3 || $# -eq 4 ) ]] || { echo "Run as root with IMAGE COMMIT PAYLOAD_DIRECTORY [RUN_COMMAND_SCRIPT]" >&2; exit 1; }
 image=$1
 commit=$2
 payload=$3
+# The Azure run-command script that started this deployment, so its folder is the one kept below.
+runner_script=${4:-}
 [[ "$image" =~ ^ghcr\.io/vibewatch/wallaby@sha256:[a-f0-9]{64}$ ]] || { echo "Invalid immutable Wallaby image" >&2; exit 1; }
 [[ "$commit" =~ ^[a-f0-9]{40}$ && "$payload" == /tmp/wallaby-deploy.* && -d "$payload" && ! -L "$payload" ]] || { echo "Invalid deployment payload" >&2; exit 1; }
 mountpoint -q /data || { echo "The persistent /data volume is not mounted" >&2; exit 1; }
@@ -110,7 +112,9 @@ for path in (current, incoming):
             raise SystemExit(f"VM_APP_ENV must not override managed variable {key}")
         values[key] = value
 values.setdefault("AUTH_SECRET", secrets.token_urlsafe(48))
-for key in ("SITE_CREDENTIALS_KEY", "TWO_FACTOR_KEY"):
+# The server actions key is given at run time, so the one Next.js generates into the build output
+# (and so into the image and the build cache) is never the one in use.
+for key in ("SITE_CREDENTIALS_KEY", "TWO_FACTOR_KEY", "NEXT_SERVER_ACTIONS_ENCRYPTION_KEY"):
     values.setdefault(key, base64.b64encode(secrets.token_bytes(32)).decode())
 values.update({
     "AUTH_URL": "https://wallaby.genisisiq.com",
@@ -207,6 +211,8 @@ compose up -d --no-build --wait --wait-timeout 180
 if [[ -f "$app/bootstrap.env" ]]; then
   docker run --rm --network webstack-apps --env-file "$app/app.env" --env-file "$app/bootstrap.env" \
     --volume "$app/storage:/app/storage" "$image" npm run users:bootstrap
+  # The administrator has a day to read the first password; after that the file only leaks it.
+  find "$app/bootstrap.env" -maxdepth 0 -type f -mmin +1440 -delete
 fi
 curl --fail --silent --show-error --max-time 10 http://127.0.0.1:10002/api/health/ready
 test -n "$(compose ps --status running --quiet worker)"
@@ -241,5 +247,14 @@ keep=" ${image#*@} ${previous_image#*@} "
     [[ "$keep" == *" $id "* || ( -n "$digest" && "$keep" == *" $digest "* ) ]] || docker rmi "$id" >/dev/null 2>&1 || true
   done
 } || true
+
+# Azure's run command keeps every script it ran, application settings included, in a numbered folder
+# under its download directory. Remove the older ones; the running one stays until the next deployment.
+runner_root=/var/lib/waagent/run-command/download
+if [[ -d "$runner_root" && ! -L "$runner_root" && "$runner_script" =~ ^/var/lib/waagent/run-command/download/[0-9]+/[^/]+$ ]]; then
+  runner_folder=${runner_script%/*}
+  find "$runner_root" -mindepth 1 -maxdepth 1 -type d -regex '/var/lib/waagent/run-command/download/[0-9]+' \
+    ! -path "$runner_folder" -exec rm -rf -- {} + || true
+fi
 
 printf '\nWALLABY_DEPLOY_OK %s\n' "$commit"

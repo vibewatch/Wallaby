@@ -46,14 +46,18 @@ export function validateProductionEnvironment(env: Environment = process.env): {
     issues.push("NEXT_SERVER_ACTIONS_ENCRYPTION_KEY must be a base64-encoded 16, 24, or 32-byte key");
   }
 
+  // Reset links, share links, and sign-in callbacks are built from it, never from the request's Host.
   const authUrl = value(env, "AUTH_URL");
   if (authUrl) validatePublicUrl(authUrl, issues);
+  else issues.push("AUTH_URL is required: the public HTTPS origin readers use, such as https://read.example.com");
+  const metricsToken = value(env, "WALLABY_METRICS_TOKEN");
+  if (metricsToken && (metricsToken.length < 32 || looksLikePlaceholder(metricsToken))) issues.push("WALLABY_METRICS_TOKEN must be a non-placeholder secret of at least 32 characters when set");
   validateBoolean(env, "WALLABY_BOT_PROFILES", issues);
   validateBoolean(env, "WALLABY_BROWSER_RENDER", issues);
   validateBoolean(env, "WALLABY_ARCHIVE_FALLBACK", issues);
   const proxyHops = value(env, "WALLABY_TRUSTED_PROXY_HOPS");
   if (proxyHops && !/^(?:[0-9]|10)$/.test(proxyHops)) issues.push("WALLABY_TRUSTED_PROXY_HOPS must be a whole number from 0 to 10");
-  validateSmtp(env, issues);
+  validateSmtp(env, issues, warnings);
   validateStudio(env, issues, warnings);
 
   if (issues.length) throw new ProductionConfigurationError(issues);
@@ -81,7 +85,7 @@ function validateBoolean(env: Environment, name: string, issues: string[]): void
   }
 }
 
-function validateSmtp(env: Environment, issues: string[]): void {
+function validateSmtp(env: Environment, issues: string[], warnings: string[]): void {
   const names = ["TWO_FACTOR_SMTP_HOST", "TWO_FACTOR_SMTP_PORT", "TWO_FACTOR_SMTP_SECURITY", "TWO_FACTOR_SMTP_USER", "TWO_FACTOR_SMTP_PASSWORD", "TWO_FACTOR_EMAIL_FROM"] as const;
   if (!names.some((name) => value(env, name))) return;
   if (!value(env, "TWO_FACTOR_SMTP_HOST")) issues.push("TWO_FACTOR_SMTP_HOST is required when email two-factor settings are present");
@@ -90,6 +94,7 @@ function validateSmtp(env: Environment, issues: string[]): void {
   if (port && (!/^\d+$/.test(port) || Number(port) < 1 || Number(port) > 65_535)) issues.push("TWO_FACTOR_SMTP_PORT must be an integer from 1 to 65535");
   const security = value(env, "TWO_FACTOR_SMTP_SECURITY")?.toLowerCase();
   if (security && !["tls", "starttls", "none"].includes(security)) issues.push("TWO_FACTOR_SMTP_SECURITY must be tls, starttls, or none");
+  if (security === "none") warnings.push("TWO_FACTOR_SMTP_SECURITY=none sends sign-in codes, reset links, and the mail password unencrypted; use it only for a mail server on the same host or private network");
   if (Boolean(value(env, "TWO_FACTOR_SMTP_USER")) !== Boolean(value(env, "TWO_FACTOR_SMTP_PASSWORD"))) {
     issues.push("TWO_FACTOR_SMTP_USER and TWO_FACTOR_SMTP_PASSWORD must be provided together");
   }
@@ -118,7 +123,6 @@ function validateStudio(env: Environment, issues: string[], warnings: string[]):
   if (stripeKey) {
     if (!value(env, "STRIPE_PRICE_PLUS") && !value(env, "STRIPE_PRICE_PRO")) warnings.push("Stripe is configured without STRIPE_PRICE_PLUS or STRIPE_PRICE_PRO, so no plan can be bought");
     if (stripeKey.startsWith("sk_test_")) warnings.push("STRIPE_SECRET_KEY is a test-mode key; payments are not real");
-    if (!value(env, "AUTH_URL")) warnings.push("Set AUTH_URL so Stripe checkout returns readers to the public address");
   }
   validateTextProvider(env, issues);
   const imageEndpoint = value(env, "WALLABY_IMAGE_ENDPOINT");

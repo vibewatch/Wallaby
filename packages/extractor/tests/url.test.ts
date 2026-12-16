@@ -80,6 +80,8 @@ describe("assertPublicUrl SSRF guard", () => {
     ["IPv6 documentation", "http://[2001:db8::1]/"],
     ["IPv6 segment routing", "http://[5f00::1]/"],
     ["IPv4 benchmarking", "http://198.18.0.1/"],
+    ["Azure's WireServer, a public-looking platform address", "http://168.63.129.16/?comp=versions"],
+    ["Azure's WireServer, IPv4-mapped", "http://[::ffff:168.63.129.16]/"],
   ])("blocks %s", async (_label, url) => {
     await expect(assertPublicUrl(new URL(url))).rejects.toThrow(/non-public address/);
   });

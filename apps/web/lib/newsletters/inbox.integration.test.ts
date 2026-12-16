@@ -169,8 +169,9 @@ describe("newsletter inbox", () => {
   });
 
   it("refuses private mail servers unless the operator allows them", async () => {
-    const port = await startServer([]);
-    const inbox = await inboxes.saveNewsletterInbox(userId, { host: "127.0.0.1", port, tls: false, username: "reader@example.test", password: "mailbox-secret" });
+    // Only the IMAP ports, so the setting can't probe other services.
+    await expect(inboxes.saveNewsletterInbox(userId, { host: "imap.example.com", port: 22, tls: true, username: "reader@example.test", password: "mailbox-secret" })).rejects.toThrow("IMAP port");
+    const inbox = await inboxes.saveNewsletterInbox(userId, { host: "127.0.0.1", port: 993, tls: false, username: "reader@example.test", password: "mailbox-secret" });
     const { inbox: failed } = await inboxes.checkNewsletterInbox(inbox);
     expect(failed.error).toMatch(/non-public/);
   });

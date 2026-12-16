@@ -8,9 +8,14 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
  *
  * A link stays the same for a week (so clients can cache it) and works for one to two weeks; a
  * private feed's links, which feed readers keep for good, for half a year to a year. The signature
- * is an HMAC of the image id, its owner and the expiry under a key derived from `AUTH_SECRET`, so a
- * link signed in one reader's content never opens another reader's image.
+ * is an HMAC of the image id, its owner, the owner's link version and the expiry under a key derived
+ * from `AUTH_SECRET`, so a link signed in one reader's content never opens another reader's image,
+ * and raising the version (a new feed address, a password reset, signing out everywhere) cancels
+ * every link already handed out.
  */
+
+/** Whose images a link opens: the owner, and the version their links are signed with. */
+export type MediaOwner = { id: string; mediaLinkVersion: number };
 
 const day = 24 * 60 * 60;
 export const mediaLinkDays = { api: 7, feed: 180 } as const;
@@ -41,38 +46,38 @@ function signingKey(): Buffer | null {
   return createHash("sha256").update("wallaby:media:v1\0").update(secret).digest();
 }
 
-function signature(key: Buffer, imageId: string, ownerId: string, expires: number): string {
-  return createHmac("sha256", key).update(`${imageId.toLowerCase()}:${ownerId}:${expires}`).digest("base64url").slice(0, 32);
+function signature(key: Buffer, imageId: string, owner: MediaOwner, expires: number): string {
+  return createHmac("sha256", key).update(`${imageId.toLowerCase()}:${owner.id}:${owner.mediaLinkVersion}:${expires}`).digest("base64url").slice(0, 32);
 }
 
-/** The `access` value for [imageId] of [ownerId], or null without a signing secret. */
-export function mediaAccessToken(imageId: string, ownerId: string, now = Date.now(), days: number = mediaLinkDays.api): string | null {
+/** The `access` value for [imageId] of [owner], or null without a signing secret. */
+export function mediaAccessToken(imageId: string, owner: MediaOwner, now = Date.now(), days: number = mediaLinkDays.api): string | null {
   const key = signingKey();
   if (!key) return null;
   const bucket = days * day;
   const expires = (Math.floor(now / 1_000 / bucket) + 2) * bucket;
-  return `${expires}.${signature(key, imageId, ownerId, expires)}`;
+  return `${expires}.${signature(key, imageId, owner, expires)}`;
 }
 
-/** Whether [token] opens [imageId], whose owner is [ownerId]. */
-export function verifyMediaAccess(imageId: string, ownerId: string, token: string | null | undefined, now = Date.now()): boolean {
+/** Whether [token] opens [imageId], whose owner is [owner]. */
+export function verifyMediaAccess(imageId: string, owner: MediaOwner, token: string | null | undefined, now = Date.now()): boolean {
   const key = signingKey();
   const match = /^(\d{1,12})\.([\w-]{32})$/.exec(token ?? "");
   if (!key || !match) return false;
   const expires = Number(match[1]);
   if (expires * 1_000 <= now) return false;
-  const expected = Buffer.from(signature(key, imageId, ownerId, expires));
+  const expected = Buffer.from(signature(key, imageId, owner, expires));
   const offered = Buffer.from(match[2]);
   return expected.length === offered.length && timingSafeEqual(expected, offered);
 }
 
 /**
- * [html] (or an image path) of [ownerId]'s content with each stored image's path signed. Paths to
+ * [html] (or an image path) of [owner]'s content with each stored image's path signed. Paths to
  * someone else's images get links that open nothing.
  */
-export function withMediaAccess(html: string, ownerId: string, { now = Date.now(), days = mediaLinkDays.api }: { now?: number; days?: number } = {}): string {
+export function withMediaAccess(html: string, owner: MediaOwner, { now = Date.now(), days = mediaLinkDays.api }: { now?: number; days?: number } = {}): string {
   return html.replace(unsignedMediaPath, (path, imageId: string) => {
-    const token = mediaAccessToken(imageId, ownerId, now, days);
+    const token = mediaAccessToken(imageId, owner, now, days);
     return token ? `${path}?access=${token}` : path;
   });
 }

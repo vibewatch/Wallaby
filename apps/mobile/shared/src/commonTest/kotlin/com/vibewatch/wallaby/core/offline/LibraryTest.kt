@@ -285,6 +285,25 @@ class LibraryTest {
         assertEquals(0, Library(server.api, kept).unsentChanges())
     }
 
+    @Test fun changesMadeForOneAccountAreNeverSentAsAnotherAccountOnTheSameInstance() = runTest {
+        val kept = store()
+        val offline: HttpTransport = object : HttpTransport {
+            override suspend fun send(method: String, url: String, headers: Map<String, String>, body: com.vibewatch.wallaby.core.api.HttpBody?): HttpResponse = throw IllegalStateException("offline")
+            override suspend fun download(url: String, headers: Map<String, String>, onBytes: suspend (ByteArray, Int) -> Unit): HttpResponse = throw IllegalStateException("offline")
+        }
+        fun account(id: String) = Library(WallabyApi(Connection("https://w.example", "t-$id", id), offline), kept)
+        val mine = account("u1")
+        assertNull(mine.save("https://example.com/mine"))
+        assertEquals(1, mine.unsentChanges())
+        // A connect link for another account on the same instance: its library starts with none of them.
+        mine.clearKeepingChanges()
+        val theirs = account("u2")
+        assertEquals(0, theirs.unsentChanges())
+        theirs.clearKeepingChanges()
+        // Back on the first account, they are there to send.
+        assertEquals(1, account("u1").unsentChanges())
+    }
+
     @Test fun readsAndListensToKeptArticlesWithoutAConnection() = runTest {
         val server = Server()
         server.queue += "e2"

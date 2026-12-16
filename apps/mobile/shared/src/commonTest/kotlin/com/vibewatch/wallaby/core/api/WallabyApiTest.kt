@@ -58,6 +58,15 @@ class WallabyApiTest {
         assertEquals("""{"archived":true}""", requests.single().body)
     }
 
+    @Test fun verifyingLearnsWhichAccountTheTokenIsFor() = runTest {
+        val requests = mutableListOf<Request>()
+        val account = api(200, """{"id":"u1","username":"reader"}""", requests).verify()
+        assertEquals(Account("u1", "reader"), account)
+        assertEquals("https://wallaby.example.com/api/me", requests.single().url)
+        assertEquals("https://wallaby.example.com#u1", Connection("https://wallaby.example.com", "t", account.id).owner)
+        assertEquals("https://wallaby.example.com", Connection("https://wallaby.example.com", "t").owner)
+    }
+
     @Test fun turnsAPIErrorsIntoReadableMessages() = runTest {
         suspend fun message(status: Int, body: String): String = try { api(status, body).verify(); fail("expected a failure"); "" } catch (error: WallabyException) { error.message!! }
         assertTrue(message(401, """{"error":{"code":"access_denied","message":"Authentication required"}}""").contains("token was rejected"))

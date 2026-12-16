@@ -85,7 +85,7 @@ export function entryWhere(userId: string, filters: EntryFilters, readingSpeed: 
   if (filters.notParsed) where.isNotParsed = true;
   if (filters.hasPreview) where.previewPicture = { not: null };
   if (filters.hasAnnotations) where.annotations = { some: {} };
-  if (filters.isShared) where.shareToken = { not: null };
+  if (filters.isShared) where.shareNonce = { not: null };
   if (filters.tag) where.tags = { ...where.tags, some: { slug: filters.tag } };
   if (filters.query) {
     if (matchedIds) where.id = { in: matchedIds };

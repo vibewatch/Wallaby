@@ -3,20 +3,28 @@ import { createHash } from "node:crypto";
 import type { Annotation, Entry, Tag } from "@prisma/client";
 
 import { parseAnchors } from "@/lib/annotation-anchors";
-import { withMediaAccess } from "@/lib/media-access";
+import { type MediaOwner, withMediaAccess } from "@/lib/media-access";
+import { sharePath } from "@/lib/share-links";
 
-type SerializableEntry = Pick<Entry,
+type EntryFields = Pick<Entry,
   | "id" | "userId" | "url" | "originUrl" | "title" | "summary" | "domainName" | "language" | "readingTime"
   | "previewPicture" | "publishedAt" | "publishedBy" | "archived" | "archivedAt" | "starred" | "starredAt"
-  | "readingProgress" | "listenParagraph" | "listenedAt" | "isNotParsed" | "snapshotUrl" | "snapshotAt" | "shareToken" | "createdAt" | "updatedAt"> & Partial<Pick<Entry, "originalPath" | "originalName" | "videoId" | "videoSeconds">> & { content?: string; tags: Pick<Tag, "label">[] };
+  | "readingProgress" | "listenParagraph" | "listenedAt" | "isNotParsed" | "snapshotUrl" | "snapshotAt" | "shareNonce" | "createdAt" | "updatedAt"> & Partial<Pick<Entry, "originalPath" | "originalName" | "videoId" | "videoSeconds">> & { content?: string; tags: Pick<Tag, "label">[] };
+/** API responses sign image links for the owner, so they need the owner's link version too. */
+type SerializableEntry = EntryFields & { user: { mediaLinkVersion: number } };
 
 /**
  * The public JSON shape of an entry, shared by the API and library exports. For the API, stored
  * images (`/media/<id>`) in the content and preview carry signed links, which apps' web views
  * can load without the token (lib/media-access.ts); exports keep the plain paths.
  */
-export function serializeEntry(entry: SerializableEntry, { content = false, signMedia = true }: { content?: boolean; signMedia?: boolean } = {}) {
-  const media = (value: string) => signMedia ? withMediaAccess(value, entry.userId) : value;
+export function serializeEntry(entry: SerializableEntry, { content = false }: { content?: boolean } = {}) {
+  return serialize(entry, content, { id: entry.userId, mediaLinkVersion: entry.user.mediaLinkVersion });
+}
+
+function serialize(entry: EntryFields, content: boolean, owner: MediaOwner | null) {
+  const signMedia = owner !== null;
+  const media = (value: string) => owner ? withMediaAccess(value, owner) : value;
   const html = content ? media(entry.content ?? "") : undefined;
   return {
     id: entry.id,
@@ -42,7 +50,7 @@ export function serializeEntry(entry: SerializableEntry, { content = false, sign
     listenedAt: entry.listenedAt?.toISOString() ?? null,
     extractionFailed: entry.isNotParsed,
     snapshot: entry.snapshotUrl ? { url: entry.snapshotUrl, capturedAt: entry.snapshotAt?.toISOString() ?? null } : null,
-    shareUrl: entry.shareToken ? `/share/${entry.shareToken}` : null,
+    shareUrl: sharePath(entry),
     video: entry.videoId ? { id: entry.videoId, seconds: entry.videoSeconds ?? null } : null,
     originalFile: entry.originalPath ? { url: `/api/entries/${entry.id}/original`, name: entry.originalName ?? "document.pdf" } : null,
     createdAt: entry.createdAt.toISOString(),
@@ -74,9 +82,9 @@ export function serializeAnnotation(annotation: Annotation) {
 }
 
 /** An exported entry carries its content and notes so an import restores it whole. */
-export function serializeExportEntry(entry: SerializableEntry & { content: string; annotations: Annotation[] }) {
+export function serializeExportEntry(entry: EntryFields & { content: string; annotations: Annotation[] }) {
   return {
-    ...serializeEntry(entry, { content: true, signMedia: false }),
+    ...serialize(entry, true, null),
     annotations: entry.annotations.map(({ text, quote, color, ranges, anchors, createdAt }) => ({ text, quote, color, ranges, anchors: parseAnchors(anchors), createdAt: createdAt.toISOString() })),
   };
 }
@@ -85,7 +93,8 @@ export function serializeExportEntry(entry: SerializableEntry & { content: strin
 export const entryApiSelect = {
   id: true, userId: true, url: true, originUrl: true, title: true, summary: true, domainName: true, language: true, readingTime: true,
   previewPicture: true, publishedAt: true, publishedBy: true, archived: true, archivedAt: true, starred: true, starredAt: true,
-  readingProgress: true, listenParagraph: true, listenedAt: true, isNotParsed: true, snapshotUrl: true, snapshotAt: true, shareToken: true, originalPath: true, originalName: true, videoId: true, videoSeconds: true,
+  readingProgress: true, listenParagraph: true, listenedAt: true, isNotParsed: true, snapshotUrl: true, snapshotAt: true, shareNonce: true, originalPath: true, originalName: true, videoId: true, videoSeconds: true,
   createdAt: true, updatedAt: true,
   tags: { select: { label: true }, orderBy: { label: "asc" } },
+  user: { select: { mediaLinkVersion: true } },
 } as const;

@@ -1,6 +1,5 @@
 "use server";
 
-import { randomBytes } from "node:crypto";
 
 import { hash } from "bcryptjs";
 import QRCode from "qrcode";
@@ -36,13 +35,14 @@ import { apiTokenLifetimes, apiTokenScopes, issueApiToken } from "@/lib/api-toke
 import { issueFeedToken } from "@/lib/feed";
 import { signInRevocations, verifyCurrentPassword, verifyPasswordCredentials } from "@/lib/password-auth";
 import { isPasswordResetAvailable, requestPasswordReset, resetPassword } from "@/lib/password-reset";
-import { administratorIssues } from "@/lib/administrator";
+import { administratorIssues, passwordIssue } from "@/lib/administrator";
 import { createAnnotation } from "@/lib/annotations";
 import { deleteAnnotations } from "@/lib/annotation-sync";
 import { recordUsageEvent } from "@/lib/usage";
 import { setUsageMetrics } from "@/lib/usage-preferences";
 import { defaultAnnotationTemplate, templateProblems } from "@/lib/annotation-markdown";
 import { completeSetup } from "@/lib/setup";
+import { newShare } from "@/lib/share-links";
 import { cancelLoginChallenge, confirmEmailSetup, confirmTotpSetup, createEmailSetup, createLoginChallenge, createTotpSetup, disableTwoFactor as disableTwoFactorForUser, isTrustedDevice, issueSignInGrant, isTwoFactorEmailConfigured, isTwoFactorEncryptionConfigured, registerTrustedDevice, regenerateRecoveryCodes, revokeTrustedDevices, TRUSTED_DEVICE_COOKIE, TWO_FACTOR_CHALLENGE_COOKIE, TwoFactorRateLimitedError, verifyLoginChallenge } from "@/lib/two-factor";
 import { log } from "@/lib/log";
 
@@ -129,10 +129,12 @@ export async function requestPasswordResetLink(_state: PasswordResetState, formD
 
 export async function completePasswordReset(token: string, _state: PasswordResetState, formData: FormData): Promise<PasswordResetState> {
   const parsed = z.object({
-    newPassword: z.string().min(8).max(200),
-    confirmPassword: z.string().min(8).max(200),
+    newPassword: z.string().max(200),
+    confirmPassword: z.string().max(200),
   }).safeParse(Object.fromEntries(formData));
-  if (!parsed.success) return { error: "The new password must contain at least 8 characters." };
+  if (!parsed.success) return { error: "Choose a password of at most 72 bytes." };
+  const weak = passwordIssue(parsed.data.newPassword);
+  if (weak) return { error: weak };
   if (parsed.data.newPassword !== parsed.data.confirmPassword) return { error: "The new passwords do not match." };
   if (await resetPassword(token, parsed.data.newPassword) !== "reset") return { error: "This reset link has expired or was already used. Request a new one." };
   redirect("/auth/signin?reset=1");
@@ -187,6 +189,21 @@ export async function cancelTwoFactorAuthentication() {
 }
 
 export async function logout() {
+  await signOut({ redirectTo: "/auth/signin" });
+}
+
+/**
+ * Ends every browser session of the account, this one included, with the signed image links handed
+ * out and the devices trusted to skip two-step sign-in. Connected apps keep their tokens (revoked
+ * one by one under API access).
+ */
+export async function signOutEverywhere() {
+  const user = await requireUser();
+  await db.$transaction([
+    db.user.update({ where: { id: user.id }, data: { sessionVersion: { increment: 1 }, mediaLinkVersion: { increment: 1 } } }),
+    db.trustedDevice.deleteMany({ where: { userId: user.id } }),
+  ]);
+  (await cookies()).delete(TRUSTED_DEVICE_COOKIE);
   await signOut({ redirectTo: "/auth/signin" });
 }
 
@@ -495,13 +512,13 @@ export async function deleteAnnotation(entryId: string, annotationId: string) {
 
 export async function toggleShare(entryId: string) {
   const user = await requireUser();
-  const entry = await db.entry.findFirst({ where: { id: entryId, userId: user.id }, select: { shareToken: true } });
+  const entry = await db.entry.findFirst({ where: { id: entryId, userId: user.id }, select: { shareNonce: true } });
   if (!entry) return;
   await db.entry.update({
     where: { id: entryId },
-    data: entry.shareToken
-      ? { shareToken: null, sharedAt: null }
-      : { shareToken: randomBytes(24).toString("base64url"), sharedAt: new Date() },
+    data: entry.shareNonce
+      ? { shareNonce: null, shareTokenHash: null, sharedAt: null }
+      : { ...newShare(entryId), sharedAt: new Date() },
   });
   revalidatePath(`/entries/${entryId}`);
 }
@@ -605,7 +622,11 @@ export async function rotateFeedToken(): Promise<FeedTokenState> {
 
 export async function revokeFeedToken() {
   const user = await requireUser();
-  await db.userPreference.updateMany({ where: { userId: user.id }, data: { feedTokenHash: null } });
+  await db.$transaction([
+    db.userPreference.updateMany({ where: { userId: user.id }, data: { feedTokenHash: null } }),
+    // The images in what feed readers already fetched stop opening too.
+    db.user.update({ where: { id: user.id }, data: { mediaLinkVersion: { increment: 1 } } }),
+  ]);
   revalidatePath("/entries/settings");
 }
 
@@ -788,10 +809,12 @@ export async function changePassword(_state: AccountActionState, formData: FormD
   const user = await requireUser();
   const parsed = z.object({
     currentPassword: z.string().min(1).max(200),
-    newPassword: z.string().min(8).max(200),
-    confirmPassword: z.string().min(8).max(200),
+    newPassword: z.string().max(200),
+    confirmPassword: z.string().max(200),
   }).safeParse(Object.fromEntries(formData));
-  if (!parsed.success) return { error: "The new password must contain at least 8 characters." };
+  if (!parsed.success) return { error: "Enter your current password and a new password of at most 72 bytes." };
+  const weak = passwordIssue(parsed.data.newPassword);
+  if (weak) return { error: weak };
   if (parsed.data.newPassword !== parsed.data.confirmPassword) return { error: "The new passwords do not match." };
   const passwordError = await currentPasswordError(user.id, parsed.data.currentPassword);
   if (passwordError) return { error: passwordError };
@@ -947,9 +970,15 @@ export async function revokeTwoFactorTrustedDevices(): Promise<void> {
   revalidatePath("/entries/settings");
 }
 
+/** A password an administrator sets, under the same rule as everyone else's. */
+const strongPassword = z.string().superRefine((value, context) => {
+  const issue = passwordIssue(value);
+  if (issue) context.addIssue({ code: "custom", message: issue });
+});
+
 export async function createManagedUser(formData: FormData) {
   await requireAdmin();
-  const parsed = managedUserSchema.extend({ password: z.string().min(8).max(200) }).parse(Object.fromEntries(formData));
+  const parsed = managedUserSchema.extend({ password: strongPassword }).parse(Object.fromEntries(formData));
   await assertAvailableIdentity(parsed.username, parsed.email);
   await db.user.create({ data: {
     name: parsed.name,
@@ -976,7 +1005,7 @@ export async function updateManagedUser(userId: string, formData: FormData) {
 
 export async function resetManagedUserPassword(userId: string, formData: FormData) {
   await requireAdmin();
-  const password = z.string().min(8).max(200).parse(formData.get("password"));
+  const password = strongPassword.parse(formData.get("password"));
   await db.$transaction([
     db.user.update({ where: { id: userId }, data: { passwordHash: await hash(password, 12), sessionVersion: { increment: 1 } } }),
     ...signInRevocations(db, userId, { recovery: true }),

@@ -39,6 +39,27 @@ internal object PreviewImages {
 
     fun cached(url: String): Bitmap? = cache.get(url)
 
+    /** The connected instance's host: its pictures may be on the phone's own network, others' not. */
+    @Volatile var instanceHost: String? = null
+
+    /** Forgets every picture, on disconnecting or switching account. */
+    fun clear() {
+        cache.evictAll()
+        synchronized(failed) { failed.clear() }
+    }
+
+    /**
+     * Whether [host] is this phone or a device on its network (by name, or by any address it resolves
+     * to), and not the instance: an article's pictures can't make the phone send requests there.
+     */
+    private fun refused(host: String): Boolean {
+        if (host == instanceHost) return false
+        if (com.vibewatch.wallaby.core.api.isPrivateHost(host)) return true
+        val addresses = runCatching { java.net.InetAddress.getAllByName(host) }.getOrNull() ?: return true
+        return addresses.any { it.isLoopbackAddress || it.isAnyLocalAddress || it.isLinkLocalAddress || it.isSiteLocalAddress ||
+            com.vibewatch.wallaby.core.api.isPrivateHost(it.hostAddress.orEmpty().substringBefore('%')) }
+    }
+
     /**
      * Gives memory back when the system asks: a quarter is kept once no screen shows (coming back
      * redraws the cards on screen without decoding again), none once the app is in the background,
@@ -71,6 +92,7 @@ internal object PreviewImages {
         repeat(4) {
             val scheme = URI(address).scheme?.lowercase()
             if (scheme != "https" && scheme != "http") return null
+            if (refused(URI(address).host?.lowercase()?.removePrefix("[")?.removeSuffix("]") ?: return null)) return null
             val connection = URI(address).toURL().openConnection() as HttpURLConnection
             connection.instanceFollowRedirects = false
             connection.connectTimeout = 10_000

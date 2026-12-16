@@ -33,12 +33,12 @@ export function ResetPasswordForm({ action: resetAction }: { action: (state: Pas
   return (
     <form action={action} className="signin-form">
       <label>
-        <span>New password</span>
-        <input name="newPassword" type="password" autoComplete="new-password" required autoFocus minLength={8} maxLength={200} />
+        <span>New password (16 characters or more)</span>
+        <input name="newPassword" type="password" autoComplete="new-password" required autoFocus minLength={16} maxLength={72} />
       </label>
       <label>
         <span>Confirm new password</span>
-        <input name="confirmPassword" type="password" autoComplete="new-password" required minLength={8} maxLength={200} />
+        <input name="confirmPassword" type="password" autoComplete="new-password" required minLength={16} maxLength={72} />
       </label>
       {state.error ? <p className="form-error" role="alert">{state.error}</p> : null}
       <button className="primary-button full-button" disabled={pending}>{pending ? "Saving…" : "Set new password"}</button>

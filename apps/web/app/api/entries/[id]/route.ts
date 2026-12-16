@@ -1,4 +1,3 @@
-import { randomBytes } from "node:crypto";
 
 import { z } from "zod";
 
@@ -9,6 +8,7 @@ import { db } from "@/lib/db";
 import { connectTags, parseTags, tagSlug } from "@/lib/entries";
 import { entryApiSelect, serializeEntry } from "@/lib/entry-serializer";
 import { highlightedContent } from "@/lib/highlighted-content";
+import { newShare } from "@/lib/share-links";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -70,7 +70,7 @@ async function handlePATCH(request: Request, context: RouteContext) {
   if (!body.ok) return body.response;
   const parsed = entryChanges.safeParse(body.value);
   if (!parsed.success) return invalidRequest(parsed.error);
-  const current = await db.entry.findFirst({ where: { id, userId }, select: { archived: true, archivedAt: true, starred: true, starredAt: true, shareToken: true, sharedAt: true } });
+  const current = await db.entry.findFirst({ where: { id, userId }, select: { archived: true, archivedAt: true, starred: true, starredAt: true, shareNonce: true, sharedAt: true } });
   if (!current) return notFound("Entry");
 
   const { title, archived, starred, shared } = parsed.data;
@@ -82,8 +82,8 @@ async function handlePATCH(request: Request, context: RouteContext) {
       ...(archived === undefined ? {} : { archived, archivedAt: archived ? current.archivedAt ?? new Date() : null }),
       ...(starred === undefined ? {} : { starred, starredAt: starred ? current.starredAt ?? new Date() : null }),
       ...(shared === undefined ? {} : shared
-        ? { shareToken: current.shareToken ?? randomBytes(24).toString("base64url"), sharedAt: current.sharedAt ?? new Date() }
-        : { shareToken: null, sharedAt: null }),
+        ? current.shareNonce ? {} : { ...newShare(id), sharedAt: new Date() }
+        : { shareNonce: null, shareTokenHash: null, sharedAt: null }),
     },
     select: entryApiSelect,
   });

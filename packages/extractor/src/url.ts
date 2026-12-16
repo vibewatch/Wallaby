@@ -6,6 +6,21 @@ const blockedHostnames = new Set(["localhost", "localhost.localdomain", "metadat
 // Only public unicast addresses may be fetched. Every other range ipaddr.js names (private, loopback,
 // link-local, reserved, documentation, NAT64 and other IPv4-embedding forms, and any it adds later) is refused.
 const PUBLIC_RANGE = "unicast";
+/**
+ * Public-looking addresses that are the hosting platform's own, never a website: Azure's WireServer
+ * (the VM agent's endpoint, reachable from every Azure VM and its containers). More, such as the
+ * server's own public address, come from WALLABY_FETCH_DENY_CIDRS (comma-separated CIDRs).
+ */
+const PLATFORM_RANGES = ["168.63.129.16/32"];
+let deniedRanges: [ipaddr.IPv4 | ipaddr.IPv6, number][] | null = null;
+
+function denied(): [ipaddr.IPv4 | ipaddr.IPv6, number][] {
+  deniedRanges ??= [...PLATFORM_RANGES, ...(process.env.WALLABY_FETCH_DENY_CIDRS ?? "").split(",")]
+    .map((range) => range.trim())
+    .filter(Boolean)
+    .map((range) => ipaddr.parseCIDR(range.includes("/") ? range : `${range}/${ipaddr.parse(range).kind() === "ipv4" ? 32 : 128}`));
+  return deniedRanges;
+}
 
 export function normalizeUrl(input: string | URL): URL {
   if (input instanceof URL) return new URL(input);
@@ -50,7 +65,8 @@ export async function resolvePublicAddresses(hostname: string, resolve: AddressR
 
 /** The single rule for which resolved addresses Wallaby may connect to. */
 export function assertPublicAddress(address: string): void {
-  if (ipaddr.parse(address).range() !== PUBLIC_RANGE) {
+  const parsed = ipaddr.parse(address);
+  if (parsed.range() !== PUBLIC_RANGE || denied().some(([network, bits]) => parsed.kind() === network.kind() && parsed.match(network, bits))) {
     // The address stays out of the message: it reaches readers, and would tell them where an internal name points.
     throw new TypeError("URL resolves to a non-public address");
   }

@@ -5,6 +5,11 @@ import Security
 struct StoredConnection: Codable, Equatable {
     var baseUrl: String
     var token: String
+    /// The id of the account the token is for, learnt when connecting.
+    var account: String?
+
+    /// The instance and account, as the shared `Connection.owner` names them.
+    var owner: String { account.map { "\(baseUrl)#\($0)" } ?? baseUrl }
 }
 
 /// Keeps the connection in the Keychain, in an access group the share extension shares, readable

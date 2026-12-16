@@ -45,7 +45,8 @@ const script = [
   'work=$(mktemp -d /tmp/wallaby-deploy.XXXXXXXX)',
   'trap \'rm -f -- "$work/deploy.sh" "$work/compose.yml" "$work/application.env" "$work/registry-user" "$work/registry-token" "$work/staged.env" "$work/previous.caddy" "$work/wallaby.caddy" "$work/docker/config.json"; if [[ -d "$work/docker" ]]; then rmdir -- "$work/docker"; fi; rmdir -- "$work"\' EXIT',
   ...Object.entries(files).map(([name, bytes]) => `printf '%s' '${bytes.toString("base64")}' | base64 --decode > "$work/${name}"`),
-  `bash "$work/deploy.sh" '${image}' '${commit}' "$work"`,
+  // Its own path, so the deployment can remove the earlier run-command scripts but not this one.
+  `bash "$work/deploy.sh" '${image}' '${commit}' "$work" "$(readlink -f -- "$0")"`,
 ].join("\n");
 const filename = join(required("RUNNER_TEMP"), "wallaby-run-command.sh");
 writeFileSync(filename, script, { mode: 0o600 });

@@ -72,13 +72,32 @@ describe("password failures", () => {
     expect(metrics.authFailures.get({ kind: "password" })).toBe(before + 1);
   });
 
-  it("of the current password share the account's budget with sign-in", async () => {
+  it("from one address block that address, not the owner signing in from another", async () => {
+    const user = await createUser();
+    const stranger = new Headers({ "x-forwarded-for": "198.51.100.23" });
+    const owner = new Headers({ "x-forwarded-for": "203.0.113.40" });
+    for (let attempt = 0; attempt < 7; attempt += 1) expect((await passwords.verifyPasswordCredentials(user.username, "wrong password", stranger)).status).toBe("invalid");
+    expect((await passwords.verifyPasswordCredentials(user.username, "wrong password", stranger)).status).toBe("limited");
+    expect((await passwords.verifyPasswordCredentials(user.username, password, stranger)).status).toBe("limited");
+    expect((await passwords.verifyPasswordCredentials(user.username, password, owner)).status).toBe("authenticated");
+  });
+
+  it("from everywhere together stop at the account's ceiling", async () => {
+    const user = await createUser();
+    await dbModule.db.authThrottle.create({ data: { key: `account:${user.id}`, failures: 99, windowStartedAt: new Date() } });
+    const elsewhere = new Headers({ "x-forwarded-for": "192.0.2.77" });
+    expect((await passwords.verifyPasswordCredentials(user.username, "wrong password", elsewhere)).status).toBe("limited");
+    expect((await passwords.verifyPasswordCredentials(user.username, password, new Headers({ "x-forwarded-for": "192.0.2.78" }))).status).toBe("limited");
+  });
+
+  it("of the current password have a budget of their own within the account's ceiling", async () => {
     const user = await createUser();
     const before = metrics.authFailures.get({ kind: "current_password" });
     for (let attempt = 0; attempt < 7; attempt += 1) expect(await passwords.verifyCurrentPassword(user.id, "wrong password")).toBe("invalid");
     expect(await passwords.verifyCurrentPassword(user.id, "wrong password")).toBe("limited");
     expect(await passwords.verifyCurrentPassword(user.id, password)).toBe("limited");
-    expect((await passwords.verifyPasswordCredentials(user.username, password)).status).toBe("limited");
+    // A stolen session guessing in Settings does not lock the owner's sign-in.
+    expect((await passwords.verifyPasswordCredentials(user.username, password)).status).toBe("authenticated");
     expect(metrics.authFailures.get({ kind: "current_password" })).toBe(before + 8);
   });
 

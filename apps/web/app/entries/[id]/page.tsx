@@ -40,6 +40,7 @@ import { tagSuggestions } from "@/lib/entries";
 import { entryHref, findListNeighbours, libraryHref, readListParam } from "@/lib/entry-list";
 import { parseReaderTint, readerFontFamily } from "@/lib/preferences";
 import { originalHref } from "@/lib/original-link";
+import { sharePath } from "@/lib/share-links";
 import { recordUsageEvent } from "@/lib/usage";
 import { languageName, translationLanguage } from "@/lib/translation-language";
 
@@ -94,6 +95,7 @@ export default async function EntryPage({ params, searchParams }: PageProps) {
   } as CSSProperties;
   const readingTime = Math.max(1, Math.ceil(entry.readingTime * 200 / (preference?.readingSpeed ?? 200)));
   const original = originalHref(entry);
+  const shared = sharePath(entry);
   return (
     <div className="reader-page">
       <ReadingProgress key={entry.id} entryId={entry.id} initialProgress={entry.readingProgress} archiveOnFinish={preference?.actionMarkAsRead ?? false} />
@@ -103,7 +105,7 @@ export default async function EntryPage({ params, searchParams }: PageProps) {
           <ActionForm action={toggleStarred.bind(null, entry.id)}><button data-shortcut="star" className={entry.starred ? "active" : ""} title="Star" aria-label="Star" aria-pressed={entry.starred}><Star size={17} fill={entry.starred ? "currentColor" : "none"} /></button></ActionForm>
           <ActionForm action={toggleArchivedInReader.bind(null, entry.id)}><input type="hidden" name="list" value={list} /><button data-shortcut="archive" className={entry.archived ? "active" : ""} title={entry.archived ? "Mark unread" : "Archive"} aria-label="Archive" aria-pressed={entry.archived}><Archive size={17} /></button></ActionForm>
           <ActionForm action={refetchEntry.bind(null, entry.id)}><button data-shortcut="refetch" title="Fetch article again" aria-label="Fetch article again"><RefreshCw size={17} /></button></ActionForm>
-          <form action={toggleShare.bind(null, entry.id)}><button className={entry.shareToken ? "active" : ""} title="Public sharing" aria-label="Public sharing" aria-pressed={Boolean(entry.shareToken)}><Share2 size={17} /></button></form>
+          <form action={toggleShare.bind(null, entry.id)}><button className={shared ? "active" : ""} title="Public sharing" aria-label="Public sharing" aria-pressed={Boolean(shared)}><Share2 size={17} /></button></form>
           {original ? <a href={original} target="_blank" rel="noopener noreferrer" title={entry.originalPath ? "Download the original PDF" : "Open original"} aria-label={entry.originalPath ? "Download the original PDF" : "Open original"} data-shortcut="original"><ExternalLink size={17} /></a> : null}
           <ConfirmForm action={deleteEntry.bind(null, entry.id)} confirm={`Delete “${entry.title}”? This removes the saved copy and cannot be undone.`}>
             <input type="hidden" name="list" value={list} />
@@ -139,7 +141,7 @@ export default async function EntryPage({ params, searchParams }: PageProps) {
               ))}
               <details><summary>+ tag</summary><form action={addTag.bind(null, entry.id)}><TagInput name="tags" placeholder="design, research" label="Add tags" suggestions={tagLabels.filter((label) => !entry.tags.some((tag) => tag.label === label))} required /><button>Add</button></form></details>
             </div>
-            {entry.shareToken ? <p className="share-notice"><Share2 size={14} /> Public link: <Link href={`/share/${entry.shareToken}`}>/share/{entry.shareToken.slice(0, 9)}…</Link></p> : null}
+            {shared ? <p className="share-notice"><Share2 size={14} /> Public link: <Link href={shared}>{shared.slice(0, 16)}…</Link></p> : null}
             {alreadySaved ? <p className="saved-notice" role="status">This article was already in your library — saved {entry.createdAt.toLocaleDateString("en", { dateStyle: "long" })}.</p> : null}
             {entry.snapshotUrl ? <p className="snapshot-notice">Wallaby could not get this page from its site, so it was saved from the Internet Archive&apos;s copy{entry.snapshotAt ? ` of ${entry.snapshotAt.toLocaleDateString("en", { dateStyle: "long" })}` : ""}. <a href={entry.snapshotUrl} target="_blank" rel="noopener noreferrer">View the snapshot</a></p> : null}
             {entry.isNotParsed ? <p className="extraction-warning">{!entry.content && entry.extractionError?.includes("The link is saved") ? entry.extractionError : "Wallaby could not isolate the full article. You can refetch it or open the original page."}</p> : null}

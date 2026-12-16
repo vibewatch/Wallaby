@@ -88,7 +88,7 @@ openssl rand -base64 32
 
 Use the first value for `AUTH_SECRET`. Use separate 32-byte base64 values for `SITE_CREDENTIALS_KEY`, `TWO_FACTOR_KEY`, and `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` when those boundaries are enabled. Keep keys stable across upgrades; losing an encryption key makes the corresponding stored credentials unusable.
 
-Set `AUTH_URL` to the public HTTPS origin. `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` must be identical for every process serving the same build, and `DEPLOYMENT_VERSION` should be a commit SHA or image digest during rolling deployments.
+Set `AUTH_URL` to the public HTTPS origin; the server refuses to start without it. `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` must be identical for every process serving the same build, and `DEPLOYMENT_VERSION` should be a commit SHA or image digest during rolling deployments.
 
 ## TLS and reverse proxy
 
@@ -141,7 +141,7 @@ The web server and the worker write one JSON object per line (errors and warning
 
 ### Metrics
 
-Set `WALLABY_METRICS_TOKEN` to a long random string to serve Prometheus metrics at `GET /api/metrics`, read with `Authorization: Bearer <token>`. Without the token the endpoint answers 404. The worker serves the same format on `http://<worker>:<WALLABY_WORKER_METRICS_PORT>/metrics` when that port is set, with the same token; don't publish that port outside the host's private network. The default Compose file passes `WALLABY_METRICS_TOKEN` and `WALLABY_WORKER_METRICS_PORT` through (the VM deployment passes whatever its `app.env` sets), and neither publishes the worker's port: scrape it from the Compose network (for example `wallaby-worker:9464`). Unset, the worker opens no port.
+Set `WALLABY_METRICS_TOKEN` to a random string of at least 32 characters (the server refuses a shorter one) to serve Prometheus metrics at `GET /api/metrics`, read with `Authorization: Bearer <token>`. Without the token the endpoint answers 404. The worker serves the same format on `http://<worker>:<WALLABY_WORKER_METRICS_PORT>/metrics` when that port is set, with the same token; don't publish that port outside the host's private network. The default Compose file passes `WALLABY_METRICS_TOKEN` and `WALLABY_WORKER_METRICS_PORT` through (the VM deployment passes whatever its `app.env` sets), and neither publishes the worker's port: scrape it from the Compose network (for example `wallaby-worker:9464`). Unset, the worker opens no port.
 
 | Metric | Type | Labels | Meaning |
 |---|---|---|---|

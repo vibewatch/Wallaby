@@ -675,6 +675,19 @@ function cleanupHtml(html: string, base: URL, options: ContentExtractorOptions, 
 
   if (options.xssFilter === false) return root.innerHTML.trim();
 
+  // A page's own ids and anchor names are kept apart from the reader's (as GitHub does), so an
+  // article can't take over Wallaby's anchors (#annotation-…, #paragraph-…) or clobber its globals.
+  for (const element of root.querySelectorAll("[id], a[name]")) {
+    for (const attribute of ["id", "name"] as const) {
+      const value = element.getAttribute(attribute);
+      if (value && !value.startsWith("wallaby-") && !value.startsWith(USER_CONTENT)) element.setAttribute(attribute, `${USER_CONTENT}${value}`);
+    }
+  }
+  for (const link of root.querySelectorAll<HTMLAnchorElement>('a[href^="#"]')) {
+    const target = link.getAttribute("href")!.slice(1);
+    if (target && !target.startsWith("wallaby-") && !target.startsWith(USER_CONTENT)) link.setAttribute("href", `#${USER_CONTENT}${target}`);
+  }
+
   return sanitizeHtml(root.innerHTML, {
     allowedTags: sanitizeHtml.defaults.allowedTags.concat(["img", "figure", "figcaption", "video", "audio", "source", "iframe", "mark"]),
     allowedAttributes: {
@@ -687,16 +700,24 @@ function cleanupHtml(html: string, base: URL, options: ContentExtractorOptions, 
       source: ["src", "srcset", "type", "media"],
       video: ["src", "poster", "controls", "width", "height"],
       audio: ["src", "controls"],
-      iframe: ["src", "width", "height", "title", "allow", "allowfullscreen", "loading"],
+      iframe: ["src", "width", "height", "title", "allowfullscreen", "loading", "sandbox", "referrerpolicy"],
       time: ["datetime"],
     },
+    // Only the classes Wallaby styles article content with (and code languages): a page can't dress
+    // itself in the app's own classes (dialogs, overlays) to fake part of the interface.
+    allowedClasses: { "*": ["wallaby-*", "video-link", "transcript-*", "language-*"] },
     allowedSchemes: ["http", "https", "mailto"],
     allowedIframeHostnames: ["www.youtube.com", "youtube.com", "player.vimeo.com"],
     transformTags: {
       a: sanitizeHtml.simpleTransform("a", { rel: "noopener noreferrer" }, true),
+      // A video player runs its own scripts in its own origin, but can't open pop-ups, navigate the
+      // reader or ask for devices; the page's own `sandbox` and `allow` are replaced.
+      iframe: sanitizeHtml.simpleTransform("iframe", { sandbox: "allow-scripts allow-same-origin allow-presentation", referrerpolicy: "strict-origin-when-cross-origin" }, true),
     },
   }).trim();
 }
+
+const USER_CONTENT = "user-content-";
 
 function addFootnotes(root: Element, document: Document): void {
   const destinations = new Map<string, number>();

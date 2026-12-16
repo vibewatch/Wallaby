@@ -64,7 +64,7 @@ export default async function AdminPage() {
           <input name="name" required maxLength={100} placeholder="Display name" aria-label="New user display name" />
           <input name="username" required minLength={3} maxLength={50} pattern="[a-z0-9][a-z0-9._-]{2,49}" placeholder="username" aria-label="New user username" />
           <input name="email" required type="email" maxLength={320} placeholder="reader@example.com" aria-label="New user email" />
-          <input name="password" required type="password" minLength={8} maxLength={200} placeholder="Initial password" aria-label="New user password" autoComplete="new-password" />
+          <input name="password" required type="password" minLength={16} maxLength={72} placeholder="Initial password (16+ characters)" aria-label="New user password" autoComplete="new-password" />
           <select name="role" defaultValue="USER" aria-label="New user role"><option value="USER">Reader</option><option value="ADMIN">Administrator</option></select>
           <button className="primary-button">Create user</button>
         </form>
@@ -88,7 +88,7 @@ export default async function AdminPage() {
                   <button className="secondary-button">Set plan</button>
                 </ActionForm>
               )}
-              <details><summary>Reset password</summary><form action={resetManagedUserPassword.bind(null, user.id)}><input name="password" required type="password" minLength={8} maxLength={200} placeholder="New password" aria-label={`New password for ${user.username}`} /><button className="secondary-button">Reset</button></form></details>
+              <details><summary>Reset password</summary><form action={resetManagedUserPassword.bind(null, user.id)}><input name="password" required type="password" minLength={16} maxLength={72} placeholder="New password (16+ characters)" aria-label={`New password for ${user.username}`} /><button className="secondary-button">Reset</button></form></details>
               {user.id !== admin.id ? <form action={deleteManagedUser.bind(null, user.id)}><button className="text-danger" aria-label={`Delete user ${user.username}`}><Trash2 size={13} /> Delete</button></form> : <small>Current account</small>}
             </div>
           </article>)}
