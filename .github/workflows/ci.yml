@@ -38,26 +38,21 @@ jobs:
           BASE_REF: ${{ github.event.pull_request.base.ref }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           BEFORE: ${{ github.event.before }}
+        run: bash scripts/ci/scope.sh
+
+  workflows:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Validate workflow syntax and expressions
         run: |
-          set -Eeuo pipefail
-          all() { for k in full web extension android ios; do echo "$k=true" >> "$GITHUB_OUTPUT"; done; }
-          if [[ "$EVENT" == workflow_dispatch || "$BASE_REF" == main ]]; then all; exit 0; fi
-          base=${BASE_SHA:-$BEFORE}
-          if [[ -z "$base" || "$base" =~ ^0+$ ]] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then all; exit 0; fi
-          web=false extension=false android=false ios=false
-          while IFS= read -r file; do
-            case "$file" in
-              docs/*|*.md) ;;
-              apps/extension/*) extension=true ;;
-              apps/mobile/android/*) android=true ;;
-              apps/mobile/ios/*) ios=true ;;
-              apps/mobile/*) android=true ios=true ;;
-              .github/*|package.json|package-lock.json|scripts/*) web=true extension=true android=true ios=true ;;
-              *) web=true ;;
-            esac
-          done < <(git diff --name-only "$base" HEAD)
-          echo "full=false" >> "$GITHUB_OUTPUT"
-          for k in web extension android ios; do echo "$k=${!k}" | tee -a "$GITHUB_OUTPUT"; done
+          curl -fsSL --retry 3 https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz -o "$RUNNER_TEMP/actionlint.tar.gz"
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $RUNNER_TEMP/actionlint.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint" -color -shellcheck=
+      - name: Test CI change detection
+        run: node --test scripts/ci/scope.test.mjs
 
   extensions:
     needs: changes

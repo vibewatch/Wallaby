@@ -30,6 +30,17 @@ flowchart LR
 | `ios-release.yml` | called by `release.yml` | Archives the iOS app as an unsigned IPA, for re-signing with a sideloading tool ([apps/mobile/README.md](../../apps/mobile/README.md#ios-releases)). |
 | `ios-screenshots.yml` | by hand | Retakes the documentation's iOS screenshots. |
 
+CI always validates every workflow with checksum-pinned actionlint and tests its change-detection
+logic. On `dev`, changes limited to Dependabot configuration or the independent release, deployment,
+screenshot, and PR-title workflows do not run application jobs; their runtime behavior is checked
+when those workflows run. Changes to `ci.yml`, unknown GitHub configuration, or shared dependencies
+still run all platforms. Mixed changes retain the application checks they need. Pull requests into
+`main` and manual CI runs always run the full suite, regardless of changed paths or author.
+
+Dependabot groups its weekly GitHub Actions updates into one pull request into `dev`, so multiple
+Action upgrades share one set of checks. An upgrade in `ci.yml` still runs all platforms, and merging
+into `dev` still checks the resulting commit.
+
 ## Branches
 
 - **`dev`** takes every change. Dependabot's pull requests go to `dev`. Force-pushing and deleting
