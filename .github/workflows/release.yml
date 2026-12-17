@@ -72,7 +72,7 @@ jobs:
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.release.outputs.tag != ''
         with:
           name: notes
@@ -138,7 +138,7 @@ jobs:
             cp "apps/extension/dist/wallaby-$target.zip" "$RUNNER_TEMP/out/wallaby-extension-$target-${TAG#v}.zip"
           done
           (cd apps/obsidian/dist && zip -q -r "$RUNNER_TEMP/out/wallaby-obsidian-${TAG#v}.zip" .)
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-clients
           path: ${{ runner.temp }}/out/*
