@@ -84,9 +84,10 @@ Android uses the core's JVM build. iOS links it as the static framework
 - The day's highlight review is kept as last seen. An answer given offline
   leaves the list at once and is queued like any change; one the instance
   refuses (the highlight was deleted) is dropped.
-- Stored data is sealed. Android encrypts it with an AES-GCM key held in the
-  Keystore. iOS uses file protection until first unlock and excludes the files
-  from backups.
+- Stored data is sealed. Android encrypts it with an AES-GCM data key, which
+  is kept wrapped by a Keystore key and unwrapped once per process rather than
+  for every file (`KeystoreSealer`). iOS uses file protection until first
+  unlock and excludes the files from backups.
 - Background work keeps the queue, then the newest unread and starred
   articles, offline with their speech plans, within the reader's storage
   limit. Articles come 20 to a request (`GET /api/entries?ids=…`); their
