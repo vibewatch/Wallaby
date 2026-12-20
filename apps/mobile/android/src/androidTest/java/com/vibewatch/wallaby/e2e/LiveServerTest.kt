@@ -459,13 +459,18 @@ class LiveServerTest {
         waitFor(hasContentDescription("Show as text, to highlight"))
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val device = UiDevice.getInstance(instrumentation)
-        assertNotNull("the article", device.wait(Until.findObject(By.clazz("android.webkit.WebView")), 30_000))
         Thread.sleep(3_000)
         val density = instrumentation.targetContext.resources.displayMetrics.density
-        // Found again, and again if it goes stale: the web view may be made anew while the article settles.
-        val bounds = (1..5).firstNotNullOf { attempt ->
-            runCatching { device.wait(Until.findObject(By.clazz("android.webkit.WebView")), 10_000)!!.visibleBounds }
-                .getOrElse { if (attempt == 5) throw it else { Thread.sleep(500); null } }
+        // Read the live view instead of an accessibility node that can disappear after page load.
+        val bounds = android.graphics.Rect()
+        compose.waitUntil(30_000) {
+            var ready = false
+            scenario!!.onActivity {
+                val webView = webViewIn(it.window.decorView)
+                ready = webView != null && webView.progress == 100 && webView.isShown &&
+                    webView.getGlobalVisibleRect(bounds)
+            }
+            ready
         }
         device.click(bounds.centerX(), bounds.top + (260 * density).toInt())
         // Moved down to the note, in the app.
