@@ -194,7 +194,7 @@ Uploaded PDFs are limited to 50 MB and 500 pages; change that with `WALLABY_PDF_
 
 A bulk **Fetch again** from the library runs in the web process after the response and logs `entries.refetch.completed` with `fetched`, `incomplete`, and `failed` counts. A restart abandons the rest of a batch harmlessly; for whole-library reloads, prefer `npm run entries:reload`.
 
-With SMTP configured and `AUTH_URL` set, the sign-in page offers **Forgot your password?**. Reset emails are sent after the response so its timing does not reveal whether an account exists; a delivery failure is logged as `password_reset.delivery_failed` and the user sees the same confirmation, so alert on that event. Without SMTP, administrators reset passwords on the **Administration** page (`/entries/admin`).
+With instance email configured (the vibewatch/sendmail send API via `SENDMAIL_URL` and `SENDMAIL_TOKEN`, or SMTP) and `AUTH_URL` set, the sign-in page offers **Forgot your password?**. Reset emails are sent after the response so its timing does not reveal whether an account exists; a delivery failure is logged as `password_reset.delivery_failed` and the user sees the same confirmation, so alert on that event. Without instance email, administrators reset passwords on the **Administration** page (`/entries/admin`).
 
 SMTP delivery, authenticated publication login, and optional Chromium extraction depend on real external providers and must be smoke-tested with deployment-owned accounts. Browser extraction also requires `INSTALL_CHROMIUM=true` at image build time together with `WALLABY_BROWSER_RENDER=true` at runtime; ordinary HTTP extraction remains available when both are off.
 

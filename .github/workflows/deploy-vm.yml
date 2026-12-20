@@ -99,6 +99,7 @@ jobs:
           WALLABY_AI_TENANT_ID: ${{ vars.WALLABY_AI_TENANT_ID }}
           WALLABY_AI_CLIENT_ID: ${{ vars.WALLABY_AI_CLIENT_ID }}
           WALLABY_AI_CLIENT_SECRET: ${{ secrets.WALLABY_AI_CLIENT_SECRET }}
+          SENDMAIL_TOKEN: ${{ secrets.SENDMAIL_TOKEN }}
           REGISTRY_USER: ${{ github.actor }}
           REGISTRY_TOKEN: ${{ github.token }}
         run: node deploy/deploy-vm.mjs

@@ -30,7 +30,14 @@ const aiLines = Object.entries(ai).filter(([, value]) => value).map(([key, value
   if (/[\r\n]/.test(value)) throw new Error(`The AI setting ${key} must be a single line`);
   return `${key}=${value}\n`;
 });
-const applicationEnv = (process.env.APPLICATION_ENV || "").replace(/\n?$/, "\n") + aiLines.join("");
+/**
+ * Instance email goes through the vibewatch/sendmail send API on the same VM, reachable on the
+ * webstack-apps bridge gateway, with this repository's SENDMAIL_TOKEN secret.
+ */
+const sendmailToken = process.env.SENDMAIL_TOKEN;
+if (sendmailToken && !/^[A-Za-z0-9]{32,128}$/.test(sendmailToken)) throw new Error("SENDMAIL_TOKEN must be a single alphanumeric token");
+const sendmailLines = sendmailToken ? ["SENDMAIL_URL=http://172.30.0.1:10025\n", `SENDMAIL_TOKEN=${sendmailToken}\n`] : [];
+const applicationEnv = (process.env.APPLICATION_ENV || "").replace(/\n?$/, "\n") + aiLines.join("") + sendmailLines.join("");
 const files = {
   "deploy.sh": readFileSync(new URL("deploy-vm.sh", import.meta.url)),
   "compose.yml": readFileSync(new URL("docker-compose.vm.yml", import.meta.url)),
