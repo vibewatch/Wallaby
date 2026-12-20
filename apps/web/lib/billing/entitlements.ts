@@ -107,14 +107,15 @@ export const pendingArtifactLifetimeMs = 30 * 60_000;
  * until commit and SQLite serializes as a write) makes concurrent checks wait their turn, across
  * the web and worker processes. In flight are unexpired reservations and Studio items queued or
  * running; their credits count as spent.
+ * `reuse`, when supplied, rechecks an existing result under the lock before testing limits.
  */
-export async function claimAiCall<T>(userId: string, feature: AiFeature, credits: number, claim: (transaction: Prisma.TransactionClient) => Promise<T>, now = new Date()): Promise<T> {
+export async function claimAiCall<T>(userId: string, feature: AiFeature, credits: number, claim: (transaction: Prisma.TransactionClient) => Promise<T>, now = new Date(), reuse?: (transaction: Prisma.TransactionClient) => Promise<T | null>): Promise<T> {
   // Claims for one reader wait for each other; when the database can't take the claim in time (SQLite
   // locked by another writer, a transaction that couldn't start or conflicted), it is tried again, and
   // after that the reader is told to try again rather than shown a server error.
   for (let attempt = 1; ; attempt++) {
     try {
-      return await claimOnce(userId, feature, credits, claim, now);
+      return await claimOnce(userId, feature, credits, claim, now, reuse);
     } catch (error) {
       if (!contended(error)) throw error;
       if (attempt >= claimAttempts) throw new AiAccessError("busy", "Too many AI requests are starting at once. Try again in a moment.", feature);
@@ -132,11 +133,13 @@ function contended(error: unknown): boolean {
   return code === "P2028" || code === "P2034" || code === "P1008" || /database is locked|SQLITE_BUSY|Transaction already closed|could not serialize|deadlock/i.test(error.message);
 }
 
-async function claimOnce<T>(userId: string, feature: AiFeature, credits: number, claim: (transaction: Prisma.TransactionClient) => Promise<T>, now: Date): Promise<T> {
+async function claimOnce<T>(userId: string, feature: AiFeature, credits: number, claim: (transaction: Prisma.TransactionClient) => Promise<T>, now: Date, reuse?: (transaction: Prisma.TransactionClient) => Promise<T | null>): Promise<T> {
   let refusedByPlan = false;
   try {
     return await db.$transaction(async (transaction) => {
       await transaction.$executeRaw`UPDATE "User" SET "sessionVersion" = "sessionVersion" WHERE "id" = ${userId}`;
+      const existing = await reuse?.(transaction);
+      if (existing != null) return existing;
       const state = await planState(userId, now, transaction);
       if (!state.plan.features.includes(feature)) {
         refusedByPlan = true;
@@ -183,6 +186,18 @@ export function expiredAiReservations(now: Date) {
 export async function chargeCredits(userId: string, feature: AiFeature, credits: number, tokens: { input?: number; output?: number } = {}): Promise<void> {
   await db.aiUsage.create({ data: { userId, feature, credits, inputTokens: tokens.input ?? 0, outputTokens: tokens.output ?? 0 } });
   await recordUsageEvent(userId, "studio_feature_used", { feature });
+}
+
+/** Publishes a reserved artifact and its charge together, under the same lock as new claims. */
+export async function completeAiCall<T>(userId: string, feature: AiFeature, credits: number, tokens: { input?: number; output?: number } | undefined, complete: (transaction: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+  const result = await db.$transaction(async (transaction) => {
+    await transaction.$executeRaw`UPDATE "User" SET "sessionVersion" = "sessionVersion" WHERE "id" = ${userId}`;
+    const completed = await complete(transaction);
+    await transaction.aiUsage.create({ data: { userId, feature, credits, inputTokens: tokens?.input ?? 0, outputTokens: tokens?.output ?? 0 } });
+    return completed;
+  }, { maxWait: 10_000, timeout: 15_000 });
+  await recordUsageEvent(userId, "studio_feature_used", { feature });
+  return result;
 }
 
 /** An administrator's grant: the plan applies until changed, with calendar-month credits. A Stripe subscription is left to Stripe. */

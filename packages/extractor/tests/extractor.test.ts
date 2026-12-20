@@ -4,6 +4,24 @@ import { PDFDocument, StandardFonts } from "pdf-lib";
 import { Extractor, type Fetcher, type FetchRequestOptions } from "../src";
 
 describe("Extractor", () => {
+  it("extracts redirected content with the final site's rules rather than the source site's", async () => {
+    const extractor = new Extractor({
+      fetcher: {
+        async fetch() {
+          return htmlResponse(new URL("https://destination.example/final"),
+            "<html><body><div id='source'>Wrong source text.</div><article><h1>Final title</h1><p>Final article text.</p></article></body></html>");
+        },
+      },
+      siteConfigs: {
+        "source.example.txt": "body: //div[@id='source']\ntitle: //div[@id='source']\nautodetect_on_failure: no",
+        "destination.example.txt": "body: //article\ntitle: //h1\nautodetect_on_failure: no",
+      },
+    });
+    const content = await extractor.fetchContent("https://source.example/story");
+    expect(content.title).toBe("Final title");
+    expect(content.html).toContain("Final article text.");
+    expect(content.html).not.toContain("Wrong source text.");
+  });
   it("returns readable content through an injectable transport", async () => {
     const fetcher: Fetcher = {
       async fetch() {

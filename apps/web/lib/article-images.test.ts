@@ -4,9 +4,11 @@ import { join, resolve } from "node:path";
 
 import type { Fetcher } from "@wallaby/extractor";
 import sharp from "sharp";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { captureArticleImages, resolveMediaPath } from "./article-images";
+
+vi.mock("@/lib/log", () => ({ log: vi.fn() }));
 
 let redPng: Buffer;
 let bluePng: Buffer;

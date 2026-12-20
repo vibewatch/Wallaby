@@ -723,6 +723,9 @@ test("two-factor authentication supports TOTP, trusted devices, recovery, and di
     // Each authenticator code is accepted once, and only codes newer than the last one used, so the codes
     // this test enters step forward: the previous step's at setup, then the current and the next one at the
     // two sign-ins. Each is within the allowed drift and newer than the last, however long the test takes.
+    // A previous-step code expires at the next boundary; leave time for the form action to reach the server.
+    const stepRemainingMs = 30_000 - Date.now() % 30_000;
+    if (stepRemainingMs < 5_000) await new Promise((resolve) => setTimeout(resolve, stepRemainingMs + 100));
     await section.getByLabel("Current six-digit code").fill(generateTotp(secret, Date.now() - 30_000));
     await section.getByRole("button", { name: "Enable authenticator codes" }).click();
     await expect(page).toHaveURL(/\/auth\/signin/);

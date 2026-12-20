@@ -75,6 +75,18 @@ cd apps/mobile   # or, from the repository root: npm run mobile:build
 ./gradlew :android:assembleDebug               # android/build/outputs/apk/debug/android-debug.apk
 ```
 
+Focused offline-queue, playback-start, and account-lifetime regressions:
+
+```sh
+./gradlew :shared:jvmTest --tests '*LibraryTest' --tests '*LibraryListenBackendTest' --tests '*ListenSessionTest' --tests '*LibraryModelTest' --tests '*OfflineStoreThreadsTest'
+# On a device/emulator, without a live Wallaby server:
+./gradlew :android:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.vibewatch.wallaby.app.AccountGraphTest
+```
+
+Account switches join the previous graph's loads (including its library list and
+background workers) before clearing the shared offline store. Late token
+rejections from an obsolete graph cannot disconnect its replacement.
+
 The build fetches the voice model (8.5 MB) from Hugging Face, pinned to one
 revision and checked by SHA-256, or takes it from `apps/web/public/tts/` when the
 web app has fetched it; set `WALLABY_TTS_MODEL_BASE_URL` to use a mirror. The shared

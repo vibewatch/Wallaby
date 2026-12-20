@@ -68,6 +68,27 @@ describe("HttpFetcher archive fallback", () => {
     for (const request of requests.filter(({ url }) => url.startsWith("https://web.archive.org/"))) expect(request.headers["x-site-header"]).toBeUndefined();
   });
 
+  it("continues to the archive when browser rendering throws, preserving the render error if no capture exists", async () => {
+    const error = new Error("Chromium could not launch");
+    const render = vi.fn().mockRejectedValue(error);
+    installFetch((url) => archive(url) ?? { status: 403, body: CHALLENGE });
+    const fetcher = new HttpFetcher({ ...options, browserRender: true, render });
+    expect((await fetcher.fetch(new URL(`${ORIGIN}/story`))).body).toContain("The archived article text");
+    expect(render).toHaveBeenCalledOnce();
+
+    installFetch((url) => url.startsWith("https://web.archive.org/") ? { status: 404 } : { status: 403, body: CHALLENGE });
+    await expect(fetcher.fetch(new URL(`${ORIGIN}/story`))).rejects.toBe(error);
+    await expect(new HttpFetcher({ ...options, archiveFallback: false, browserRender: true, render }).fetch(new URL(`${ORIGIN}/story`))).rejects.toBe(error);
+  });
+
+  it("never renders or archives a rejected private address", async () => {
+    const render = vi.fn().mockRejectedValue(new Error("Browser failed"));
+    const requests = installFetch(() => ({ status: 403, body: CHALLENGE }));
+    await expect(new HttpFetcher({ ...options, browserRender: true, render }).fetch(new URL("http://10.0.0.8/story"))).rejects.toThrow(/non-public address/);
+    expect(render).not.toHaveBeenCalled();
+    expect(requests).toHaveLength(0);
+  });
+
   it("reads a page the origin removed or cannot serve, and returns the origin's answer when nothing was captured", async () => {
     installFetch((url) => archive(url) ?? { status: 404, body: "gone" });
     expect((await new HttpFetcher(options).fetch(new URL(`${ORIGIN}/story`))).archive?.capturedAt).toBe("2024-03-02T10:15:00.000Z");

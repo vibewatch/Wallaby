@@ -56,8 +56,9 @@ function serially<T>(operation: () => Promise<T>): Promise<T> {
 }
 
 /** Keeps a save for later; a page already waiting is replaced by the newer save. Returns how many wait. */
-export function enqueueSave(save: Omit<PendingSave, "queuedAt" | "attempts">, now = Date.now()): Promise<number> {
+export function enqueueSave(save: Omit<PendingSave, "queuedAt" | "attempts">, now = Date.now(), current = () => true): Promise<number> {
   return serially(async () => {
+    if (!current()) throw new Error("The connection changed. Reconnect before saving.");
     const content = save.content !== undefined && save.content.length <= PENDING_CONTENT_LIMIT ? save.content : undefined;
     const item: PendingSave = {
       url: save.url, instance: save.instance, ...(save.changes ? { changes: save.changes } : {}), ...(content === undefined ? {} : { content }), queuedAt: now, attempts: 0,
@@ -69,6 +70,8 @@ export function enqueueSave(save: Omit<PendingSave, "queuedAt" | "attempts">, no
   });
 }
 
+let retrying: { promise: Promise<{ saved: number; remaining: number }>; current: () => boolean } | undefined;
+
 /**
  * Sends the waiting saves made for the client's instance, oldest first; saves made for another
  * instance are dropped. A save that goes through leaves the queue; one the instance refuses for good
@@ -78,38 +81,65 @@ export function enqueueSave(save: Omit<PendingSave, "queuedAt" | "attempts">, no
  * The run moves past it to the next save. It stops, keeping the rest, at the first save that
  * can't reach the instance or whose token needs reconnecting: the others would fail the same way.
  */
-export function retryPendingSaves(client: WallabyClient, now = () => Date.now()): Promise<{ saved: number; remaining: number }> {
-  return serially(async () => {
-    const queue = (await pendingSaves()).filter((item) => item.instance === client.baseUrl);
-    const kept: PendingSave[] = [];
-    const note = async (item: PendingSave, message: string) => {
-      const notes = [{ url: item.url, title: item.changes?.title.trim() || item.url, message, at: now() }, ...await failedSaves(now())].slice(0, FAILED_LIMIT);
-      await api.storage.local.set({ [FAILED_KEY]: notes });
-    };
+export function retryPendingSaves(client: WallabyClient, now = () => Date.now(), current = () => true): Promise<{ saved: number; remaining: number }> {
+  if (retrying?.current()) return retrying.promise;
+  const run = async () => {
+    const queue = await serially(async () => {
+      if (!current()) return [];
+      const pending = await pendingSaves();
+      const queue = pending.filter((item) => item.instance === client.baseUrl);
+      if (queue.length !== pending.length) {
+        if (queue.length) await api.storage.local.set({ [PENDING_KEY]: queue });
+        else {
+          await api.storage.local.remove(PENDING_KEY);
+          await api.alarms.clear(RETRY_ALARM);
+        }
+      }
+      return queue;
+    });
     let saved = 0;
-    while (queue.length) {
-      const item = queue[0]!;
+    for (const item of queue) {
+      if (!current()) break;
+      let keep: PendingSave | undefined;
+      let failure: string | undefined;
+      let stop = false;
       try {
         await client.save(item.url, item.changes, item.content);
         saved++;
       } catch (error) {
-        if (refused(error)) await note(item, error.message);
+        if (refused(error)) failure = error.message;
         else if (error instanceof ApiError && error.status !== null && error.retryable) {
           const attempts = item.attempts + 1;
-          if (attempts < PENDING_ATTEMPTS && now() - item.queuedAt < PENDING_DAYS * 86_400_000) kept.push({ ...item, attempts });
-          else await note(item, error.message);
-        } else break;
+          if (attempts < PENDING_ATTEMPTS && now() - item.queuedAt < PENDING_DAYS * 86_400_000) keep = { ...item, attempts };
+          else failure = error.message;
+        } else stop = true;
       }
-      queue.shift();
-      await api.storage.local.set({ [PENDING_KEY]: [...kept, ...queue] });
+      if (stop) break;
+      await serially(async () => {
+        if (!current()) return;
+        const pending = await pendingSaves();
+        const index = pending.findIndex((candidate) => candidate.url === item.url && candidate.instance === item.instance &&
+          candidate.queuedAt === item.queuedAt && candidate.attempts === item.attempts &&
+          candidate.content === item.content && JSON.stringify(candidate.changes) === JSON.stringify(item.changes));
+        if (index < 0) return;
+        if (failure) {
+          const notes = [{ url: item.url, title: item.changes?.title.trim() || item.url, message: failure, at: now() }, ...await failedSaves(now())].slice(0, FAILED_LIMIT);
+          await api.storage.local.set({ [FAILED_KEY]: notes });
+        }
+        if (keep) pending[index] = keep;
+        else pending.splice(index, 1);
+        if (pending.length) await api.storage.local.set({ [PENDING_KEY]: pending });
+        else {
+          await api.storage.local.remove(PENDING_KEY);
+          await api.alarms.clear(RETRY_ALARM);
+        }
+      });
     }
-    const remaining = [...kept, ...queue];
-    if (!remaining.length) {
-      await api.storage.local.remove(PENDING_KEY);
-      await api.alarms.clear(RETRY_ALARM);
-    } else await api.storage.local.set({ [PENDING_KEY]: remaining });
-    return { saved, remaining: remaining.length };
-  });
+    return { saved, remaining: (await pendingSaves()).length };
+  };
+  const promise = run().finally(() => { if (retrying?.promise === promise) retrying = undefined; });
+  retrying = { promise, current };
+  return promise;
 }
 
 /** Drops the waiting saves made for another instance, when the reader connects to `instance`. */

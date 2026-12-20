@@ -13,11 +13,20 @@ import com.vibewatch.wallaby.work.BackgroundWork
 import java.util.concurrent.Executors
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** Holds the connection and its [AppGraph] for every screen, the playback service, and background work. */
 class WallabyApplication : Application() {
     private val connections by lazy { ConnectionStore(this) }
     private val mutableGraph = MutableStateFlow<AppGraph?>(null)
+    private val transitions = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val transitionLock = Mutex()
     val graphs: StateFlow<AppGraph?> get() = mutableGraph
     /** Set when the instance rejected the token, for the connect screen to explain. */
     val rejected = MutableStateFlow<String?>(null)
@@ -77,16 +86,22 @@ class WallabyApplication : Application() {
         }
 
     fun connect(connection: Connection) {
+        transitions.launch { transitionLock.withLock { connectNow(connection) } }
+    }
+
+    private suspend fun connectNow(connection: Connection) {
         // Another instance or another account on it (a connect link, signing in as someone else): what
         // this phone keeps, and changes not yet sent, belong to the one before. They are parked for it
         // (sent if the phone connects as it again), so the new one never receives them; the pictures
         // and pages cached for it go.
-        mutableGraph.value?.takeIf { it.connection.owner != connection.owner }?.let { previous ->
+        mutableGraph.value?.let { previous ->
             BackgroundWork.cancel(this)
-            previous.close()
-            previous.library.clearKeepingChanges()
             mutableGraph.value = null
-            forgetCachedPages()
+            previous.close()
+            if (previous.connection.owner != connection.owner) {
+                previous.library.clearKeepingChanges()
+                forgetCachedPages()
+            }
         }
         connections.save(connection)
         rejected.value = null
@@ -97,12 +112,17 @@ class WallabyApplication : Application() {
      * Disconnecting forgets the token and everything kept offline. When the instance refused the token
      * ([keepChanges]), changes made offline stay, with the key they are sealed with, and are sent once
      * the phone connects to that instance again.
+     * The returned job completes after the graph has stopped and its storage has been cleared.
      */
-    fun disconnect(keepChanges: Boolean = false) {
+    fun disconnect(keepChanges: Boolean = false): Job =
+        transitions.launch { transitionLock.withLock { disconnectNow(keepChanges) } }
+
+    private suspend fun disconnectNow(keepChanges: Boolean) {
         // Background work and the graph stop first, so nothing writes into the store while it is deleted.
         BackgroundWork.cancel(this)
-        mutableGraph.value?.let { it.close(); if (keepChanges) it.library.clearKeepingChanges() else it.library.clear() }
+        val previous = mutableGraph.value
         mutableGraph.value = null
+        previous?.let { it.close(); if (keepChanges) it.library.clearKeepingChanges() else it.library.clear() }
         connections.clear()
         if (!keepChanges) KeystoreSealer.forget(filesDir)
         forgetCachedPages()
@@ -111,11 +131,18 @@ class WallabyApplication : Application() {
 
     private fun open(connection: Connection) {
         PreviewImages.instanceHost = com.vibewatch.wallaby.core.api.hostOf(connection.baseUrl)
-        mutableGraph.value?.close()
-        mutableGraph.value = AppGraph(this, connection) {
-            rejected.value = connection.baseUrl
-            disconnect(keepChanges = true)
-        }.also { it.narrator.setFollowing(visible) }
+        val opened = AppGraph(this, connection) {}
+        opened.api.onRejected = {
+            transitions.launch {
+                transitionLock.withLock {
+                    if (mutableGraph.value === opened) {
+                        rejected.value = connection.baseUrl
+                        disconnectNow(keepChanges = true)
+                    }
+                }
+            }
+        }
+        mutableGraph.value = opened.also { it.narrator.setFollowing(visible) }
         BackgroundWork.schedule(this)
     }
 }

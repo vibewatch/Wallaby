@@ -303,16 +303,21 @@ function mapImageSources(html: string, previewPicture: string | null, rewrite: (
 }
 
 export async function deleteEntriesWithMedia(userId: string, where: Prisma.EntryWhereInput): Promise<number> {
-  const entries = await db.entry.findMany({ where: { AND: [{ userId }, where] }, select: { id: true } });
-  if (!entries.length) return 0;
-  const ids = entries.map((entry) => entry.id);
-  const generated = await db.aiArtifact.findMany({ where: { userId, entryId: { in: ids }, mediaPath: { not: null } }, select: { mediaPath: true } });
-  const result = await db.entry.deleteMany({ where: { userId, id: { in: ids } } });
+  const { ids, generated, count } = await db.$transaction(async (transaction) => {
+    const entries = await transaction.entry.findMany({ where: { AND: [{ userId }, where] }, select: { id: true } });
+    const ids = entries.map((entry) => entry.id);
+    if (!ids.length) return { ids, generated: [], count: 0 };
+    const generated = await transaction.aiArtifact.findMany({ where: { userId, entryId: { in: ids }, mediaPath: { not: null } }, select: { mediaPath: true } });
+    const annotations = await transaction.annotation.findMany({ where: { userId, entryId: { in: ids } }, select: { id: true, entryId: true } });
+    if (annotations.length) await transaction.annotationDeletion.createMany({ data: annotations.map((annotation) => ({ ...annotation, userId })) });
+    const result = await transaction.entry.deleteMany({ where: { userId, id: { in: ids } } });
+    return { ids, generated, count: result.count };
+  });
   await Promise.allSettled([
     ...ids.map((entryId) => removeEntryMediaDirectory(userId, entryId)),
     ...generated.map(({ mediaPath }) => rm(resolveMediaPath(mediaPath!, getMediaRoot()), { force: true })),
   ]);
-  return result.count;
+  return count;
 }
 
 async function removeEntryMediaDirectory(userId: string, entryId: string, mediaRoot = getMediaRoot()): Promise<void> {

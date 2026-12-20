@@ -1,5 +1,5 @@
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: { name: "release", include: ["**/*.test.mjs"] },
+  test: { name: "release", include: ["**/*.test.mjs"], exclude: ["**/scripts/ci/**"] },
 });

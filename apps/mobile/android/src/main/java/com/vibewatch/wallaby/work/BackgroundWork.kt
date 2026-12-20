@@ -23,12 +23,14 @@ import androidx.work.WorkerParameters
 import com.vibewatch.wallaby.MainActivity
 import com.vibewatch.wallaby.R
 import com.vibewatch.wallaby.app.wallaby
+import com.vibewatch.wallaby.app.AppGraph
 import com.vibewatch.wallaby.core.api.WallabyException
 import com.vibewatch.wallaby.core.speech.NarrationVoice
 import com.vibewatch.wallaby.core.studio.BriefingNotice
 import com.vibewatch.wallaby.core.studio.BriefingNotices
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 
@@ -74,6 +76,11 @@ object BackgroundWork {
 class PrefetchWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result {
         val graph = applicationContext.wallaby.graph ?: return Result.success()
+        val work = graph.scope.async(Dispatchers.IO) { prefetch(graph) }
+        return try { work.await() } finally { work.cancel() }
+    }
+
+    private suspend fun prefetch(graph: AppGraph): Result {
         if (!graph.offlineSettings.enabled) return Result.success()
         return try {
             graph.store.limitBytes = graph.offlineSettings.limitMb * 1024L * 1024L
@@ -95,6 +102,11 @@ class PrefetchWorker(context: Context, parameters: WorkerParameters) : Coroutine
 class BriefingWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result {
         val graph = applicationContext.wallaby.graph ?: return Result.success()
+        val work = graph.scope.async(Dispatchers.IO) { briefing(graph) }
+        return try { work.await() } finally { work.cancel() }
+    }
+
+    private suspend fun briefing(graph: AppGraph): Result {
         // Today's briefing is settled and was announced (or needn't be): nothing to ask the instance
         // until tomorrow, so the hourly check costs no network and no work.
         val seen = applicationContext.getSharedPreferences("briefing", Context.MODE_PRIVATE)

@@ -268,7 +268,7 @@ class MainActivity : FragmentActivity() {
     private fun App(graph: AppGraph) {
         // Keyed by the whole connection, so reconnecting with a new token never reuses the old list.
         val key = "${graph.connection.baseUrl} ${graph.connection.token.hashCode()}"
-        val model = viewModel<LibraryViewModel>(key = key, factory = factory { LibraryViewModel(graph.library, LibraryOrders(applicationContext)) }).library
+        val model = viewModel<LibraryViewModel>(key = key, factory = factory { LibraryViewModel(graph.library, LibraryOrders(applicationContext), graph.scope) }).library
         // The open screens, most recent last: "queue", "settings", "feeds", "passage", or "entry:<id>[:<paragraph>]".
         var stack by rememberSaveable(key) { mutableStateOf(listOf<String>()) }
         requestedRoute.value?.let { route -> if (stack.lastOrNull() != route) stack = stack + route; requestedRoute.value = null }

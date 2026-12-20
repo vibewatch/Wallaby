@@ -182,20 +182,26 @@ export class HttpFetcher implements Fetcher {
       }
     }
 
+    let renderError: unknown;
     if (chain.rotate && this.options.browserRender) {
       const render = this.options.render ?? renderViaBrowser;
-      const { status, html } = await render(url, this.options.requestTimeoutMs);
-      if (status < 400 && !looksLikeBotChallenge(html, status)) {
-        return {
-          body: html,
-          url: url.toString(),
-          status: status || 200,
-          headers: { "content-type": "text/html" },
-          mimeType: "text/html",
-          setCookies: request.cookieJar ? undefined : cookieJar.getCookiesSync(url.toString()).map((cookie) => cookie.cookieString()),
-        };
+      await assertPublicUrl(url);
+      try {
+        const { status, html } = await render(url, this.options.requestTimeoutMs);
+        if (status < 400 && !looksLikeBotChallenge(html, status)) {
+          return {
+            body: html,
+            url: url.toString(),
+            status: status || 200,
+            headers: { "content-type": "text/html" },
+            mimeType: "text/html",
+            setCookies: request.cookieJar ? undefined : cookieJar.getCookiesSync(url.toString()).map((cookie) => cookie.cookieString()),
+          };
+        }
+        firstChallenge ??= new FetchHttpError(status || 403, url.toString());
+      } catch (error) {
+        renderError = error;
       }
-      firstChallenge ??= new FetchHttpError(status || 403, url.toString());
     }
 
     if (chain.archive) {
@@ -205,7 +211,7 @@ export class HttpFetcher implements Fetcher {
 
     // Without the identity chain, the site's own refusal is the answer, as it is with no fallback at all.
     if (!chain.rotate && refusal) return refusal;
-    throw firstChallenge ?? new Error(`All fetch strategies failed for ${url.toString()}`);
+    throw renderError ?? firstChallenge ?? new Error(`All fetch strategies failed for ${url.toString()}`);
   }
 
   /**

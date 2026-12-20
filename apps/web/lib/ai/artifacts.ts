@@ -9,9 +9,9 @@ import {
   type BriefingHighlight, IllustrationSchema, illustrationInstruction, PodcastSchema, podcastInstruction, studioDocuments, studioKinds, studioSystemPrompt,
   SummarySchema, summaryInstruction, type StudioKind,
 } from "@/lib/ai/prompts";
-import { formatSources, loadSources, SourceNotFoundError, SourcesTooLongError } from "@/lib/ai/sources";
+import { articleParagraphs, formatSources, loadSources, sourceFingerprint, SourceNotFoundError, SourcesTooLongError } from "@/lib/ai/sources";
 import { translateParagraphs, TranslationMismatchError } from "@/lib/ai/translation";
-import { AiAccessError, chargeCredits, claimAiCall } from "@/lib/billing/entitlements";
+import { AiAccessError, completeAiCall, claimAiCall } from "@/lib/billing/entitlements";
 import { featureCredits, featureLabels, translationCredits, type AiFeature } from "@/lib/billing/plans";
 import { languageName, normalizeLanguage, translationLanguage } from "@/lib/translation-language";
 import { log } from "@/lib/log";
@@ -45,6 +45,26 @@ export const artifactLabels: Record<ArtifactKind, string> = {
 /** Kinds that describe one article only, and are kept once made rather than made again. */
 const entryOnlyKinds = new Set<ArtifactKind>(["summary", "translation"]);
 
+function translationFingerprint(artifact: AiArtifact): string | undefined {
+  return (artifact.options as { sourceFingerprint?: string } | null)?.sourceFingerprint;
+}
+
+const changedSourceMessage = "The article changed since this translation was requested. Translate it again.";
+
+/** Old translations, including jobs still running, must not be shown for a changed article. */
+export async function invalidateStaleTranslations(userId: string, entryId: string, client: Prisma.TransactionClient = db): Promise<string> {
+  const entry = await client.entry.findFirst({ where: { id: entryId, userId }, select: { title: true, content: true } });
+  if (!entry) throw new SourceNotFoundError("entry");
+  const fingerprint = sourceFingerprint(entry.title, articleParagraphs(entry.content));
+  const translations = await client.aiArtifact.findMany({ where: { userId, entryId, kind: "translation", status: { in: ["queued", "running", "ready"] } } });
+  const stale = translations.filter((artifact) => translationFingerprint(artifact) !== fingerprint);
+  if (stale.length) await client.aiArtifact.updateMany({
+    where: { id: { in: stale.map(({ id }) => id) }, status: { in: ["queued", "running", "ready"] } },
+    data: { status: "failed", error: changedSourceMessage, lockedAt: null },
+  });
+  return fingerprint;
+}
+
 export class ArtifactRequestError extends Error {
   constructor(message: string) {
     super(message);
@@ -68,7 +88,8 @@ async function requestedLanguage(userId: string, language: string | undefined): 
  * Queues something to generate, after checking the reader's plan and credits. A request that is
  * already queued or running is returned instead of repeated, and a summary or translation that
  * exists is reused unless the reader asks for a new one. A translation is one per article and
- * language, and costs by the article's length.
+ * language and readable source fingerprint, and costs by the article's length. Source changes
+ * invalidate queued, running, and completed translations; a stale generation is never charged.
  */
 export async function requestArtifact(userId: string, kind: ArtifactKind, target: Target, options: { regenerate?: boolean; language?: string; minutes?: number; highlights?: BriefingHighlight[] } = {}): Promise<AiArtifact> {
   const entryId = target.entryId || null;
@@ -80,24 +101,32 @@ export async function requestArtifact(userId: string, kind: ArtifactKind, target
 
   const language = kind === "translation" ? await requestedLanguage(userId, options.language) : null;
   const where = { userId, entryId, notebookId, kind, language };
+  const fingerprint = kind === "translation" ? await invalidateStaleTranslations(userId, entryId!) : undefined;
+  const cached = async (client: Prisma.TransactionClient): Promise<AiArtifact | null> => {
+    const pending = await client.aiArtifact.findFirst({ where: { ...where, status: { in: ["queued", "running"] } }, orderBy: { createdAt: "desc" } });
+    if (pending) return pending;
+    return entryOnlyKinds.has(kind) && !options.regenerate
+      ? client.aiArtifact.findFirst({ where: { ...where, status: "ready" }, orderBy: { createdAt: "desc" } })
+      : null;
+  };
   // A claim abandoned by a stopped process must not stand in for a new request.
   await recoverStaleArtifacts(where);
-  const pending = await db.aiArtifact.findFirst({ where: { ...where, status: { in: ["queued", "running"] } }, orderBy: { createdAt: "desc" } });
-  if (pending) return pending;
-  if (entryOnlyKinds.has(kind) && !options.regenerate) {
-    const ready = await db.aiArtifact.findFirst({ where: { ...where, status: "ready" }, orderBy: { createdAt: "desc" } });
-    if (ready) return ready;
-  }
+  const existing = await cached(db);
+  if (existing) return existing;
 
   const { sources } = await loadSources(userId, { entryId, notebookId });
+  if (fingerprint && sourceFingerprint(sources[0].title, sources[0].paragraphs) !== fingerprint) throw new ArtifactRequestError(changedSourceMessage);
   if (!sources.some((source) => source.paragraphs.length)) throw new ArtifactRequestError("There is no readable text to work from yet");
   const credits = kind === "translation" ? translationCredits(sources[0].paragraphs.reduce((total, paragraph) => total + paragraph.length, 0)) : featureCredits[feature];
   const minutes = kind === "audio_overview" ? options.minutes : undefined;
   const highlights = kind === "audio_overview" && options.highlights?.length ? options.highlights : undefined;
   // Queued and running items hold their place among the reader's AI calls in flight, and their credits.
   return claimAiCall(userId, feature, credits, (transaction) => transaction.aiArtifact.create({
-    data: { ...where, credits, ...(minutes || highlights ? { options: { ...(minutes ? { minutes } : {}), ...(highlights ? { highlights } : {}) } } : {}) },
-  }));
+    data: { ...where, credits, ...(minutes || highlights || fingerprint ? { options: { ...(minutes ? { minutes } : {}), ...(highlights ? { highlights } : {}), ...(fingerprint ? { sourceFingerprint: fingerprint } : {}) } } : {}) },
+  }), new Date(), async (transaction) => {
+    if (kind === "translation" && await invalidateStaleTranslations(userId, entryId!, transaction) !== fingerprint) throw new ArtifactRequestError(changedSourceMessage);
+    return cached(transaction);
+  });
 }
 
 type Generated = { title?: string; content?: Prisma.InputJsonValue; media?: { data: Buffer; extension: "webp"; type: string }; usage?: Usage };
@@ -106,6 +135,7 @@ async function generate(artifact: AiArtifact, signal?: AbortSignal): Promise<Gen
   const kind = artifact.kind as ArtifactKind;
   const { title, sources } = await loadSources(artifact.userId, { entryId: artifact.entryId, notebookId: artifact.notebookId });
   if (kind === "translation") {
+    if (translationFingerprint(artifact) !== sourceFingerprint(title, sources[0]?.paragraphs ?? [])) throw new ArtifactRequestError(changedSourceMessage);
     const language = artifact.language ?? translationLanguage(null);
     const { content, usage } = await translateParagraphs(title, sources[0]?.paragraphs ?? [], language, { signal });
     return { title: `${languageName(language)} translation of ${title}`, content, usage };
@@ -191,18 +221,25 @@ async function runClaimedArtifact(artifact: AiArtifact, signal: AbortSignal | un
       mediaPath = aiMediaPath(artifact.userId, artifact.id, generated.media.extension);
       await writeAiMedia(mediaPath, generated.media.data);
     }
-    const ready = await db.aiArtifact.update({
-      where: { id },
-      data: {
-        status: "ready", title: generated.title?.slice(0, 300), content: generated.content, error: null, completedAt: new Date(), lockedAt: null,
-        mediaPath, mediaType: generated.media?.type ?? null, mediaBytes: generated.media?.data.length ?? null
-      },
+    const ready = await completeAiCall(artifact.userId, featureOf(artifact.kind as ArtifactKind), artifact.credits, generated.usage, async (transaction) => {
+      const current = await transaction.aiArtifact.findUniqueOrThrow({ where: { id } });
+      if (current.status !== "running" || current.attempts !== artifact.attempts) throw new ArtifactRequestError("This generation is no longer running.");
+      if (artifact.kind === "translation") {
+        const { title, sources } = await loadSources(artifact.userId, { entryId: artifact.entryId }, transaction);
+        if (translationFingerprint(artifact) !== sourceFingerprint(title, sources[0]?.paragraphs ?? [])) throw new ArtifactRequestError(changedSourceMessage);
+      }
+      return transaction.aiArtifact.update({
+        where: { id },
+        data: {
+          status: "ready", title: generated.title?.slice(0, 300), content: generated.content, error: null, completedAt: new Date(), lockedAt: null,
+          mediaPath, mediaType: generated.media?.type ?? null, mediaBytes: generated.media?.data.length ?? null
+        },
+      });
     }).catch(async (error) => {
       // The entry or notebook was deleted while this ran; its media goes with it.
       await removeAiMedia(mediaPath);
       throw error;
     });
-    await chargeCredits(artifact.userId, featureOf(artifact.kind as ArtifactKind), artifact.credits, generated.usage);
     providerOutage.failures = 0;
     providerOutage.until = 0;
     return { artifact: ready, outcome: "succeeded" };
@@ -214,7 +251,7 @@ async function runClaimedArtifact(artifact: AiArtifact, signal: AbortSignal | un
     }
     if (retryProviderOutages && await requeueForOutage(artifact, error)) return { artifact: null, outcome: "retried" };
     log("error", "ai.artifact.failed", { artifactId: artifact.id, kind: artifact.kind, attempts: artifact.attempts }, error);
-    await db.aiArtifact.updateMany({ where: { id }, data: { status: "failed", error: failureMessage(error), lockedAt: null } });
+    await db.aiArtifact.updateMany({ where: { id, status: "running", attempts: artifact.attempts }, data: { status: "failed", error: failureMessage(error), lockedAt: null } });
     return { artifact: await db.aiArtifact.findUnique({ where: { id } }), outcome: "failed" };
   } finally {
     clearInterval(renewal);

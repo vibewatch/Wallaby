@@ -94,12 +94,13 @@ export async function syncHighlights(
       const markdown = await client.markdown(entryId);
       if (markdown === null) continue; // The article was deleted; its note stays as it is.
       let path = notes[entryId];
-      if (!path) {
+      let existing = path ? await store.read(path) : null;
+      if (!path || existing === null) {
         found ??= await store.byEntry();
-        path = found.get(entryId) ?? await freePath(store, folder, noteName(title!), taken);
+        path = found.get(entryId) ?? path ?? await freePath(store, folder, noteName(title!), taken);
         taken.add(path.toLowerCase());
+        existing = await store.read(path);
       }
-      const existing = await store.read(path);
       const content = noteContent(existing, markdown, entryId);
       if (content !== existing) {
         await store.write(path, content);

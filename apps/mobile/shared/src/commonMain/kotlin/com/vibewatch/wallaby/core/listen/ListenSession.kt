@@ -121,6 +121,8 @@ class ListenSession(
     val state: ListenState get() = flow.value
 
     private var sleepJob: Job? = null
+    private var startJob: Job? = null
+    private var generation = 0L
     private var lastReport = Long.MIN_VALUE
     private var reportedParagraph = -1
     private var playingSince: Long? = null
@@ -142,19 +144,24 @@ class ListenSession(
      * can't be played (its text didn't load, say) is skipped for the next, a few in a row at most.
      */
     private fun start(track: Track, from: Int?, notice: String?) {
+        val request = ++generation
+        startJob?.cancel()
+        narrator.stop()
         flushUsage()
         reportedParagraph = -1
         lastReport = Long.MIN_VALUE
         flow.update { it.copy(track = track, notice = notice) }
-        scope.launch {
+        startJob = scope.launch {
             val plans = try {
                 backend.plans(track)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
+                if (request != generation) return@launch
                 if (!skipFailed(track, error.message)) flow.update { it.copy(notice = error.message) }
                 return@launch
             }
+            if (request != generation) return@launch
             val start = from ?: (track as? Track.Article)?.resumeParagraph ?: 0
             narrator.open(plans, start)
             narrator.start(start)
@@ -207,6 +214,9 @@ class ListenSession(
     }
 
     fun stop() {
+        generation++
+        startJob?.cancel()
+        startJob = null
         report(force = true)
         flushUsage()
         cancelSleep()

@@ -136,7 +136,7 @@ export class Extractor {
       // The login resolves against the site the credential belongs to, never where the page redirected:
       // a relative login_uri on another host would receive the reader's username and password.
       await this.login(requestedUrl, siteConfig, credential, cookies);
-      fetched = await this.fetchWithCookies(effectiveUrl, siteConfig.http_header, cookies);
+      fetched = await this.fetchWithCookies(requestedUrl, siteConfig.http_header, cookies);
       effectiveUrl = normalizeUrl(fetched.url);
     }
 
@@ -194,6 +194,8 @@ export class Extractor {
       return this.mimeContent(fetched, "Download", `<a href="${escaped}">Download file</a>`);
     }
 
+    // Login rules belong to the requested site; article rules belong to the final page.
+    siteConfig = this.configBuilder.buildFromUrl(effectiveUrl);
     let hasSiteRules = false;
     if (prefetched !== null) {
       siteConfig = new SiteConfig();
