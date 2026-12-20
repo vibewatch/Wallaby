@@ -3,6 +3,7 @@ import { dirname, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { dockerRuntimeSize } from "./docker-runtime-size";
 
 const execute = promisify(execFile);
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -102,9 +103,9 @@ async function main(): Promise<void> {
   let started = false;
   try {
     if (!process.env.WALLABY_TEST_IMAGE) await dockerStreaming(["build", "--build-arg", "INSTALL_CHROMIUM=false", "--tag", image, "."]);
-    const imageBytes = Number(await docker(["image", "inspect", "--format", "{{.Size}}", image]));
+    const imageBytes = await dockerRuntimeSize(image, docker);
     // 650 MB plus the on-device voice Wallaby serves itself (ONNX Runtime WASM and the Paradee model, about 23 MB).
-    if (imageBytes > 700_000_000) throw new Error(`Production image exceeds the 700 MB Docker-reported size budget: ${imageBytes}`);
+    if (imageBytes > 700_000_000) throw new Error(`Production image exceeds the 700 MB unpacked runtime size budget: ${imageBytes}`);
     await docker(["run", "--rm", "--entrypoint", "node", image, "-e",
       "const fs=require('node:fs'); for(const path of ['.next/cache','/app/node_modules/@next/swc-linux-x64-gnu','/app/node_modules/@next/swc-linux-x64-musl','/app/node_modules/tsx','/app/node_modules/@esbuild','/usr/local/include/node']) if(fs.existsSync(path)) throw new Error('Build-only artifact in runtime: '+path);"]);
     let rejected = false;

@@ -1,4 +1,6 @@
 import { JSDOM } from "jsdom";
+import type { Prisma } from "@prisma/client";
+import { createHash } from "node:crypto";
 
 import { db } from "@/lib/db";
 import { blockText, readableBlocks } from "@/lib/ai/blocks";
@@ -7,6 +9,11 @@ import { escapeHtml } from "@/lib/text";
 /** A numbered source: a whole article, or (when asking the library) one `paragraph` of it. */
 export type Source = { n: number; entryId: string; title: string; url: string; domain: string | null; paragraphs: string[]; paragraph?: number; page?: number | null };
 export type CitedSource = { n: number; entryId: string; title: string; paragraph: number | null; page?: number | null };
+
+/** Versions a translation by its title and readable paragraphs, not by HTML styling. */
+export function sourceFingerprint(title: string, paragraphs: string[]): string {
+  return createHash("sha256").update(JSON.stringify([title, paragraphs])).digest("hex");
+}
 
 /** About 150,000 tokens: room for the answer, and a bound on what one question can cost. */
 export const maximumSourceCharacters = 600_000;
@@ -75,14 +82,14 @@ export class SourceNotFoundError extends Error {
 }
 
 /** The sources for an entry or a notebook the reader owns. */
-export async function loadSources(userId: string, target: { entryId?: string | null; notebookId?: string | null }): Promise<{ title: string; sources: Source[] }> {
+export async function loadSources(userId: string, target: { entryId?: string | null; notebookId?: string | null }, client: Prisma.TransactionClient = db): Promise<{ title: string; sources: Source[] }> {
   if (target.entryId) {
-    const entry = await db.entry.findFirst({ where: { id: target.entryId, userId }, select: sourceSelect });
+    const entry = await client.entry.findFirst({ where: { id: target.entryId, userId }, select: sourceSelect });
     if (!entry) throw new SourceNotFoundError("entry");
     return { title: entry.title, sources: toSources([entry]) };
   }
   if (target.notebookId) {
-    const notebook = await db.notebook.findFirst({
+    const notebook = await client.notebook.findFirst({
       where: { id: target.notebookId, userId },
       select: { title: true, sources: { orderBy: { addedAt: "asc" }, take: maximumNotebookSources, select: { entry: { select: sourceSelect } } } },
     });

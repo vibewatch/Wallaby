@@ -27,7 +27,8 @@ import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import okio.FileSystem
@@ -89,8 +90,9 @@ class AppGraph(context: Context, val connection: Connection, onRejected: () -> U
         mutablePreferences.value = preferences
     }
 
-    fun close() {
+    suspend fun close() {
+        api.onRejected = null
         listen.release()
-        scope.cancel()
+        scope.coroutineContext[Job]!!.cancelAndJoin()
     }
 }

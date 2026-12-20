@@ -1,6 +1,7 @@
 import { PrismaClient } from "@prisma/client";
 import { expect, test } from "@playwright/test";
 
+import { articleParagraphs, sourceFingerprint } from "../lib/ai/sources";
 import { signIn } from "./helpers";
 
 // The e2e server has no AI providers, so answers and translations are put in the database the way
@@ -58,10 +59,12 @@ test("shows a translation under each paragraph and highlights it with the one re
   const entry = await saveArticle(page, "parallel");
   const prisma = new PrismaClient();
   const translations = ["潮汐", "海水涨落。", "船只等待潮水。", "月球引力牵引海洋。"];
+  const source = await prisma.entry.findUniqueOrThrow({ where: { id: entry.id }, select: { title: true, content: true } });
   const artifact = await prisma.aiArtifact.create({ data: {
     userId: (await prisma.user.findUniqueOrThrow({ where: { username: "test-reader" } })).id,
     entryId: entry.id, kind: "translation", language: "zh-CN", status: "ready", credits: 2, completedAt: new Date(),
     content: { language: "zh-CN", paragraphs: translations },
+    options: { sourceFingerprint: sourceFingerprint(source.title, articleParagraphs(source.content)) },
   } });
   try {
     await page.goto(`/entries/${entry.id}`);

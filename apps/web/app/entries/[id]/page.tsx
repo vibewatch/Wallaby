@@ -31,6 +31,7 @@ import {
 import { parseAnchors } from "@/lib/annotation-anchors";
 import { requireUser } from "@/lib/auth-user";
 import { serializeArtifact } from "@/lib/ai/serialize";
+import { invalidateStaleTranslations } from "@/lib/ai/artifacts";
 import { threadMessages } from "@/lib/ai/ask";
 import { studioArtifacts, studioContext, studioOptions } from "@/lib/ai/studio-view";
 import { articleParagraphs } from "@/lib/ai/sources";
@@ -73,6 +74,7 @@ export default async function EntryPage({ params, searchParams }: PageProps) {
   after(() => recordUsageEvent(user.id, "opened", { entryId: entry.id }));
   const target = { entryId: entry.id };
   const parallelLanguage = translationLanguage(preference);
+  await invalidateStaleTranslations(user.id, entry.id);
   const [neighbours, studio, messages, artifacts, latest, notebooks, translation] = await Promise.all([
     list ? findListNeighbours(user.id, list, entry, preference?.readingSpeed ?? 200) : null,
     studioContext(user.id),

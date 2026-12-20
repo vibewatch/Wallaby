@@ -73,6 +73,10 @@ test("shared dependency changes still test all platforms", (t) => {
   assert.deepEqual(scope(t, ["package-lock.json"]), platforms);
 });
 
+test("shared source changes test both server and browser companion consumers", (t) => {
+  assert.deepEqual(scope(t, ["packages/shared/src/entry-url.ts"]), { ...none, web: "true", extension: "true" });
+});
+
 test("docs-only changes need no application jobs", (t) => {
   assert.deepEqual(scope(t, ["docs/guide.txt", "README.md"]), none);
 });

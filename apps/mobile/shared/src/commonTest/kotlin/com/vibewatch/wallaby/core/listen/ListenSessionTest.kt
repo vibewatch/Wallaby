@@ -22,6 +22,9 @@ import com.vibewatch.wallaby.core.speech.Synthesis
 import com.vibewatch.wallaby.core.speech.VOICE_MODEL
 import com.vibewatch.wallaby.core.speech.Voice
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -76,7 +79,9 @@ class ListenSessionTest {
         val refused = mutableSetOf<String>()
         /** Articles whose speech can't be loaded (no connection to the instance, say). */
         val broken = mutableSetOf<String>()
-        override suspend fun plans(track: Track): PlanSource = when (track) {
+        var load: (suspend (Track) -> PlanSource)? = null
+        override suspend fun plans(track: Track): PlanSource = load?.invoke(track) ?: defaultPlans(track)
+        fun defaultPlans(track: Track): PlanSource = when (track) {
             is Track.Article -> if (track.entryId in broken) throw WallabyException("The instance couldn’t be reached.", 0) else if (track.entryId in refused) PlanSource { _, _ -> throw WallabyException("Other language", 422, "unsupported_language") } else pages(sizes[track.entryId] ?: 2)
             is Track.Overview -> overviewPlans(OverviewSpeech(track.artifactId, VOICE_MODEL, 24_000, OverviewVoices(Voice("af_heart", 0), Voice("bm_fable", 3)),
                 listOf(OverviewTurn(0, "host", Voice("af_heart", 0), paragraph(0)), OverviewTurn(1, "guest", Voice("bm_fable", 3), paragraph(1)))))
@@ -95,6 +100,90 @@ class ListenSessionTest {
     private fun TestScope.session(backend: Backend, player: Player = Player()): ListenSession {
         val narrator = Narrator(backgroundScope, PlanSource { _, _ -> error("unused") }, { model }, player, compute = StandardTestDispatcher(testScheduler))
         return ListenSession(backgroundScope, narrator, backend) { testScheduler.currentTime }
+    }
+
+    @Test fun stoppingCancelsAPendingStartEvenWhenLoadingIgnoresCancellation() = runTest {
+        val ready = CompletableDeferred<Unit>()
+        val backend = Backend(mutableListOf()).apply {
+            load = { withContext(NonCancellable) { ready.await(); pages(2) } }
+        }
+        val player = Player()
+        val session = session(backend, player)
+        session.play(Track.Article("a", "A"))
+        runCurrent()
+        session.stop()
+        ready.complete(Unit)
+        runCurrent()
+        assertNull(session.state.track)
+        assertEquals(NarrationStatus.Idle, session.state.narration.status)
+        assertTrue(player.played.isEmpty())
+    }
+
+    @Test fun stoppingCancelsTheRetainedLoadJob() = runTest {
+        val waiting = CompletableDeferred<Unit>()
+        val cancelled = CompletableDeferred<Unit>()
+        val backend = Backend(mutableListOf()).apply {
+            load = {
+                try { waiting.await(); pages(2) } finally { cancelled.complete(Unit) }
+            }
+        }
+        val session = session(backend)
+        session.play(Track.Article("a", "A"))
+        runCurrent()
+        session.stop()
+        runCurrent()
+        assertTrue(cancelled.isCompleted)
+    }
+
+    @Test fun restartingTheSameTrackRejectsTheEarlierPlans() = runTest {
+        val ready = CompletableDeferred<Unit>()
+        var loads = 0
+        val backend = Backend(mutableListOf()).apply {
+            load = {
+                if (++loads == 1) withContext(NonCancellable) { ready.await(); pages(1) }
+                else pages(100)
+            }
+        }
+        val session = session(backend)
+        val track = Track.Article("a", "A")
+        session.play(track)
+        runCurrent()
+        session.play(track, from = 4)
+        runCurrent()
+        ready.complete(Unit)
+        runCurrent()
+        assertEquals(4, session.state.narration.paragraph)
+        assertEquals(100, session.state.narration.paragraphCount)
+        session.release()
+    }
+
+    @Test fun aLateStartCannotReplaceTheNewTrackOrSkipItOnFailure() = runTest {
+        for (fail in listOf(false, true)) {
+            val ready = CompletableDeferred<Unit>()
+            val backend = Backend(mutableListOf(item("q1", "a"), item("q2", "b"), item("q3", "c"))).apply {
+                sizes["b"] = 100
+                load = { track ->
+                    if (track.key == "entry:a") withContext(NonCancellable) {
+                        ready.await()
+                        if (fail) error("obsolete")
+                        pages(1)
+                    } else defaultPlans(track)
+                }
+            }
+            val player = Player()
+            val session = session(backend, player)
+            session.refreshQueue()
+            session.playQueue()
+            runCurrent()
+            session.play(Track.Article("b", "B", queueItemId = "q2"))
+            runCurrent()
+            ready.complete(Unit)
+            runCurrent()
+            assertEquals("entry:b", session.state.track?.key)
+            assertNull(session.state.notice)
+            assertEquals(100, session.state.narration.paragraphCount)
+            session.release()
+        }
     }
 
     @Test fun playsTheQueueOneArticleAfterAnother() = runTest {
