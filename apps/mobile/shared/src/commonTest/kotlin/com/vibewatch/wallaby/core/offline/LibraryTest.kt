@@ -12,6 +12,9 @@ import com.vibewatch.wallaby.core.api.ReviewResult
 import com.vibewatch.wallaby.core.api.WallabyApi
 import com.vibewatch.wallaby.core.reader.ArticleText
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
@@ -33,6 +36,70 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LibraryTest {
+    @Test fun removingALocalQueueItemCancelsOnlyItsPendingEnqueue() = runTest {
+        val server = Server()
+        val kept = store()
+        val library = Library(server.api, kept)
+        val first = library.entry("e1")
+        val second = library.entry("e2")
+        server.online = false
+        library.enqueue(first)
+        library.enqueue(second)
+        val local = library.queue().first { it.entry?.id == "e1" }
+        assertEquals(listOf("e2"), library.dequeue(local).map { it.entry?.id })
+        assertEquals(listOf(Change.Enqueue(entryId = "e2")), kept.changes())
+        server.online = true
+        assertTrue(library.sync())
+        assertEquals(listOf("e2"), server.queue)
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test fun removingALocalItemWaitsForInFlightSyncAndDeletesTheServerItem() = runTest {
+        val server = Server()
+        val kept = store()
+        val library = Library(server.api, kept)
+        val entry = library.entry("e1")
+        server.online = false
+        val local = library.enqueue(entry).single()
+        server.online = true
+        val requested = CompletableDeferred<Unit>()
+        val answer = CompletableDeferred<Unit>()
+        server.beforeAnswer = { method, path ->
+            if (method == "POST" && path == "listen-queue") {
+                requested.complete(Unit)
+                answer.await()
+            }
+        }
+        val syncing = async { library.sync() }
+        requested.await()
+        val removing = async { library.dequeue(local) }
+        runCurrent()
+        assertFalse(removing.isCompleted)
+        answer.complete(Unit)
+        assertTrue(syncing.await())
+        assertTrue(removing.await().isEmpty())
+        assertTrue(kept.changes().isEmpty())
+        assertTrue(server.queue.isEmpty())
+        assertTrue("DELETE listen-queue/qe1" in server.requests)
+    }
+
+    @Test fun removalAfterSuccessfulSyncKeepsTheServerDeletionWhenOfflineAgain() = runTest {
+        val server = Server()
+        val kept = store()
+        val library = Library(server.api, kept)
+        val entry = library.entry("e1")
+        server.online = false
+        val local = library.enqueue(entry).single()
+        server.online = true
+        assertTrue(library.sync())
+        server.online = false
+        assertTrue(library.dequeue(local).isEmpty())
+        assertEquals(listOf(Change.Dequeue("qe1")), kept.changes())
+        server.online = true
+        assertTrue(library.sync())
+        assertTrue(server.queue.isEmpty())
+    }
+
     /** A small Wallaby instance in memory that can go offline. */
     private class Server {
         var online = true

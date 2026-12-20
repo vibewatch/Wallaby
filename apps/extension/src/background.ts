@@ -8,6 +8,18 @@ declare const WallabyCapture: { capture: () => { url: string; content: string } 
 
 const CONFIG_KEY = "connection";
 const STATUS_KEY = "lastContextSave";
+let connectionGeneration = 0;
+let stateTail: Promise<unknown> = Promise.resolve();
+
+function changeState<T>(operation: () => Promise<T>): Promise<T> {
+  const run = stateTail.then(operation, operation);
+  stateTail = run.catch(() => undefined);
+  return run;
+}
+
+function checkConnection(generation: number) {
+  if (generation !== connectionGeneration) throw new Error("The connection changed. Reconnect before saving.");
+}
 
 async function revokeHost(baseUrl: string): Promise<boolean> {
   const permission = { origins: [hostPermission(baseUrl)] };
@@ -31,6 +43,7 @@ async function connection(): Promise<Connection> {
 }
 
 async function handle(message: Message): Promise<Result> {
+  const generation = message.type === "connect" || message.type === "disconnect" ? ++connectionGeneration : connectionGeneration;
   if (message.type === "connection") {
     const stored = (await api.storage.local.get(CONFIG_KEY))[CONFIG_KEY];
     const status = (await api.storage.local.get(STATUS_KEY))[STATUS_KEY];
@@ -42,32 +55,43 @@ async function handle(message: Message): Promise<Result> {
     };
   }
   if (message.type === "disconnect") {
-    const stored = (await api.storage.local.get(CONFIG_KEY))[CONFIG_KEY];
-    await api.storage.local.remove([CONFIG_KEY, STATUS_KEY]);
-    await clearPendingSaves();
-    const revoked = !stored || await revokeHost(instanceAddress(stored));
-    await api.action.setBadgeText({ text: "" });
-    return revoked ? {} : { warning: "Site access could not be removed. Remove it in your browser's extension settings." };
+    return changeState(async () => {
+      checkConnection(generation);
+      const stored = (await api.storage.local.get(CONFIG_KEY))[CONFIG_KEY];
+      await api.storage.local.remove([CONFIG_KEY, STATUS_KEY]);
+      await clearPendingSaves();
+      const revoked = !stored || await revokeHost(instanceAddress(stored));
+      await api.action.setBadgeText({ text: "" });
+      return revoked ? {} : { warning: "Site access could not be removed. Remove it in your browser's extension settings." };
+    });
   }
   if (message.type === "connect") {
     const config = connectionInput(message);
     if (!await api.permissions.contains({ origins: [hostPermission(config.baseUrl)] })) throw new Error("Allow access to your instance before connecting.");
     const previous = (await api.storage.local.get(CONFIG_KEY))[CONFIG_KEY];
+    checkConnection(generation);
     try { await new WallabyClient(config).verify(); }
     catch (error) {
-      const revoked = previous && hostPermission(instanceAddress(previous)) === hostPermission(config.baseUrl) ||
-        await revokeHost(config.baseUrl);
-      throw new Error(`${errorMessage(error)}${revoked ? "" : " Site access could not be removed. Remove it in browser extension settings."}`);
+      return changeState(async () => {
+        checkConnection(generation);
+        const revoked = previous && hostPermission(instanceAddress(previous)) === hostPermission(config.baseUrl) ||
+          await revokeHost(config.baseUrl);
+        throw new Error(`${errorMessage(error)}${revoked ? "" : " Site access could not be removed. Remove it in browser extension settings."}`);
+      });
     }
-    await api.storage.local.set({ [CONFIG_KEY]: config });
-    await api.storage.local.remove(STATUS_KEY);
-    // Saves queued for another instance would otherwise go to this one.
-    await forgetOtherInstances(config.baseUrl);
-    const revoked = !previous || hostPermission(instanceAddress(previous)) === hostPermission(config.baseUrl) ||
-      await revokeHost(instanceAddress(previous));
-    return { baseUrl: config.baseUrl, ...(!revoked ? { warning: "The old instance still has site access. Remove it in your browser's extension settings." } : {}) };
+    return changeState(async () => {
+      checkConnection(generation);
+      await api.storage.local.set({ [CONFIG_KEY]: config });
+      await api.storage.local.remove(STATUS_KEY);
+      // Saves queued for another instance would otherwise go to this one.
+      await forgetOtherInstances(config.baseUrl);
+      const revoked = !previous || hostPermission(instanceAddress(previous)) === hostPermission(config.baseUrl) ||
+        await revokeHost(instanceAddress(previous));
+      return { baseUrl: config.baseUrl, ...(!revoked ? { warning: "The old instance still has site access. Remove it in your browser's extension settings." } : {}) };
+    });
   }
   const config = await connection();
+  checkConnection(generation);
   const client = new WallabyClient(config);
   if (message.type === "lookup") {
     // Both at once, so the popup fills (and the network goes quiet) after one round trip.
@@ -91,15 +115,18 @@ async function handle(message: Message): Promise<Result> {
     }
     const videoId = message.videoTabId !== undefined && content === undefined ? youtubeVideoId(message.url) : null;
     if (videoId) content = await videoContent(message.videoTabId!, videoId, message.url);
+    checkConnection(generation);
     let entry;
     try { entry = await client.save(message.url, message.changes, content); }
     catch (error) {
+      checkConnection(generation);
       if (!shouldQueue(error)) throw error;
       // The instance is unreachable or briefly down: the save waits and is retried.
-      const pending = await enqueueSave({ url: message.url, instance: config.baseUrl, changes: message.changes, ...(content === undefined ? {} : { content }) });
+      const pending = await enqueueSave({ url: message.url, instance: config.baseUrl, changes: message.changes, ...(content === undefined ? {} : { content }) }, Date.now(), () => generation === connectionGeneration);
       return { queued: true, pending };
     }
-    retrySoon(client);
+    checkConnection(generation);
+    retrySoon(client, generation);
     return { entry };
   }
   if (message.type === "update") return { entry: await client.update(message.id, message.changes) };
@@ -134,19 +161,19 @@ async function queueStatus(): Promise<Pick<Result, "pending" | "failed">> {
 }
 
 /** Sends the waiting saves when the instance is connected; failures are kept for the next try. */
-async function retryPending(client?: WallabyClient): Promise<void> {
+async function retryPending(client?: WallabyClient, generation = connectionGeneration): Promise<void> {
   if (!(await pendingSaves()).length) return;
   let active = client;
   if (!active) {
     try { active = new WallabyClient(await connection()); }
     catch { return; }
   }
-  await retryPendingSaves(active);
+  await retryPendingSaves(active, () => Date.now(), () => generation === connectionGeneration);
 }
 
 /** After a save goes through, the instance is back: the waiting saves follow it. */
-function retrySoon(client?: WallabyClient) {
-  void keepWorkerAlive(() => retryPending(client)).catch(() => console.warn("Wallaby could not retry the saves waiting for your instance."));
+function retrySoon(client?: WallabyClient, generation = connectionGeneration) {
+  void keepWorkerAlive(() => retryPending(client, generation)).catch(() => console.warn("Wallaby could not retry the saves waiting for your instance."));
 }
 
 function instanceAddress(value: unknown): string {
@@ -198,6 +225,7 @@ api.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId !== "wallaby-save-page" && info.menuItemId !== "wallaby-save-link") return;
   const url = info.menuItemId === "wallaby-save-link" ? info.linkUrl : info.pageUrl;
   if (!url) return;
+  const generation = connectionGeneration;
   void keepWorkerAlive(async () => {
     let notice: string;
     let badge: string;
@@ -208,10 +236,12 @@ api.contextMenus.onClicked.addListener((info, tab) => {
         const entry = existing ?? await client.save(url);
         notice = `${existing ? "Already saved" : "Saved"}: ${entry.title}${entry.incomplete ? ". Extraction was incomplete; open the reader to retry." : ""}`;
         badge = entry.incomplete ? "!" : "✓";
-        retrySoon(client);
+        checkConnection(generation);
+        retrySoon(client, generation);
       } catch (error) {
         if (!shouldQueue(error)) throw error;
-        const pending = await enqueueSave({ url: articleUrl(url), instance: client.baseUrl });
+        checkConnection(generation);
+        const pending = await enqueueSave({ url: articleUrl(url), instance: client.baseUrl }, Date.now(), () => generation === connectionGeneration);
         notice = `Your instance could not be reached; the page will be saved when it is back (${waitingLabel(pending)}).`;
         badge = "…";
       }
@@ -219,10 +249,13 @@ api.contextMenus.onClicked.addListener((info, tab) => {
       notice = errorMessage(error);
       badge = "!";
     }
-    await api.storage.local.set({ [STATUS_KEY]: { at: Date.now(), message: notice } });
-    await api.action.setBadgeBackgroundColor({ color: badge === "!" ? "#9f3d36" : "#b74e32" });
-    await api.action.setBadgeText({ text: badge, ...(tab?.id === undefined ? {} : { tabId: tab.id }) });
-    await api.action.setTitle({ title: `Wallaby — ${notice}`, ...(tab?.id === undefined ? {} : { tabId: tab.id }) });
+    await changeState(async () => {
+      if (generation !== connectionGeneration) return;
+      await api.storage.local.set({ [STATUS_KEY]: { at: Date.now(), message: notice } });
+      await api.action.setBadgeBackgroundColor({ color: badge === "!" ? "#9f3d36" : "#b74e32" });
+      await api.action.setBadgeText({ text: badge, ...(tab?.id === undefined ? {} : { tabId: tab.id }) });
+      await api.action.setTitle({ title: `Wallaby — ${notice}`, ...(tab?.id === undefined ? {} : { tabId: tab.id }) });
+    });
   }).catch(() => console.error("Wallaby could not display the context-menu save result. Open the popup to check your library."));
 });
 

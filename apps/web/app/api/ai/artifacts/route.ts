@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import { apiError, apiRoute, invalidRequest, readJson } from "@/lib/api";
 import { authenticateApiRequest, unauthorized } from "@/lib/api-auth";
-import { artifactKinds, processArtifact, requestArtifact } from "@/lib/ai/artifacts";
+import { artifactKinds, invalidateStaleTranslations, processArtifact, requestArtifact } from "@/lib/ai/artifacts";
 import { aiErrorResponse } from "@/lib/ai/http";
 import { serializeArtifact } from "@/lib/ai/serialize";
 import { db } from "@/lib/db";
@@ -44,6 +44,7 @@ async function handleGET(request: Request) {
   const entryId = url.searchParams.get("entryId");
   const notebookId = url.searchParams.get("notebookId");
   if (Boolean(entryId) === Boolean(notebookId)) return apiError(400, "invalid_request", "Give an entryId or a notebookId");
+  if (entryId && await db.entry.findFirst({ where: { id: entryId, userId }, select: { id: true } })) await invalidateStaleTranslations(userId, entryId);
   const artifacts = await db.aiArtifact.findMany({ where: { userId, entryId, notebookId }, orderBy: { createdAt: "desc" }, take: 100 });
   return Response.json({ items: artifacts.map(serializeArtifact) });
 }

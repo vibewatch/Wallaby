@@ -11,6 +11,9 @@ import { workspacePath } from "@/lib/workspace-path";
 const webRoot = new URL("../..", import.meta.url).pathname;
 const execute = promisify(execFile);
 vi.setConfig({ testTimeout: 30_000 });
+vi.mock("@/lib/log", () => ({ log: vi.fn() }));
+vi.mock("@/lib/tracing", () => ({ inSpan: async (_name: string, _attributes: unknown, work: (span: { setAttribute: () => void }) => Promise<unknown>) => work({ setAttribute: () => {} }) }));
+vi.mock("@/lib/ai/azure-auth", () => ({ azureAccessToken: vi.fn() }));
 
 /** Route handlers authenticate as whoever this says; the real check needs a session or a token. */
 const caller = vi.hoisted(() => ({ userId: null as string | null }));
@@ -28,6 +31,8 @@ let llm: typeof import("@/lib/ai/llm");
 let entitlements: typeof import("@/lib/billing/entitlements");
 let preferencesRoute: typeof import("@/app/api/preferences/route");
 let statusRoute: typeof import("@/app/api/ai/status/route");
+let artifactListRoute: typeof import("@/app/api/ai/artifacts/route");
+let artifactRoute: typeof import("@/app/api/ai/artifacts/[id]/route");
 
 /** A stand-in Claude: `parse` answers each request with the next queued document, or translates by prefixing. */
 const replies: unknown[] = [];
@@ -37,7 +42,8 @@ const fakeClaude = {
     messages: {
       parse: async (body: { messages: { content: { text: string }[] }[] }) => {
         requests.push(body);
-        const next = replies.length ? replies.shift() : { paragraphs: [...body.messages[0].content[0].text.matchAll(/<paragraph n="\d+">\n([\s\S]*?)\n<\/paragraph>/g)].map((match) => `译：${match[1]}`) };
+        const reply = replies.length ? replies.shift() : { paragraphs: [...body.messages[0].content[0].text.matchAll(/<paragraph n="\d+">\n([\s\S]*?)\n<\/paragraph>/g)].map((match) => `译：${match[1]}`) };
+        const next = typeof reply === "function" ? await reply() : reply;
         return { stop_reason: "end_turn", parsed_output: next, usage: { input_tokens: 100, output_tokens: 20 } };
       },
       stream: () => { throw new Error("not used"); },
@@ -77,8 +83,17 @@ beforeAll(async () => {
   entitlements = await import("@/lib/billing/entitlements");
   preferencesRoute = await import("@/app/api/preferences/route");
   statusRoute = await import("@/app/api/ai/status/route");
-  const { AnthropicTextProvider } = await import("@/lib/ai/providers/anthropic");
-  llm.setTextProvider(new AnthropicTextProvider(fakeClaude as never, "claude-opus-5-5"));
+  artifactListRoute = await import("@/app/api/ai/artifacts/route");
+  artifactRoute = await import("@/app/api/ai/artifacts/[id]/route");
+  llm.setTextProvider({
+    id: "anthropic",
+    model: "translation-test",
+    streamAnswer: async () => { throw new Error("not used"); },
+    generateStructured: async (request) => {
+      const response = await fakeClaude.beta.messages.parse({ messages: [{ content: [{ text: request.sources }] }] });
+      return { value: request.schema.parse(response.parsed_output), usage: { input: response.usage.input_tokens, output: response.usage.output_tokens } };
+    },
+  });
 }, 60_000);
 
 afterAll(async () => {
@@ -98,6 +113,106 @@ beforeEach(() => {
 });
 
 describe("translations", () => {
+  it("deduplicates simultaneous identical requests under the reservation lock, even at the limit", async () => {
+    const userId = await newUser("plus");
+    const entryId = await newEntry(userId);
+    const limit = process.env.WALLABY_AI_MAX_IN_FLIGHT;
+    process.env.WALLABY_AI_MAX_IN_FLIGHT = "1";
+    try {
+      const jobs = await Promise.all(Array.from({ length: 3 }, () => artifacts.requestArtifact(userId, "translation", { entryId }, { language: "es" })));
+      expect(new Set(jobs.map(({ id }) => id)).size).toBe(1);
+      expect(await db.aiArtifact.count({ where: { userId } })).toBe(1);
+    } finally {
+      if (limit === undefined) delete process.env.WALLABY_AI_MAX_IN_FLIGHT;
+      else process.env.WALLABY_AI_MAX_IN_FLIGHT = limit;
+    }
+  });
+
+  it("rolls back publication if the ledger charge fails", async () => {
+    const userId = await newUser("plus");
+    const queued = await artifacts.requestArtifact(userId, "translation", { entryId: await newEntry(userId) }, { language: "es" });
+    await db.$executeRawUnsafe(`CREATE TRIGGER reject_artifact_charge BEFORE INSERT ON "AiUsage" BEGIN SELECT RAISE(ABORT, 'ledger unavailable'); END`);
+    try {
+      expect(await artifacts.processArtifact(queued.id)).toMatchObject({ status: "failed", content: null, completedAt: null });
+      expect(await credits(userId)).toBe(0);
+    } finally {
+      await db.$executeRawUnsafe("DROP TRIGGER reject_artifact_charge");
+    }
+    expect(await artifacts.processArtifact((await artifacts.requestArtifact(userId, "translation", { entryId: queued.entryId }, { language: "es" })).id)).toMatchObject({ status: "ready" });
+    expect(await credits(userId)).toBe(2);
+  });
+
+  it("invalidates a cached translation when text changes even with the same paragraph count", async () => {
+    const userId = await newUser("plus");
+    const entryId = await newEntry(userId);
+    const first = await artifacts.processArtifact((await artifacts.requestArtifact(userId, "translation", { entryId }, { language: "es" })).id);
+    await db.entry.update({ where: { id: entryId }, data: { content: article.replace("The moon", "The sun") } });
+    const next = await artifacts.requestArtifact(userId, "translation", { entryId }, { language: "es" });
+    expect(next.id).not.toBe(first!.id);
+    expect(next.status).toBe("queued");
+    expect(await artifacts.processArtifact(next.id)).toMatchObject({ status: "ready", content: { paragraphs: expect.arrayContaining(["译：The sun pulls the sea."]) } });
+    expect(requests).toHaveLength(2);
+  });
+
+  it("reuses translations after non-text edits, and invalidates legacy unversioned results", async () => {
+    const userId = await newUser("plus");
+    const entryId = await newEntry(userId);
+    const first = await artifacts.processArtifact((await artifacts.requestArtifact(userId, "translation", { entryId }, { language: "es" })).id);
+    await db.entry.update({ where: { id: entryId }, data: { content: article.replace("<p>The moon", '<p class="restyled">The moon'), starred: true } });
+    expect(await artifacts.requestArtifact(userId, "translation", { entryId }, { language: "es" })).toMatchObject({ id: first!.id, status: "ready" });
+    await db.aiArtifact.update({ where: { id: first!.id }, data: { options: {} } });
+    expect(await artifacts.requestArtifact(userId, "translation", { entryId }, { language: "es" })).toMatchObject({ status: "queued" });
+    expect(requests).toHaveLength(1);
+  });
+
+  it("invalidates stale translations when listing or polling them, without a generation request", async () => {
+    caller.userId = await newUser("plus");
+    const entryId = await newEntry(caller.userId);
+    const ready = await artifacts.processArtifact((await artifacts.requestArtifact(caller.userId, "translation", { entryId }, { language: "es" })).id);
+    await db.entry.update({ where: { id: entryId }, data: { content: "<p>New text.</p>" } });
+    const listed = await artifactListRoute.GET(new Request(`http://wallaby.test/api/ai/artifacts?entryId=${entryId}`));
+    expect(await listed.json()).toMatchObject({ items: [{ id: ready!.id, status: "failed" }] });
+    const queued = await artifacts.requestArtifact(caller.userId, "translation", { entryId }, { language: "es" });
+    await db.entry.update({ where: { id: entryId }, data: { content: "<p>Changed while queued.</p>" } });
+    const polled = await artifactRoute.GET(new Request(`http://wallaby.test/api/ai/artifacts/${queued.id}`), { params: Promise.resolve({ id: queued.id }) });
+    expect(await polled.json()).toMatchObject({ id: queued.id, status: "failed" });
+    expect(await credits(caller.userId)).toBe(2);
+  });
+
+  it("rejects source changes before generation and while the provider is running without charging", async () => {
+    const userId = await newUser("plus");
+    const entryId = await newEntry(userId);
+    const queued = await artifacts.requestArtifact(userId, "translation", { entryId }, { language: "es" });
+    await db.entry.update({ where: { id: entryId }, data: { content: "<p>Changed before generation.</p>" } });
+    expect(await artifacts.processArtifact(queued.id)).toMatchObject({ status: "failed", error: expect.stringContaining("article changed") });
+    expect(requests).toHaveLength(0);
+    const current = await artifacts.requestArtifact(userId, "translation", { entryId }, { language: "es" });
+    replies.push(async () => {
+      await db.entry.update({ where: { id: entryId }, data: { content: "<p>Changed during generation.</p>" } });
+      return { paragraphs: ["Translation of the older text"] };
+    });
+    expect(await artifacts.processArtifact(current.id)).toMatchObject({ status: "failed", content: null, error: expect.stringContaining("article changed") });
+    expect(await credits(userId)).toBe(0);
+    expect(await artifacts.processArtifact((await artifacts.requestArtifact(userId, "translation", { entryId }, { language: "es" })).id)).toMatchObject({ status: "ready" });
+    expect(await credits(userId)).toBe(2);
+  });
+
+  it("does not publish or charge an old in-flight job after a changed-source replacement is queued", async () => {
+    const userId = await newUser("plus");
+    const entryId = await newEntry(userId);
+    const old = await artifacts.requestArtifact(userId, "translation", { entryId }, { language: "es" });
+    let replacementId = "";
+    replies.push(async () => {
+      await db.entry.update({ where: { id: entryId }, data: { content: "<p>A replacement article.</p>" } });
+      replacementId = (await artifacts.requestArtifact(userId, "translation", { entryId }, { language: "es" })).id;
+      return { paragraphs: sources.articleParagraphs(article).map(() => "Old translation") };
+    });
+    expect(await artifacts.processArtifact(old.id)).toMatchObject({ status: "failed", content: null });
+    expect(await credits(userId)).toBe(0);
+    expect(replacementId).not.toBe(old.id);
+    expect(await artifacts.processArtifact(replacementId)).toMatchObject({ status: "ready", content: { paragraphs: ["译：A replacement article."] } });
+    expect(await credits(userId)).toBe(2);
+  });
   it("translates every speech paragraph, aligned one to one, and charges by length", async () => {
     const userId = await newUser("plus");
     const entryId = await newEntry(userId);

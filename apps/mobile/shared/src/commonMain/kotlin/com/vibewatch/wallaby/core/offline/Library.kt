@@ -541,8 +541,30 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
 
     @Throws(Exception::class)
     suspend fun dequeue(item: QueueItem): List<QueueItem> {
-        store.putQueue(store.queue().orEmpty().filterNot { it.id == item.id })
-        if (!item.id.startsWith("local-")) offlineOr(Change.Dequeue(item.id), { }) { api.dequeue(item.id) }
+        val removed = if (item.id.startsWith("local-")) syncLock.withLock {
+            store.updateChanges { changes ->
+                changes.filterNot { change ->
+                    change is Change.Enqueue && (
+                        item.entry?.id?.let { it == change.entryId } == true ||
+                            item.artifact?.id?.let { it == change.artifactId } == true
+                        )
+                }
+            }
+            // Sync may have finished an enqueue while we waited: remove its real server ID too.
+            val current = store.queue().orEmpty()
+            val serverItem = current.firstOrNull { queued ->
+                !queued.id.startsWith("local-") && (
+                    item.entry?.id?.let { it == queued.entry?.id } == true ||
+                        item.artifact?.id?.let { it == queued.artifact?.id } == true
+                    )
+            }
+            store.putQueue(current.filterNot { it.id == item.id || it.id == serverItem?.id })
+            serverItem
+        } else {
+            store.putQueue(store.queue().orEmpty().filterNot { it.id == item.id })
+            item
+        }
+        if (removed != null) offlineOr(Change.Dequeue(removed.id), { }) { api.dequeue(removed.id) }
         return queue()
     }
 
@@ -960,7 +982,15 @@ class Library(val api: WallabyApi, val store: OfflineStore) {
         when (change) {
             is Change.Update -> api.update(change.entryId, change.archived, change.starred, addTags = change.addTags, removeTags = change.removeTags)
             is Change.Progress -> api.progress(change.entryId, change.fraction, change.paragraph)
-            is Change.Enqueue -> api.enqueue(change.entryId, change.artifactId, change.next)
+            is Change.Enqueue -> {
+                val fresh = api.enqueue(change.entryId, change.artifactId, change.next)
+                store.putQueue(store.queue().orEmpty().map { item ->
+                    if (item.id.startsWith("local-") && (
+                            change.entryId?.let { it == item.entry?.id } == true ||
+                                change.artifactId?.let { it == item.artifact?.id } == true
+                            )) fresh else item
+                })
+            }
             is Change.Dequeue -> api.dequeue(change.itemId)
             is Change.Delete -> api.delete(change.entryId)
             is Change.AddAnnotation -> {

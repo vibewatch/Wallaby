@@ -18,6 +18,7 @@ while IFS= read -r file; do
     apps/mobile/android/*) android=true ;;
     apps/mobile/ios/*) ios=true ;;
     apps/mobile/*) android=true ios=true ;;
+    packages/shared/*) web=true extension=true ;;
     .github/*|package.json|package-lock.json|scripts/*) web=true extension=true android=true ios=true ;;
     *) web=true ;;
   esac

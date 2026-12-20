@@ -33,8 +33,15 @@ class LibraryListenBackend(
     }
 
     override suspend fun finished(track: Track) {
-        library.queue().firstOrNull { it.id == track.queueItemId || it.entry?.id == (track as? Track.Article)?.entryId || it.artifact?.id == (track as? Track.Overview)?.artifactId }
-            ?.let { library.dequeue(it) }
+        val queue = library.queue()
+        val queued = track.queueItemId?.let { id -> queue.firstOrNull { it.id == id } }
+            ?: queue.firstOrNull { item ->
+                when (track) {
+                    is Track.Article -> item.entry?.id == track.entryId
+                    is Track.Overview -> item.artifact?.id == track.artifactId
+                }
+            }
+        queued?.let { library.dequeue(it) }
         if (track is Track.Article && preferences()?.autoArchiveListened == true) library.archive(track.entryId)
     }
 

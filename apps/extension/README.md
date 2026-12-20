@@ -41,6 +41,9 @@ security boundaries are in
 - HTTP is accepted only for `localhost`, `127.0.0.1`, and `::1` development
   servers; use a valid HTTPS certificate in production.
 - Requests reject redirects, so enter the instance's final address.
+- Disconnect clears credentials and waiting saves without waiting for network
+  retries, and ignores their late results. A save already sent may still
+  complete on the instance.
 
 ## Layout
 

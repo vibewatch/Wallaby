@@ -1,4 +1,5 @@
 import { JSDOM } from "jsdom";
+import type { Prisma } from "@prisma/client";
 
 import { db } from "@/lib/db";
 import { blockText, readableBlocks } from "@/lib/ai/blocks";
@@ -75,14 +76,14 @@ export class SourceNotFoundError extends Error {
 }
 
 /** The sources for an entry or a notebook the reader owns. */
-export async function loadSources(userId: string, target: { entryId?: string | null; notebookId?: string | null }): Promise<{ title: string; sources: Source[] }> {
+export async function loadSources(userId: string, target: { entryId?: string | null; notebookId?: string | null }, client: Prisma.TransactionClient = db): Promise<{ title: string; sources: Source[] }> {
   if (target.entryId) {
-    const entry = await db.entry.findFirst({ where: { id: target.entryId, userId }, select: sourceSelect });
+    const entry = await client.entry.findFirst({ where: { id: target.entryId, userId }, select: sourceSelect });
     if (!entry) throw new SourceNotFoundError("entry");
     return { title: entry.title, sources: toSources([entry]) };
   }
   if (target.notebookId) {
-    const notebook = await db.notebook.findFirst({
+    const notebook = await client.notebook.findFirst({
       where: { id: target.notebookId, userId },
       select: { title: true, sources: { orderBy: { addedAt: "asc" }, take: maximumNotebookSources, select: { entry: { select: sourceSelect } } } },
     });

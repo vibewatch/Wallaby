@@ -199,6 +199,23 @@ describe("syncing highlights", () => {
     expect(notes.files["Wallaby/Moved/My tides.md"]).toContain("> A spring tide");
     expect(notes.files["Wallaby/Moved/My tides.md"]).toContain("Mine");
   });
+
+  it("recovers and remembers a mapped note after its containing folder is renamed", async () => {
+    const server = instance();
+    server.highlight("e1", "Tides", "Twice a day");
+    const notes = vault();
+    const { state } = await syncHighlights(server.client, notes, "Wallaby", fresh());
+    notes.files["Renamed/Tides.md"] = notes.files["Wallaby/Tides.md"]! + "\nMy thoughts.\n";
+    delete notes.files["Wallaby/Tides.md"];
+    server.highlight("e1", "Tides", "A spring tide");
+    const remembered: SyncState[] = [];
+    const result = await syncHighlights(server.client, notes, "Wallaby", state, async (value) => { remembered.push(value); });
+    expect(Object.keys(notes.files)).toEqual(["Renamed/Tides.md"]);
+    expect(notes.files["Renamed/Tides.md"]).toContain("A spring tide");
+    expect(notes.files["Renamed/Tides.md"]).toContain("My thoughts.");
+    expect(result.state.notes).toEqual({ e1: "Renamed/Tides.md" });
+    expect(remembered[0]?.notes).toEqual(result.state.notes);
+  });
 });
 
 describe("the instance the state belongs to", () => {

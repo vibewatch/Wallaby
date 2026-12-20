@@ -616,7 +616,7 @@ model AiArtifact {
   title       String?
   /// The generated document as JSON, in the shape of its kind.
   content     Json?
-  /// Generation parameters, such as an audio overview's `{ "minutes": 10 }`.
+  /// Generation parameters, such as an audio overview's `{ "minutes": 10 }` or a translation's readable-source SHA-256 `sourceFingerprint`.
   options     Json?
   /// Relative to the media root, for audio and images.
   mediaPath   String?

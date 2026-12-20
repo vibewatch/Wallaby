@@ -27,6 +27,8 @@ first). The plugin is not in Obsidian's community directory.
   tried again at every sync, so the cursor moves on without losing it. Each
   note's path is saved as soon as it is written, and each note carries a
   `wallaby-id` property, so a note is found again rather than written twice.
+  If a remembered path disappears after a folder rename, the note is
+  rediscovered by `wallaby-id` and its recovered path is saved.
   The state records the instance it was synced with; another instance starts
   over.
 - `src/notes.ts` merges an export into a note: the body goes between

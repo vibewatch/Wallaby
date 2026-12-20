@@ -11,6 +11,9 @@ import { workspacePath } from "@/lib/workspace-path";
 const webRoot = new URL("..", import.meta.url).pathname;
 const execute = promisify(execFile);
 vi.setConfig({ testTimeout: 30_000 });
+vi.mock("@/lib/log", () => ({ log: vi.fn() }));
+vi.mock("@/lib/tracing", () => ({ inSpan: async (_name: string, _attributes: unknown, work: (span: { setAttribute: () => void }) => Promise<unknown>) => work({ setAttribute: () => {} }) }));
+vi.mock("@/lib/ai/azure-auth", () => ({ azureAccessToken: vi.fn() }));
 
 /** The route handlers authenticate whoever the test says is signed in. */
 const signedIn = vi.hoisted(() => ({ userId: null as string | null }));
@@ -145,6 +148,40 @@ describe("highlights from a quote", () => {
 });
 
 describe("incremental sync", () => {
+  it("reports entry-cascaded highlight deletions while keeping other entries and users", async () => {
+    signedIn.userId = await newUser();
+    const userId = signedIn.userId;
+    const entryId = await newEntry(userId);
+    const keptEntry = await newEntry(userId);
+    const otherUser = await newUser();
+    const otherEntry = await newEntry(otherUser);
+    const doomed = await (await post(entryId, { quote: "Twice a day" })).json();
+    const kept = await (await post(keptEntry, { quote: "Twice a day" })).json();
+    const cursor = (await since()).body.next;
+    const { deleteEntriesWithMedia } = await import("@/lib/article-images");
+    expect(await deleteEntriesWithMedia(userId, { id: { in: [entryId, otherEntry] } })).toBe(1);
+    const after = await since(cursor);
+    expect(after.body.deleted).toEqual([{ id: doomed.id, entryId, deletedAt: expect.any(String) }]);
+    expect(await db.annotation.findUnique({ where: { id: kept.id } })).not.toBeNull();
+    expect(await db.entry.findUnique({ where: { id: otherEntry } })).not.toBeNull();
+    expect(await deleteEntriesWithMedia(userId, { id: entryId })).toBe(0);
+    expect((await since(after.body.next)).body.deleted).toEqual([]);
+  });
+
+  it("rolls back entry deletion if its highlight tombstones cannot be written", async () => {
+    signedIn.userId = await newUser();
+    const entryId = await newEntry(signedIn.userId);
+    const annotation = await (await post(entryId, { quote: "Twice a day" })).json();
+    const { deleteEntriesWithMedia } = await import("@/lib/article-images");
+    await db.$executeRawUnsafe(`CREATE TRIGGER reject_entry_tombstone BEFORE INSERT ON "AnnotationDeletion" BEGIN SELECT RAISE(ABORT, 'tombstone unavailable'); END`);
+    try {
+      await expect(deleteEntriesWithMedia(signedIn.userId, { id: entryId })).rejects.toThrow();
+      expect(await db.entry.findUnique({ where: { id: entryId } })).not.toBeNull();
+      expect(await db.annotation.findUnique({ where: { id: annotation.id } })).not.toBeNull();
+    } finally {
+      await db.$executeRawUnsafe("DROP TRIGGER reject_entry_tombstone");
+    }
+  });
   it("returns only highlights created or edited after `since`", async () => {
     signedIn.userId = await newUser();
     const entryId = await newEntry(signedIn.userId);

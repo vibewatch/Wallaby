@@ -81,6 +81,76 @@ afterEach(() => {
 });
 
 describe("extension background trust and connection lifecycle", () => {
+  it("does not restore credentials when verification completes after disconnect", async () => {
+    let complete!: (response: Response) => void;
+    vi.mocked(fetch).mockImplementationOnce(() => new Promise((resolve) => { complete = resolve; }));
+    const connecting = dispatch({ type: "connect", ...configuration });
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+    expect(await dispatch({ type: "disconnect" })).toMatchObject({ ok: true });
+    complete(Response.json({ items: [], total: 0 }));
+    expect(await connecting).toMatchObject({ ok: false, error: expect.stringContaining("connection changed") });
+    expect(store).toEqual({});
+  });
+
+  it("checks a completed verification again inside serialized state changes", async () => {
+    store.connection = configuration;
+    let release!: () => void;
+    const blocked = new Promise<void>((resolve) => { release = resolve; });
+    mock.storage.local.set.mockImplementationOnce(async (values) => { await blocked; Object.assign(store, values); });
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(Response.json({ items: [article], total: 1 }))
+      .mockResolvedValueOnce(Response.json({ items: [], total: 0 }));
+    contextClick({ menuItemId: "wallaby-save-page", pageUrl: "https://news.example.test/story", editable: false });
+    await vi.waitFor(() => expect(mock.storage.local.set).toHaveBeenCalledOnce());
+    const connecting = dispatch({ type: "connect", ...configuration, token: "replacement" });
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    const disconnecting = dispatch({ type: "disconnect" });
+    release();
+    expect(await connecting).toMatchObject({ ok: false, error: expect.stringContaining("connection changed") });
+    expect(await disconnecting).toMatchObject({ ok: true });
+    expect(store).toEqual({});
+  });
+
+  it("does not enqueue an offline save or restore context status after disconnect", async () => {
+    store.connection = configuration;
+    let reject!: (reason: Error) => void;
+    vi.mocked(fetch).mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; }));
+    contextClick({ menuItemId: "wallaby-save-page", pageUrl: "https://news.example.test/story", editable: false });
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+    expect(await dispatch({ type: "disconnect" })).toMatchObject({ ok: true });
+    reject(new TypeError("offline"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(store).toEqual({});
+    expect(alarms.size).toBe(0);
+    expect(mock.action.setBadgeText).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not enqueue a popup save that fails after disconnect", async () => {
+    store.connection = configuration;
+    let reject!: (reason: Error) => void;
+    vi.mocked(fetch).mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; }));
+    const saving = dispatch({ type: "save", url: "https://news.example.test/story", changes: { title: "Title", tags: [], archived: false, starred: false } });
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+    expect(await dispatch({ type: "disconnect" })).toMatchObject({ ok: true });
+    reject(new TypeError("offline"));
+    expect(await saving).toMatchObject({ ok: false, error: expect.stringContaining("connection changed") });
+    expect(store).toEqual({});
+    expect(alarms.size).toBe(0);
+  });
+
+  it("disconnects without waiting for a queued retry and ignores its eventual failure", async () => {
+    store.connection = configuration;
+    store.pendingSaves = [{ url: "https://news.example.test/story", instance: configuration.baseUrl, queuedAt: Date.now(), attempts: 0 }];
+    let complete!: (response: Response) => void;
+    vi.mocked(fetch).mockImplementationOnce(() => new Promise((resolve) => { complete = resolve; }));
+    started();
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+    expect(await dispatch({ type: "disconnect" })).toMatchObject({ ok: true });
+    complete(new Response(null, { status: 500 }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(store).toEqual({});
+    expect(alarms.size).toBe(0);
+  });
   it("accepts extension options opened in a browser tab", async () => {
     expect(await dispatch({ type: "connection" }, { id: mock.runtime.id, url: `${root}options.html`, tab: { id: 1, index: 0, pinned: false, highlighted: true, windowId: 1, active: true, incognito: false, selected: true, discarded: false, autoDiscardable: true, groupId: -1, frozen: false, lastAccessed: Date.now() } })).toEqual({ ok: true, result: {} });
     expect(mock.storage.local.setAccessLevel).toHaveBeenCalledWith({ accessLevel: "TRUSTED_CONTEXTS" });
@@ -245,6 +315,22 @@ describe("saves that wait for an unreachable instance", () => {
   const saved = (url: string) => vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === "POST").some(([, init]) => JSON.parse(String(init?.body)).url === url);
 
   beforeEach(() => { store.connection = configuration; });
+
+  it("allows a newer save to replace a page while its queued retry is in flight", async () => {
+    const url = "https://news.example.test/tides";
+    offline();
+    await dispatch({ type: "save", url, changes });
+    let complete!: (response: Response) => void;
+    vi.mocked(fetch).mockImplementationOnce(() => new Promise((resolve) => { complete = resolve; }));
+    alarmFired({ name: "wallaby-retry-saves", scheduledTime: Date.now() });
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    offline();
+    expect(await dispatch({ type: "save", url, changes: { ...changes, title: "Newer title" } })).toMatchObject({ ok: true, result: { queued: true } });
+    complete(Response.json(article));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(store.pendingSaves).toEqual([expect.objectContaining({ changes: { ...changes, title: "Newer title" }, attempts: 0 })]);
+    expect(alarms.size).toBe(1);
+  });
 
   it("keeps a save the instance could not receive, and reports how many wait", async () => {
     offline();

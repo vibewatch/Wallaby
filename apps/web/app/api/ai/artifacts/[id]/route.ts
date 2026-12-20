@@ -1,6 +1,7 @@
 import { authenticateApiRequest, unauthorized } from "@/lib/api-auth";
 import { apiRoute, notFound } from "@/lib/api";
 import { removeAiMedia } from "@/lib/ai/media";
+import { invalidateStaleTranslations } from "@/lib/ai/artifacts";
 import { serializeArtifact } from "@/lib/ai/serialize";
 import { db } from "@/lib/db";
 
@@ -10,6 +11,12 @@ async function handleGET(request: Request, { params }: { params: Promise<{ id: s
   const { id } = await params;
   const artifact = await db.aiArtifact.findFirst({ where: { id, userId } });
   if (!artifact) return notFound("Artifact");
+  if (artifact.kind === "translation" && artifact.entryId) {
+    await invalidateStaleTranslations(userId, artifact.entryId);
+    const current = await db.aiArtifact.findFirst({ where: { id, userId } });
+    if (!current) return notFound("Artifact");
+    return Response.json(serializeArtifact(current));
+  }
   return Response.json(serializeArtifact(artifact));
 }
 

@@ -3,6 +3,17 @@ import { describe, expect, it } from "vitest";
 import { parseImport } from "./importers";
 
 describe("portable library importers", () => {
+  it("preserves quote-only highlights and note-only annotations, but drops empty records", () => {
+    const [entry] = parseImport("wallaby", "export.json", JSON.stringify({ format: "wallaby", entries: [{
+      url: "https://example.com/story",
+      annotations: [{ text: "", quote: "Highlighted words" }, { quote: "No note field" }, { text: " Note only " }, { text: " ", quote: " " }, null],
+    }] }));
+    expect(entry.annotations).toEqual([
+      { text: "", quote: "Highlighted words", ranges: [] },
+      { text: "", quote: "No note field", ranges: [] },
+      { text: "Note only", quote: "", ranges: [] },
+    ]);
+  });
   it("normalizes a wallabag JSON export with content, status, tags, and dates", () => {
     const entries = parseImport("wallabag", "wallabag.json", JSON.stringify([{
       url: "https://example.com/story",

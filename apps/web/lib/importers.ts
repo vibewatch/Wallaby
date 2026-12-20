@@ -170,14 +170,17 @@ function normalizeRecord(record: Record<string, unknown>, source: ImportSource):
 function normalizeAnnotations(value: unknown): NormalizedImportAnnotation[] {
   if (!Array.isArray(value)) return [];
   return value.slice(0, 1_000).flatMap((candidate) => {
-    if (!isRecord(candidate) || typeof candidate.text !== "string" || !candidate.text.trim()) return [];
+    if (!isRecord(candidate)) return [];
+    const text = typeof candidate.text === "string" ? candidate.text.trim().slice(0, 10_000) : "";
+    const quote = typeof candidate.quote === "string" ? candidate.quote.slice(0, 10_000) : "";
+    if (!text && !quote.trim()) return [];
     const ranges = Array.isArray(candidate.ranges) ? candidate.ranges.flatMap((range) => {
       if (!isRecord(range) || typeof range.start !== "string" || typeof range.end !== "string" || !Number.isInteger(range.startOffset) || !Number.isInteger(range.endOffset)) return [];
       const startOffset = Number(range.startOffset);
       const endOffset = Number(range.endOffset);
       return startOffset >= 0 && endOffset >= 0 ? [{ start: range.start, startOffset, end: range.end, endOffset }] : [];
     }).slice(0, 20) : [];
-    return [{ text: candidate.text.trim().slice(0, 10_000), quote: typeof candidate.quote === "string" ? candidate.quote.slice(0, 10_000) : "", ranges }];
+    return [{ text, quote, ranges }];
   });
 }
 
