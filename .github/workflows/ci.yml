@@ -195,7 +195,7 @@ jobs:
             ./gradlew --no-daemon :android:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.vibewatch.wallaby.e2e.LiveServerTest,com.vibewatch.wallaby.widget.ContinueListeningWidgetTest,com.vibewatch.wallaby.app.AccountGraphTest -Pandroid.testInstrumentationRunnerArguments.wallabyUrl=http://10.0.2.2:3400 -Pandroid.testInstrumentationRunnerArguments.wallabyToken="$WALLABY_E2E_TOKEN" -Pandroid.testInstrumentationRunnerArguments.wallabyUsername=mobile-reader -Pandroid.testInstrumentationRunnerArguments.wallabyPassword="$WALLABY_E2E_PASSWORD"
       - name: Check what the app changed on the instance
         run: |
-          grep -q 'tests="16"' apps/mobile/android/build/outputs/androidTest-results/connected/debug/*.xml || { echo "The live-server tests did not run"; exit 1; }
+          grep -q 'tests="18"' apps/mobile/android/build/outputs/androidTest-results/connected/debug/*.xml || { echo "The live-server and account-isolation tests did not run"; exit 1; }
           notes=$(curl -sf -H "Authorization: Bearer $WALLABY_E2E_TOKEN" http://127.0.0.1:3400/api/annotations)
           echo "$notes" | python3 -c 'import json, sys; items = json.load(sys.stdin)["items"]; assert any(i["entry"]["title"] == "How tides work" and i.get("text") == "Remember the tides on Android" for i in items), items'
           tagged=$(curl -sf -H "Authorization: Bearer $WALLABY_E2E_TOKEN" "http://127.0.0.1:3400/api/entries?tag=tides")
