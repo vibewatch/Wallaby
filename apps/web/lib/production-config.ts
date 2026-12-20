@@ -58,6 +58,7 @@ export function validateProductionEnvironment(env: Environment = process.env): {
   const proxyHops = value(env, "WALLABY_TRUSTED_PROXY_HOPS");
   if (proxyHops && !/^(?:[0-9]|10)$/.test(proxyHops)) issues.push("WALLABY_TRUSTED_PROXY_HOPS must be a whole number from 0 to 10");
   validateSmtp(env, issues, warnings);
+  validateSendmail(env, issues);
   validateStudio(env, issues, warnings);
 
   if (issues.length) throw new ProductionConfigurationError(issues);
@@ -82,6 +83,20 @@ function validateBoolean(env: Environment, name: string, issues: string[]): void
   const configured = value(env, name)?.toLowerCase();
   if (configured && !["1", "0", "true", "false", "yes", "no", "on", "off"].includes(configured)) {
     issues.push(`${name} must be a recognized boolean value`);
+  }
+}
+
+function validateSendmail(env: Environment, issues: string[]): void {
+  const url = value(env, "SENDMAIL_URL");
+  if (Boolean(url) !== Boolean(value(env, "SENDMAIL_TOKEN"))) {
+    issues.push("SENDMAIL_URL and SENDMAIL_TOKEN must be provided together");
+  }
+  if (!url) return;
+  try {
+    const parsed = new URL(url);
+    if (!["http:", "https:"].includes(parsed.protocol) || parsed.username || parsed.password) throw new Error();
+  } catch {
+    issues.push("SENDMAIL_URL must be an http(s) origin such as http://172.30.0.1:10025");
   }
 }
 

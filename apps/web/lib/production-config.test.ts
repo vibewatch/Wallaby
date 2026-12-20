@@ -48,6 +48,15 @@ describe("production configuration", () => {
     expect(() => validateProductionEnvironment({ ...valid, WALLABY_TRUSTED_PROXY_HOPS: "11" })).toThrow("WALLABY_TRUSTED_PROXY_HOPS");
   });
 
+  it("accepts the sendmail send API and rejects an incomplete or malformed pair", () => {
+    expect(validateProductionEnvironment({ ...valid, SENDMAIL_URL: "http://172.30.0.1:10025", SENDMAIL_TOKEN: "a".repeat(64) }))
+      .toEqual({ warnings: [] });
+    expect(() => validateProductionEnvironment({ ...valid, SENDMAIL_URL: "http://172.30.0.1:10025" }))
+      .toThrow(/SENDMAIL_URL and SENDMAIL_TOKEN must be provided together/);
+    expect(() => validateProductionEnvironment({ ...valid, SENDMAIL_URL: "ftp://mail", SENDMAIL_TOKEN: "t" }))
+      .toThrow(/SENDMAIL_URL must be an http\(s\) origin/);
+  });
+
   it("aggregates unsafe secrets, databases, feature flags, and partial SMTP settings", () => {
     try {
       validateProductionEnvironment({

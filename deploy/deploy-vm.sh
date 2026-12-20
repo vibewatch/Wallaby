@@ -106,7 +106,7 @@ for path in (current, incoming):
             "WALLABY_BOT_PROFILES", "WALLABY_ARCHIVE_FALLBACK", "TWO_FACTOR_SMTP_HOST", "TWO_FACTOR_SMTP_PORT",
             "TWO_FACTOR_SMTP_SECURITY", "TWO_FACTOR_SMTP_USER", "TWO_FACTOR_SMTP_PASSWORD",
             "TWO_FACTOR_EMAIL_FROM", "WALLABY_AI_PROVIDER", "AZURE_OPENAI_ENDPOINT", "AZURE_OPENAI_DEPLOYMENT",
-            "AZURE_TENANT_ID", "AZURE_CLIENT_ID", "AZURE_CLIENT_SECRET",
+            "AZURE_TENANT_ID", "AZURE_CLIENT_ID", "AZURE_CLIENT_SECRET", "SENDMAIL_URL", "SENDMAIL_TOKEN",
         }
         if path == incoming and key not in allowed:
             raise SystemExit(f"VM_APP_ENV must not override managed variable {key}")
