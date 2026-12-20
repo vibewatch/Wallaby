@@ -450,7 +450,6 @@ class LiveServerTest {
     /** A footnote link moves within the reader, not to the browser, and reading it doesn't finish the article. */
     @Test fun followsAFootnoteInsideTheReaderWithoutFinishingTheArticle() {
         val filler = (1..40).joinToString("") { "<p>Paragraph $it about how a swarm chooses a new home, one scout at a time.</p>" }
-        // The whole first paragraph is the link, so a tap below the title lands on it.
         val link = (1..8).joinToString(" ") { "Scouts dance for the sites they found; read the note." }
         val id = saveArticle("Footnoted swarm", "<p><a href=\"#fn1\">$link</a></p>$filler<ol><li id=\"fn1\">Seeley, Honeybee Democracy.</li></ol>")
         connectWithToken()
@@ -460,7 +459,6 @@ class LiveServerTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val device = UiDevice.getInstance(instrumentation)
         Thread.sleep(3_000)
-        val density = instrumentation.targetContext.resources.displayMetrics.density
         // Read the live view instead of an accessibility node that can disappear after page load.
         val bounds = android.graphics.Rect()
         compose.waitUntil(30_000) {
@@ -472,7 +470,11 @@ class LiveServerTest {
             }
             ready
         }
-        device.click(bounds.centerX(), bounds.top + (260 * density).toInt())
+        val note = device.wait(Until.findObject(By.textContains("Scouts dance for the sites they found")), 30_000)
+        assertNotNull("the footnote link", note)
+        val noteBounds = note!!.visibleBounds
+        assertTrue("the footnote link is inside the reader", bounds.contains(noteBounds.centerX(), noteBounds.centerY()))
+        device.click(noteBounds.centerX(), noteBounds.centerY())
         // Moved down to the note, in the app.
         var scrolled = 0
         compose.waitUntil(10_000) { scenario!!.onActivity { scrolled = webViewIn(it.window.decorView)?.scrollY ?: 0 }; scrolled > 0 }
