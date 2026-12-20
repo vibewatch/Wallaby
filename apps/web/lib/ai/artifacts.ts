@@ -1,5 +1,4 @@
 import type { AiArtifact, Prisma } from "@prisma/client";
-import { createHash } from "node:crypto";
 
 import { db } from "@/lib/db";
 import { availableFeatures } from "@/lib/ai/availability";
@@ -10,7 +9,7 @@ import {
   type BriefingHighlight, IllustrationSchema, illustrationInstruction, PodcastSchema, podcastInstruction, studioDocuments, studioKinds, studioSystemPrompt,
   SummarySchema, summaryInstruction, type StudioKind,
 } from "@/lib/ai/prompts";
-import { articleParagraphs, formatSources, loadSources, SourceNotFoundError, SourcesTooLongError } from "@/lib/ai/sources";
+import { articleParagraphs, formatSources, loadSources, sourceFingerprint, SourceNotFoundError, SourcesTooLongError } from "@/lib/ai/sources";
 import { translateParagraphs, TranslationMismatchError } from "@/lib/ai/translation";
 import { AiAccessError, completeAiCall, claimAiCall } from "@/lib/billing/entitlements";
 import { featureCredits, featureLabels, translationCredits, type AiFeature } from "@/lib/billing/plans";
@@ -45,10 +44,6 @@ export const artifactLabels: Record<ArtifactKind, string> = {
 
 /** Kinds that describe one article only, and are kept once made rather than made again. */
 const entryOnlyKinds = new Set<ArtifactKind>(["summary", "translation"]);
-
-function sourceFingerprint(title: string, paragraphs: string[]): string {
-  return createHash("sha256").update(JSON.stringify([title, paragraphs])).digest("hex");
-}
 
 function translationFingerprint(artifact: AiArtifact): string | undefined {
   return (artifact.options as { sourceFingerprint?: string } | null)?.sourceFingerprint;

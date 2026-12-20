@@ -8,6 +8,7 @@ import { promisify } from "node:util";
 import assert from "node:assert/strict";
 import { unzipSync } from "fflate";
 import { PDFDocument } from "pdf-lib";
+import { dockerRuntimeSize } from "./docker-runtime-size";
 
 const execute = promisify(execFile);
 const suffix = `${process.pid}-${Date.now()}`;
@@ -42,9 +43,9 @@ async function main() {
         child.once("exit", (code) => code === 0 ? resolve() : reject(new Error(`PostgreSQL image build exited ${code}`)));
       });
     }
-    const imageBytes = Number(await docker(["image", "inspect", "--format", "{{.Size}}", image]));
+    const imageBytes = await dockerRuntimeSize(image, docker);
     // 650 MB plus the on-device voice Wallaby serves itself (ONNX Runtime WASM and the Paradee model, about 23 MB).
-    assert.ok(imageBytes <= 700_000_000, `PostgreSQL image exceeded the 700 MB Docker-reported size budget: ${imageBytes}`);
+    assert.ok(imageBytes <= 700_000_000, `PostgreSQL image exceeded the 700 MB unpacked runtime size budget: ${imageBytes}`);
     await docker(["network", "create", network]);
     await docker(["run", "--detach", "--name", postgres, "--network", network, "--env", "POSTGRES_PASSWORD=database-test-only", "postgres:16-bookworm"]);
     let ready = false;
